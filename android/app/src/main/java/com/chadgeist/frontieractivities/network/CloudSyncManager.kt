@@ -203,7 +203,31 @@ object CloudSyncManager {
         val mergedContacts = ActivitiesSeedAndCodec.mergeAndEnrichLeadershipContacts(
             (primary.leadershipContacts + secondary.leadershipContacts).distinctBy { it.id }
         )
-        val mergedActivities = (primary.activities + secondary.activities).distinctBy { it.id }
+        val secondaryActById = secondary.activities.associateBy { it.id }
+        val primaryActIds = primary.activities.map { it.id }.toSet()
+        val mergedActivities = primary.activities.map { p ->
+            val s = secondaryActById[p.id]
+            if (s == null) p else p.copy(
+                targetDate = p.targetDate.ifBlank { s.targetDate },
+                councilSubmittedDate = p.councilSubmittedDate.ifBlank { s.councilSubmittedDate },
+                venue = p.venue.ifBlank { s.venue },
+                registrationUrl = p.registrationUrl.ifBlank { s.registrationUrl },
+                feePerYouth = if (p.feePerYouth > 0.0) p.feePerYouth else s.feePerYouth,
+                fixedCostEstimate = if (p.fixedCostEstimate > 0.0) p.fixedCostEstimate else s.fixedCostEstimate,
+                perScoutVariableCost = if (p.perScoutVariableCost > 0.0) p.perScoutVariableCost else s.perScoutVariableCost,
+                checkedInUnits = if (p.checkedInUnits > 0) p.checkedInUnits else s.checkedInUnits,
+                checkedInYouth = if (p.checkedInYouth > 0) p.checkedInYouth else s.checkedInYouth,
+                checkedInAdults = if (p.checkedInAdults > 0) p.checkedInAdults else s.checkedInAdults,
+                budgetIncome = if (p.budgetIncome > 0.0) p.budgetIncome else s.budgetIncome,
+                budgetExpenses = if (p.budgetExpenses > 0.0) p.budgetExpenses else s.budgetExpenses,
+                budgetNotes = p.budgetNotes.ifBlank { s.budgetNotes },
+                unitParticipation = s.unitParticipation + p.unitParticipation,
+                safePreflightChecks = (p.safePreflightChecks + s.safePreflightChecks).distinct(),
+                aarKeep = p.aarKeep.ifBlank { s.aarKeep },
+                aarFix = p.aarFix.ifBlank { s.aarFix },
+                aarNotes = p.aarNotes.ifBlank { s.aarNotes },
+            )
+        } + secondary.activities.filterNot { it.id in primaryActIds }
         val mergedTeam = (primary.teamMembers + secondary.teamMembers).distinctBy { it.id }
         val mergedUnits = (primary.frontierUnits + secondary.frontierUnits).distinctBy { it.unitLabel.lowercase() }
         val mergedScores = (primary.firstAidMeet.patrolScores + secondary.firstAidMeet.patrolScores).distinctBy { it.id }
