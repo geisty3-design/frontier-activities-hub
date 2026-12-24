@@ -73,6 +73,7 @@ fun MeetingsAndReportsTab(
                 listOf(
                     "COUNCIL" to "Council Activities Chair",
                     "PROGRAM_DE" to "VC Program & DE",
+                    "NOMINATING" to "Nominating & Awards Dossier",
                     "RT_PITCH" to "2-Min Roundtable Pitch",
                 ).forEach { (k, lbl) ->
                     FilterChip(
@@ -86,6 +87,7 @@ fun MeetingsAndReportsTab(
             val reportText = remember(state, reportMode) {
                 when (reportMode) {
                     "PROGRAM_DE" -> ActivitiesDomainLogic.buildDistrictProgramAndDeReport(state)
+                    "NOMINATING" -> com.chadgeist.frontieractivities.util.V400CommandSuite.buildNominatingAndAwardsDossier(state)
                     "RT_PITCH" -> buildString {
                         append("FRONTIER ROUNDTABLE — 2-MINUTE ACTIVITIES PITCH (${state.selectedCycleYear})\n")
                         append("Lead: ${state.profile.name}, Frontier District Activities Lead\n")
@@ -122,6 +124,7 @@ fun MeetingsAndReportsTab(
                     onClick = {
                         val title = when (reportMode) {
                             "PROGRAM_DE" -> "Frontier Program & DE Update"
+                            "NOMINATING" -> "Nominating & Volunteer Recognition Dossier"
                             "RT_PITCH" -> "Frontier Roundtable Activities Pitch"
                             else -> "Council Activities Committee Report"
                         }
@@ -167,6 +170,105 @@ fun MeetingsAndReportsTab(
                     },
                 ) {
                     Text("Copy")
+                }
+            }
+        }
+
+        // Multi-Year Turnout, Unit Retention & Budget Trend Analytics (2027 -> 2030+)
+        val analyticsPoints = remember(state.activities, state.expenseLedger, state.selectedCycleYear) {
+            com.chadgeist.frontieractivities.util.V400CommandSuite.computeMultiYearAnalytics(state)
+        }
+        val atRiskUnits = remember(state.activities, state.frontierUnits, state.selectedCycleYear) {
+            com.chadgeist.frontieractivities.util.V400CommandSuite.findAtRiskInactiveUnits(state)
+        }
+
+        BentoCard {
+            SectionHeaderRow(
+                title = "Multi-Year Turnout, Retention & Budget Trends",
+                subtitle = "Cycle-over-cycle youth turnout, active Frontier units & Commissioner/Membership outreach radar.",
+            )
+
+            // Native Visual Bar Chart across Cycle Years
+            val maxYouth = (analyticsPoints.maxOfOrNull { it.totalYouth } ?: 0).coerceAtLeast(1)
+            androidx.compose.foundation.Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(110.dp)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+            ) {
+                val count = analyticsPoints.size.coerceAtLeast(1)
+                val slotW = size.width / count.toFloat()
+                val barW = (slotW * 0.46f).coerceAtMost(64.dp.toPx())
+                analyticsPoints.forEachIndexed { idx, pt ->
+                    val frac = (pt.totalYouth.toFloat() / maxYouth.toFloat()).coerceIn(0.08f, 1f)
+                    val barH = size.height * frac
+                    val left = idx * slotW + (slotW - barW) / 2f
+                    drawRoundRect(
+                        color = if (pt.cycleYear == state.selectedCycleYear) {
+                            androidx.compose.ui.graphics.Color(0xFFF59E0B)
+                        } else {
+                            androidx.compose.ui.graphics.Color(0xFF10B981)
+                        },
+                        topLeft = androidx.compose.ui.geometry.Offset(left, size.height - barH),
+                        size = androidx.compose.ui.geometry.Size(barW, barH),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(10.dp.toPx(), 10.dp.toPx()),
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                analyticsPoints.forEach { pt ->
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text("${pt.cycleYear} Cycle", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = "${pt.activeUnitsCount} Active Units • ${pt.totalYouth} Youth",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Copper400,
+                            )
+                            Text(
+                                text = "Net: %s$%.2f".format(if (pt.netSurplus >= 0) "+" else "-", kotlin.math.abs(pt.netSurplus)),
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (atRiskUnits.isNotEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = "Inactive / At-Risk Units in ${state.selectedCycleYear} (${atRiskUnits.size}): ${atRiskUnits.joinToString(", ") { it.unitLabel }}",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        FilledTonalButton(
+                            onClick = {
+                                val brief = "Frontier District Unit Outreach Alert (${state.selectedCycleYear}) — For District Commissioner Andrew Rimby & Membership Chair Elizabeth Jane Witters:\n" +
+                                    "Units not yet registered for any ${state.selectedCycleYear} Frontier activity: ${atRiskUnits.joinToString(", ") { it.unitLabel }}."
+                                FieldIntents.copyToClipboard(context, "At-Risk Units Outreach", brief)
+                                onShowToast("Copied outreach brief for Andrew Rimby & Elizabeth Jane Witters")
+                            },
+                        ) {
+                            Text("Copy Commissioner & Membership Outreach List")
+                        }
+                    }
                 }
             }
         }

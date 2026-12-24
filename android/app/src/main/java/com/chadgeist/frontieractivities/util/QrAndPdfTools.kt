@@ -301,6 +301,8 @@ object PdfExporter {
         subhead: String,
         bodyText: String,
         qrPayload: String? = null,
+        siteMapTitle: String? = null,
+        siteMapPins: List<VenueMapPin> = emptyList(),
     ): Result<Unit> = runCatching {
         val doc = PdfDocument()
         val pageWidth = 612
@@ -353,10 +355,11 @@ object PdfExporter {
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
         }
 
+        val bodyBottomLimit = if (siteMapPins.isNotEmpty()) 548f else 736f
         var y = 148f
         val maxWidth = 532f
         bodyText.lines().forEach { rawLine ->
-            if (y > 736f) return@forEach
+            if (y > bodyBottomLimit) return@forEach
             val line = rawLine.trimEnd()
             if (line.isBlank()) {
                 y += 8f
@@ -375,10 +378,70 @@ object PdfExporter {
             val paintToUse = if (isHeading) sectionPaint else bodyPaint
             val wrapped = wrapLine(line, paintToUse, maxWidth)
             wrapped.forEach { seg ->
-                if (y <= 740f) {
+                if (y <= bodyBottomLimit + 4f) {
                     canvas.drawText(seg, 40f, y, paintToUse)
                     y += if (isHeading) 16f else 14.5f
                 }
+            }
+        }
+
+        // Optional Embedded Tactical Site-Map Pinboard Vector Box
+        if (siteMapPins.isNotEmpty()) {
+            val mapTop = 574f
+            val mapBottom = 738f
+            val mapRect = RectF(40f, mapTop, 572f, mapBottom)
+            val mapBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(241, 247, 249)
+                style = Paint.Style.FILL
+            }
+            val mapBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(22, 62, 74)
+                style = Paint.Style.STROKE
+                strokeWidth = 1.4f
+            }
+            canvas.drawRoundRect(mapRect, 10f, 10f, mapBg)
+            canvas.drawRoundRect(mapRect, 10f, 10f, mapBorder)
+
+            // Subtle topo grid lines
+            val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(215, 228, 233)
+                strokeWidth = 0.8f
+            }
+            for (gx in 1..4) {
+                val x = mapRect.left + (mapRect.width() * gx / 5f)
+                canvas.drawLine(x, mapRect.top, x, mapRect.bottom, gridPaint)
+            }
+            for (gy in 1..2) {
+                val gyLine = mapRect.top + (mapRect.height() * gy / 3f)
+                canvas.drawLine(mapRect.left, gyLine, mapRect.right, gyLine, gridPaint)
+            }
+
+            canvas.drawText(
+                ("TACTICAL SITE MAP: ${siteMapTitle ?: "EVENT STATION LAYOUT"}").take(68),
+                50f,
+                mapTop - 6f,
+                sectionPaint,
+            )
+
+            val pinLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(13, 33, 40)
+                textSize = 8.5f
+                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            }
+            siteMapPins.forEach { pin ->
+                val px = mapRect.left + 16f + (mapRect.width() - 32f) * pin.xPct.coerceIn(0.04f, 0.96f)
+                val py = mapRect.top + 16f + (mapRect.height() - 32f) * pin.yPct.coerceIn(0.08f, 0.92f)
+                val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = when (pin.category) {
+                        "HQ" -> Color.rgb(232, 149, 28)
+                        "MEDICAL" -> Color.rgb(210, 45, 45)
+                        "TRACK" -> Color.rgb(18, 128, 92)
+                        else -> Color.rgb(24, 84, 110)
+                    }
+                    style = Paint.Style.FILL
+                }
+                canvas.drawCircle(px, py, 5.5f, dotPaint)
+                canvas.drawText(pin.label.take(26), (px + 8f).coerceAtMost(mapRect.right - 120f), py + 3f, pinLabelPaint)
             }
         }
 
@@ -394,7 +457,113 @@ object PdfExporter {
         )
 
         doc.finishPage(page)
+        return shareGeneratedPdf(context, doc, fileNameStem, headline)
+    }
 
+    fun shareVolunteerCertificatePdf(
+        context: Context,
+        member: com.chadgeist.frontieractivities.model.SupportTeamMember,
+        profile: com.chadgeist.frontieractivities.model.ChairProfile,
+        cycleYear: Int,
+    ): Result<Unit> = runCatching {
+        val doc = PdfDocument()
+        // Landscape US Letter (792 x 612)
+        val pageWidth = 792
+        val pageHeight = 612
+        val pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, 1).create()
+        val page = doc.startPage(pageInfo)
+        val canvas = page.canvas
+
+        val outerBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(13, 33, 40)
+            style = Paint.Style.STROKE
+            strokeWidth = 6f
+        }
+        val innerBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(232, 149, 28)
+            style = Paint.Style.STROKE
+            strokeWidth = 2.5f
+        }
+        canvas.drawRect(28f, 28f, pageWidth - 28f, pageHeight - 28f, outerBorder)
+        canvas.drawRect(38f, 38f, pageWidth - 38f, pageHeight - 38f, innerBorder)
+
+        val centerEyebrow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(184, 112, 14)
+            textSize = 13f
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val centerTitle = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(13, 33, 40)
+            textSize = 32f
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+        }
+        val centerName = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(16, 98, 72)
+            textSize = 30f
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD_ITALIC)
+        }
+        val centerBody = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(42, 54, 60)
+            textSize = 14f
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        }
+        val sigPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(13, 33, 40)
+            textSize = 11.5f
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+
+        val cx = pageWidth / 2f
+        canvas.drawText("${profile.councilName.uppercase()} • ${profile.districtName.uppercase()}", cx, 108f, centerEyebrow)
+        canvas.drawText("Certificate of Appreciation", cx, 162f, centerTitle)
+        canvas.drawText("PROUDLY PRESENTED TO", cx, 212f, centerEyebrow)
+        canvas.drawText(member.name, cx, 268f, centerName)
+
+        val trackLbl = com.chadgeist.frontieractivities.model.ActivityTrack.label(member.focusTrack)
+        canvas.drawText(
+            "In grateful recognition of dedicated Scouting service on the $cycleYear ${profile.districtName} Activities Support Team",
+            cx,
+            326f,
+            centerBody,
+        )
+        canvas.drawText(
+            "Role: ${member.roleTitle} ($trackLbl) • Events Served: ${member.eventsServedCount.coerceAtLeast(1)} • Logged Service: ${member.serviceHours.coerceAtLeast(4)} hrs",
+            cx,
+            356f,
+            centerBody,
+        )
+
+        val linePaint = Paint().apply {
+            color = Color.rgb(140, 158, 166)
+            strokeWidth = 1.2f
+        }
+        canvas.drawLine(110f, 480f, 340f, 480f, linePaint)
+        canvas.drawLine(452f, 480f, 682f, 480f, linePaint)
+
+        canvas.drawText("${profile.name} • ${profile.roleTitle}", 225f, 502f, sigPaint)
+        canvas.drawText("Randy Michael Harders (Chair) • Abby Rose Wertman (DE)", 567f, 502f, sigPaint)
+        canvas.drawText("Beaver Family Service Center • 5027 Pottsville Pike, Reading, PA 19605 • Issued ${LocalDate.now()}", cx, 550f, centerBody.apply { textSize = 10f })
+
+        doc.finishPage(page)
+        return shareGeneratedPdf(
+            context = context,
+            doc = doc,
+            fileNameStem = "frontier-certificate-${member.name}",
+            headline = "Frontier District Certificate — ${member.name}",
+        )
+    }
+
+    private fun shareGeneratedPdf(
+        context: Context,
+        doc: PdfDocument,
+        fileNameStem: String,
+        headline: String,
+    ): Result<Unit> = runCatching {
         val exportsDir = File(context.cacheDir, "exports").apply { mkdirs() }
         val safeStem = fileNameStem.replace(Regex("[^A-Za-z0-9_-]+"), "-").trim('-')
         val pdfFile = File(exportsDir, "$safeStem-${LocalDate.now()}.pdf")

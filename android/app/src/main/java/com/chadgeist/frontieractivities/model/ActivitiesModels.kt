@@ -226,6 +226,8 @@ data class SupportTeamMember(
     val arrivalTime: String = "7:45 AM",
     val stationGearNotes: String = "",
     val notes: String = "",
+    val eventsServedCount: Int = 0,
+    val serviceHours: Int = 0,
 )
 
 data class FirstAidPatrolScore(
@@ -266,6 +268,8 @@ data class FirstAidMeetState(
     ),
     val patrolScores: List<FirstAidPatrolScore> = emptyList(),
     val importedStationScores: Map<String, List<FirstAidPatrolScore>> = emptyMap(),
+    val liveRoom: com.chadgeist.frontieractivities.util.LiveMeetRoomState =
+        com.chadgeist.frontieractivities.util.LiveMeetRoomState(),
 )
 
 data class UnitEventCheckIn(
@@ -300,6 +304,8 @@ data class DerbyAndCheckInState(
     val unitCheckIns: List<UnitEventCheckIn> = emptyList(),
     val rankHeats: List<DerbyRankHeat> = defaultDerbyRankHeats(),
     val awards: List<DerbyAwardEntry> = defaultDerbyAwards(),
+    val derbyCars: List<com.chadgeist.frontieractivities.util.DerbyCarEntry> = emptyList(),
+    val perfectNHeats: List<com.chadgeist.frontieractivities.util.DerbyPerfectNHeat> = emptyList(),
     val lastWeatherHoldEpochMs: Long = 0L,
 )
 
@@ -365,7 +371,7 @@ data class TermChecklistItem(
 )
 
 data class ActivitiesHubState(
-    val schemaVersion: Int = 3,
+    val schemaVersion: Int = 4,
     val updatedAtEpochMs: Long = 0L,
     val selectedCycleYear: Int = 2027,
     val privacyShieldActive: Boolean = false,
@@ -379,6 +385,11 @@ data class ActivitiesHubState(
     val gearTotes: List<EventGearTote> = emptyList(),
     val medicalScenarios: List<com.chadgeist.frontieractivities.util.MedicalScenarioCard> = emptyList(),
     val venueDirectory: List<com.chadgeist.frontieractivities.util.VenuePlaybook> = emptyList(),
+    val rotationConfig: com.chadgeist.frontieractivities.util.RotationMatrixConfig =
+        com.chadgeist.frontieractivities.util.RotationMatrixConfig(),
+    val procurementItems: List<com.chadgeist.frontieractivities.util.ProcurementItem> = emptyList(),
+    val venueMapPins: List<com.chadgeist.frontieractivities.util.VenueMapPin> = emptyList(),
+    val expenseLedger: List<com.chadgeist.frontieractivities.util.ExpenseLedgerItem> = emptyList(),
     val dayCampSupport: List<DayCampSupportItem> = emptyList(),
     val meetingNotes: List<MeetingNote> = emptyList(),
     val actionItems: List<CommitteeActionItem> = emptyList(),

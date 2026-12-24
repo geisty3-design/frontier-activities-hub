@@ -25,16 +25,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.chadgeist.frontieractivities.R
 import com.chadgeist.frontieractivities.model.*
+import com.chadgeist.frontieractivities.network.CloudSyncManager
 import com.chadgeist.frontieractivities.ui.components.*
 import com.chadgeist.frontieractivities.ui.theme.Copper400
 import com.chadgeist.frontieractivities.ui.theme.CoralUrgent
 import com.chadgeist.frontieractivities.ui.theme.EmeraldAccent
+import com.chadgeist.frontieractivities.util.DerbyCarEntry
 import com.chadgeist.frontieractivities.util.EventTimerNotificationHelper
 import com.chadgeist.frontieractivities.util.FieldIntents
 import com.chadgeist.frontieractivities.util.PdfExporter
 import com.chadgeist.frontieractivities.util.QrCodeGenerator
 import com.chadgeist.frontieractivities.util.V300FieldSuite
+import com.chadgeist.frontieractivities.util.V400CommandSuite
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 
 @Composable
@@ -166,7 +170,7 @@ fun PromoAndOpsTab(
             }
         }
 
-        // 5-mode segmented sub-navigation
+        // 6-mode segmented sub-navigation
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -177,6 +181,7 @@ fun PromoAndOpsTab(
                 "PROMO" to "Ambassador Promo",
                 "FIRST_AID" to "First Aid Judge",
                 "DERBY" to "Pinewood & Check-In",
+                "ROTATION" to "Station Rotations",
                 "DAY_CAMP" to "Day Camp Ops",
                 "TOTES" to "Gear & Totes",
             ).forEach { (k, lbl) ->
@@ -212,6 +217,12 @@ fun PromoAndOpsTab(
             )
 
             "DERBY" -> DerbyAndCheckInSection(
+                state = state,
+                onUpdateState = onUpdateState,
+                onShowToast = onShowToast,
+            )
+
+            "ROTATION" -> StationRotationSection(
                 state = state,
                 onUpdateState = onUpdateState,
                 onShowToast = onShowToast,
@@ -650,6 +661,187 @@ private fun FirstAidJudgeSection(
         }
     }
 
+    // Module 1: Live Multi-Judge Room (Zero-Install Guest Browser QR)
+    val liveScope = rememberCoroutineScope()
+    var liveRoomBusy by remember { mutableStateOf(false) }
+    var guestQrStation by remember { mutableStateOf<String?>(null) }
+    BentoCard {
+        val room = fa.liveRoom
+        SectionHeaderRow(
+            title = "Live Multi-Judge Room (Zero-Install Guest QR)",
+            subtitle = if (room.roomCode.isBlank()) {
+                "Open a live Cloud Room so guest station judges on iPhone/Android can scan a QR and score patrols in their browser — zero APK install."
+            } else {
+                "Room ${room.roomCode} • ${if (room.isOpen) "OPEN for Guest Station Judges" else "LOCKED"} • Streams live to Chief Judge & Gym-TV."
+            },
+            trailing = {
+                if (room.roomCode.isNotBlank()) {
+                    StatusPill(
+                        label = if (room.isOpen) "LIVE • ${room.roomCode}" else "LOCKED",
+                        tone = if (room.isOpen) HorizonVerdictTone.GOOD else HorizonVerdictTone.NEUTRAL,
+                    )
+                }
+            },
+        )
+
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Button(
+                enabled = !liveRoomBusy,
+                onClick = {
+                    val code = room.roomCode.ifBlank { V400CommandSuite.generateLiveRoomCode() }
+                    liveRoomBusy = true
+                    liveScope.launch {
+                        val res = CloudSyncManager.syncLiveMeetRoomHeader(
+                            context = context,
+                            roomCode = code,
+                            meetTitle = room.meetTitle.ifBlank { "Frontier District First Aid Meet" },
+                            isOpen = true,
+                        )
+                        liveRoomBusy = false
+                        res.onSuccess { syncedRoom ->
+                            onUpdateState(state.copy(firstAidMeet = fa.copy(liveRoom = syncedRoom)))
+                            onShowToast("Opened Live Judge Room ${syncedRoom.roomCode}")
+                        }.onFailure { err ->
+                            onShowToast(err.message ?: "Connect Google Cloud Sync in Settings first")
+                        }
+                    }
+                },
+            ) {
+                Text(if (room.roomCode.isBlank()) "Open Live Meet Room" else "Re-Sync Room ${room.roomCode}")
+            }
+
+            if (room.roomCode.isNotBlank()) {
+                FilledTonalButton(
+                    enabled = !liveRoomBusy,
+                    onClick = {
+                        liveRoomBusy = true
+                        liveScope.launch {
+                            val outcome = CloudSyncManager.pullLiveMeetRoomScores(context, state)
+                            liveRoomBusy = false
+                            if (outcome.success && outcome.updatedState != null) {
+                                onUpdateState(outcome.updatedState)
+                            }
+                            onShowToast(outcome.message)
+                        }
+                    },
+                ) {
+                    Text("Pull Live Scores")
+                }
+
+                FilledTonalButton(
+                    enabled = !liveRoomBusy,
+                    onClick = {
+                        val nextOpen = !room.isOpen
+                        liveRoomBusy = true
+                        liveScope.launch {
+                            val res = CloudSyncManager.syncLiveMeetRoomHeader(
+                                context = context,
+                                roomCode = room.roomCode,
+                                meetTitle = room.meetTitle,
+                                isOpen = nextOpen,
+                            )
+                            liveRoomBusy = false
+                            res.onSuccess { syncedRoom ->
+                                onUpdateState(state.copy(firstAidMeet = fa.copy(liveRoom = syncedRoom)))
+                                onShowToast(if (nextOpen) "Reopened room ${room.roomCode}" else "Locked room ${room.roomCode}")
+                            }.onFailure { err ->
+                                onShowToast(err.message ?: "Could not toggle room status")
+                            }
+                        }
+                    },
+                ) {
+                    Text(if (room.isOpen) "Lock Room" else "Reopen")
+                }
+            }
+        }
+
+        if (room.roomCode.isNotBlank()) {
+            Text(
+                text = "Tap a station bay to display its Guest Judge Join QR:",
+                style = MaterialTheme.typography.labelMedium,
+                color = Copper400,
+            )
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf("Station 1", "Station 2", "Station 3", "Station 4", "Station 5").forEach { st ->
+                    AssistChip(
+                        onClick = { guestQrStation = st },
+                        label = { Text("$st QR") },
+                    )
+                }
+            }
+        }
+    }
+
+    if (guestQrStation != null && fa.liveRoom.roomCode.isNotBlank()) {
+        val st = guestQrStation!!
+        val joinUrl = remember(fa.liveRoom.roomCode, st) {
+            V400CommandSuite.buildGuestJudgeJoinUrl(
+                baseWebUrl = CloudSyncManager.getWebCompanionUrl(context),
+                roomCode = fa.liveRoom.roomCode,
+                stationName = st,
+            )
+        }
+        val joinBmp = remember(joinUrl) { QrCodeGenerator.renderBitmap(joinUrl, 380) }
+        AlertDialog(
+            onDismissRequest = { guestQrStation = null },
+            title = { Text("$st • Guest Judge QR (${fa.liveRoom.roomCode})") },
+            text = {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Image(
+                        bitmap = joinBmp.asImageBitmap(),
+                        contentDescription = "Guest Station Judge Join QR",
+                        modifier = Modifier.size(230.dp),
+                    )
+                    Text(
+                        text = "Guest judges scan with their phone camera, sign in with Google, and score patrols (Zero Youth PII). Scores stream straight to Gym-TV & Chief Judge!",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = joinUrl,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = Copper400,
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        FieldIntents.sharePlainText(
+                            context = context,
+                            subject = "Frontier First Aid Meet — $st Judge Link (${fa.liveRoom.roomCode})",
+                            body = "Volunteer Judge Link for $st (Room ${fa.liveRoom.roomCode}):\n$joinUrl",
+                        )
+                    },
+                ) {
+                    Text("Share Link")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        FieldIntents.copyToClipboard(context, "$st Judge URL", joinUrl)
+                        onShowToast("Copied $st Guest Judge link")
+                        guestQrStation = null
+                    },
+                ) {
+                    Text("Copy & Close")
+                }
+            },
+        )
+    }
+
     // Multi-Judge Offline QR Merge + Overall District Standings
     BentoCard {
         val totalStationsMerged = (if (fa.patrolScores.isNotEmpty()) 1 else 0) + fa.importedStationScores.size
@@ -1066,6 +1258,303 @@ private fun DerbyAndCheckInSection(
             value = dc.heatsCompleted,
             onChange = { onUpdateState(state.copy(derbyAndCheckIn = dc.copy(heatsCompleted = it))) },
         )
+    }
+
+    // Module 2: Pinewood Derby "Perfect-N" Balanced Lane-Rotation Engine & Heat Scorer (Zero PII)
+    BentoCard {
+        var newCarNum by remember { mutableStateOf("") }
+        var newCarPack by remember { mutableStateOf("Pack 307") }
+        var newCarRank by remember { mutableStateOf("Bear") }
+        var newCarWt by remember { mutableStateOf("5.00") }
+        var activeHeatTimerText by remember { mutableStateOf("") }
+
+        val standings = remember(dc.derbyCars, dc.perfectNHeats) {
+            V400CommandSuite.computePerfectNDerbyStandings(dc.derbyCars, dc.perfectNHeats)
+        }
+        val completedPerfectHeats = dc.perfectNHeats.count { it.completed }
+
+        SectionHeaderRow(
+            title = "Perfect-N 4-Lane Heat Engine & Scorer",
+            subtitle = "${dc.derbyCars.size} Car(s) Impounded • $completedPerfectHeats/${dc.perfectNHeats.size} Heats Run • Every car runs once in every lane (Zero Youth PII).",
+            trailing = {
+                if (dc.derbyCars.isNotEmpty()) {
+                    Button(
+                        onClick = {
+                            val generated = V400CommandSuite.generatePerfectNHeats(dc.derbyCars, 4)
+                            onUpdateState(
+                                state.copy(
+                                    derbyAndCheckIn = dc.copy(
+                                        perfectNHeats = generated,
+                                        heatsCompleted = 0,
+                                        currentHeatLabel = generated.firstOrNull()?.let { "Perfect-N Heat #${it.heatNumber}" } ?: dc.currentHeatLabel,
+                                    )
+                                )
+                            )
+                            onShowToast("Generated ${generated.size} balanced 4-lane Perfect-N heats!")
+                        },
+                    ) {
+                        Text("Build Heats")
+                    }
+                }
+            },
+        )
+
+        // Pack & Rank Quick Selectors
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            state.frontierUnits.filter { it.unitType == "PACK" }.forEach { pk ->
+                FilterChip(
+                    selected = newCarPack == pk.unitLabel,
+                    onClick = { newCarPack = pk.unitLabel },
+                    label = { Text(pk.unitLabel) },
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            V400CommandSuite.CUB_RANKS.forEach { rk ->
+                FilterChip(
+                    selected = newCarRank == rk,
+                    onClick = { newCarRank = rk },
+                    label = { Text(rk) },
+                )
+            }
+        }
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OutlinedTextField(
+                value = newCarNum,
+                onValueChange = { newCarNum = it },
+                label = { Text("Car #") },
+                placeholder = { Text("42") },
+                singleLine = true,
+                modifier = Modifier.weight(0.8f),
+            )
+            OutlinedTextField(
+                value = newCarPack,
+                onValueChange = { newCarPack = it },
+                label = { Text("Pack #") },
+                singleLine = true,
+                modifier = Modifier.weight(1.1f),
+            )
+            OutlinedTextField(
+                value = newCarWt,
+                onValueChange = { newCarWt = it },
+                label = { Text("Oz") },
+                singleLine = true,
+                modifier = Modifier.weight(0.7f),
+            )
+            FilledTonalButton(
+                enabled = newCarNum.isNotBlank(),
+                onClick = {
+                    val cleanCar = newCarNum.trim()
+                    val wt = (newCarWt.toDoubleOrNull() ?: 5.00).coerceIn(0.5, 5.00)
+                    val car = DerbyCarEntry(
+                        id = "car-${System.currentTimeMillis()}",
+                        carNumber = cleanCar,
+                        unitLabel = newCarPack.trim().ifBlank { "Pack" },
+                        rankLabel = newCarRank,
+                        weightOz = wt,
+                        passedInspection = true,
+                    )
+                    val updatedCars = dc.derbyCars.filterNot { it.carNumber.equals(cleanCar, ignoreCase = true) } + car
+                    onUpdateState(
+                        state.copy(
+                            derbyAndCheckIn = dc.copy(
+                                derbyCars = updatedCars,
+                                carsPassedInspection = maxOf(dc.carsPassedInspection, updatedCars.size),
+                            )
+                        )
+                    )
+                    newCarNum = ""
+                    onShowToast("Registered Car #$cleanCar (${car.unitLabel} • ${car.rankLabel})")
+                },
+            ) {
+                Text("+ Car")
+            }
+        }
+
+        if (dc.derbyCars.isNotEmpty()) {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                dc.derbyCars.forEach { c ->
+                    InputChip(
+                        selected = true,
+                        onClick = {
+                            val nextCars = dc.derbyCars.filterNot { it.id == c.id }
+                            onUpdateState(state.copy(derbyAndCheckIn = dc.copy(derbyCars = nextCars)))
+                        },
+                        label = { Text("#${c.carNumber} (${c.unitLabel}) ✕") },
+                    )
+                }
+            }
+        }
+
+        // Active / Queued Heats List
+        if (dc.perfectNHeats.isNotEmpty()) {
+            val nextActiveHeat = dc.perfectNHeats.firstOrNull { !it.completed } ?: dc.perfectNHeats.last()
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = if (!nextActiveHeat.completed) "ON TRACK • HEAT #${nextActiveHeat.heatNumber}" else "ALL ${dc.perfectNHeats.size} HEATS COMPLETE",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontFamily = FontFamily.Monospace,
+                        color = EmeraldAccent,
+                    )
+                    nextActiveHeat.lanes.forEach { ln ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Lane ${ln.laneNumber}: Car #${ln.carNumber}" +
+                                    (if (ln.elapsedSec > 0.0) " (%.3fs)".format(ln.elapsedSec) else ""),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                listOf(1 to "1st", 2 to "2nd", 3 to "3rd", 4 to "4th").forEach { (pl, lbl) ->
+                                    FilterChip(
+                                        selected = ln.finishPlace == pl,
+                                        onClick = {
+                                            val updatedLanes = nextActiveHeat.lanes.map {
+                                                if (it.laneNumber == ln.laneNumber) it.copy(finishPlace = pl) else it
+                                            }
+                                            val doneNow = updatedLanes.all { it.finishPlace > 0 }
+                                            val updatedHeats = dc.perfectNHeats.map {
+                                                if (it.heatNumber == nextActiveHeat.heatNumber) {
+                                                    it.copy(lanes = updatedLanes, completed = doneNow)
+                                                } else it
+                                            }
+                                            val doneCount = updatedHeats.count { it.completed }
+                                            val upcoming = updatedHeats.firstOrNull { !it.completed }
+                                            onUpdateState(
+                                                state.copy(
+                                                    derbyAndCheckIn = dc.copy(
+                                                        perfectNHeats = updatedHeats,
+                                                        heatsCompleted = doneCount,
+                                                        currentHeatLabel = upcoming?.let { "Perfect-N Heat #${it.heatNumber}" } ?: "Championship Complete",
+                                                    )
+                                                )
+                                            )
+                                        },
+                                        label = { Text(lbl) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Optional Electronic Track Timer Line Input
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value = activeHeatTimerText,
+                            onValueChange = { activeHeatTimerText = it },
+                            label = { Text("Electronic Timer Secs (L1..L4)") },
+                            placeholder = { Text("3.041, 3.088, 3.112, 3.195") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        FilledTonalButton(
+                            enabled = activeHeatTimerText.isNotBlank(),
+                            onClick = {
+                                val timed = V400CommandSuite.applyElectronicTimerLineToHeat(nextActiveHeat, activeHeatTimerText)
+                                if (timed == null) {
+                                    onShowToast("Enter timer seconds like 3.041, 3.088, 3.112, 3.195")
+                                } else {
+                                    val updatedHeats = dc.perfectNHeats.map {
+                                        if (it.heatNumber == timed.heatNumber) timed else it
+                                    }
+                                    val doneCount = updatedHeats.count { it.completed }
+                                    val upcoming = updatedHeats.firstOrNull { !it.completed }
+                                    onUpdateState(
+                                        state.copy(
+                                            derbyAndCheckIn = dc.copy(
+                                                perfectNHeats = updatedHeats,
+                                                heatsCompleted = doneCount,
+                                                currentHeatLabel = upcoming?.let { "Perfect-N Heat #${it.heatNumber}" } ?: "Championship Complete",
+                                            )
+                                        )
+                                    )
+                                    activeHeatTimerText = ""
+                                    onShowToast("Scored Heat #${timed.heatNumber} from electronic timer!")
+                                }
+                            },
+                        ) {
+                            Text("Apply")
+                        }
+                    }
+                }
+            }
+        }
+
+        // Live Perfect-N Car Standings & 1-Tap Sync to Trophy Slate
+        if (standings.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Live Perfect-N Speed Leaderboard",
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                AssistChip(
+                    onClick = {
+                        val syncedAwards = dc.awards.mapIndexed { idx, aw ->
+                            if (idx < 3 && idx < standings.size) {
+                                aw.copy(
+                                    carNumber = standings[idx].carNumber,
+                                    unitLabel = standings[idx].unitLabel,
+                                )
+                            } else aw
+                        }
+                        onUpdateState(state.copy(derbyAndCheckIn = dc.copy(awards = syncedAwards)))
+                        onShowToast("Synced Top 3 Speed Champions to Trophy Slate!")
+                    },
+                    label = { Text("Sync Top 3 → Trophies") },
+                )
+            }
+            standings.take(8).forEachIndexed { idx, st ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "#${idx + 1} Car #${st.carNumber} (${st.unitLabel} • ${st.rankLabel})",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = "${st.points} pts" + (if (st.averageSec > 0.0) " • Avg %.3fs".format(st.averageSec) else " (${st.heatsRun}h)"),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontFamily = FontFamily.Monospace,
+                        color = if (idx < 3) EmeraldAccent else Copper400,
+                    )
+                }
+            }
+        }
     }
 
     // Lion -> Arrow of Light Rank Heat Schedule Board
@@ -1720,3 +2209,297 @@ private fun GearTotesSection(
         )
     }
 }
+
+@Composable
+private fun StationRotationSection(
+    state: ActivitiesHubState,
+    onUpdateState: (ActivitiesHubState) -> Unit,
+    onShowToast: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    val view = LocalView.current
+    val cfg = state.rotationConfig
+    val slots = remember(cfg) { V400CommandSuite.generateStationRotationGrid(cfg) }
+
+    var startClockDraft by remember(cfg.startClock) { mutableStateOf(cfg.startClock) }
+    var newStationDraft by remember { mutableStateOf("") }
+    var newGroupDraft by remember { mutableStateOf("") }
+
+    var bellRunning by remember { mutableStateOf(false) }
+    var bellRemainingSec by remember(cfg.blockMinutes, cfg.activePeriodNumber) {
+        mutableIntStateOf(cfg.blockMinutes * 60)
+    }
+
+    val activeSlot = slots.firstOrNull { it.periodNumber == cfg.activePeriodNumber } ?: slots.firstOrNull()
+
+    LaunchedEffect(bellRunning, cfg.activePeriodNumber, activeSlot?.startClock) {
+        if (bellRunning && bellRemainingSec > 0) {
+            EventTimerNotificationHelper.postRotationBellCountdown(
+                context = context,
+                periodNumber = cfg.activePeriodNumber,
+                windowLabel = activeSlot?.let { "${it.startClock}–${it.endClock}" } ?: cfg.startClock,
+                remainingSec = bellRemainingSec,
+            )
+        } else {
+            EventTimerNotificationHelper.cancelRotationBellCountdown(context)
+        }
+    }
+
+    LaunchedEffect(bellRunning) {
+        while (bellRunning && bellRemainingSec > 0) {
+            delay(1000L)
+            bellRemainingSec -= 1
+            if (bellRemainingSec == 120 || bellRemainingSec == 0) {
+                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            }
+            if (bellRemainingSec <= 0) {
+                bellRunning = false
+                EventTimerNotificationHelper.cancelRotationBellCountdown(context)
+            }
+        }
+    }
+
+    BentoCard {
+        SectionHeaderRow(
+            title = "Cub Event & Day Camp Station Rotation Matrix",
+            subtitle = "Zero-collision cyclic Pack/Den bell schedule • Lock-screen horn timer & 1-page printable matrix PDF.",
+            trailing = {
+                FilledTonalButton(
+                    enabled = slots.isNotEmpty(),
+                    onClick = {
+                        val body = V400CommandSuite.buildRotationMatrixPdfBody(cfg, slots)
+                        PdfExporter.shareOnePageBriefPdf(
+                            context = context,
+                            fileNameStem = "frontier-station-rotation-matrix-${state.selectedCycleYear}",
+                            eyebrow = "${state.profile.districtName} • Cub Event & Day Camp Field Ops",
+                            headline = "Official Station Rotation Bell Matrix",
+                            subhead = "${cfg.stationNames.size} Stations • ${cfg.groupLabels.size} Groups • ${cfg.blockMinutes}m + ${cfg.passingMinutes}m Passing",
+                            bodyText = body,
+                        ).onFailure { onShowToast("Could not export Rotation Matrix PDF") }
+                    },
+                ) {
+                    Text("1-Page Matrix PDF")
+                }
+            },
+        )
+
+        // Lock-Screen Bell Timer Banner
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            val mins = bellRemainingSec / 60
+            val secs = bellRemainingSec % 60
+            Column(
+                modifier = Modifier.padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "PERIOD ${cfg.activePeriodNumber} BELL CLOCK" +
+                        (activeSlot?.let { " (${it.startClock} – ${it.endClock})" } ?: ""),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Copper400,
+                )
+                Text(
+                    text = "%02d:%02d".format(mins, secs),
+                    style = MaterialTheme.typography.displaySmall,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = if (bellRemainingSec <= 120) CoralUrgent else if (bellRunning) EmeraldAccent else Copper400,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { bellRunning = !bellRunning }) {
+                        Text(if (bellRunning) "Pause Bell" else "Start Period Bell")
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            bellRunning = false
+                            bellRemainingSec = cfg.blockMinutes * 60
+                            EventTimerNotificationHelper.cancelRotationBellCountdown(context)
+                        },
+                    ) {
+                        Text("Reset")
+                    }
+                    if (slots.size > 1) {
+                        FilledTonalButton(
+                            onClick = {
+                                bellRunning = false
+                                val nextP = (cfg.activePeriodNumber % slots.size) + 1
+                                onUpdateState(state.copy(rotationConfig = cfg.copy(activePeriodNumber = nextP)))
+                                bellRemainingSec = cfg.blockMinutes * 60
+                                onShowToast("Advanced to Period $nextP")
+                            },
+                        ) {
+                            Text("Next Period →")
+                        }
+                    }
+                }
+            }
+        }
+
+        // Start Time, Block Duration & Passing Minutes
+        OutlinedTextField(
+            value = startClockDraft,
+            onValueChange = {
+                startClockDraft = it
+                onUpdateState(state.copy(rotationConfig = cfg.copy(startClock = it.trim().ifBlank { "9:45 AM" })))
+            },
+            label = { Text("Period 1 Start Clock") },
+            placeholder = { Text("9:45 AM") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            listOf(20, 25, 30, 40, 45).forEach { bm ->
+                FilterChip(
+                    selected = cfg.blockMinutes == bm,
+                    onClick = {
+                        bellRunning = false
+                        onUpdateState(state.copy(rotationConfig = cfg.copy(blockMinutes = bm)))
+                        bellRemainingSec = bm * 60
+                    },
+                    label = { Text("${bm}m Station") },
+                )
+            }
+            listOf(5, 10).forEach { pm ->
+                FilterChip(
+                    selected = cfg.passingMinutes == pm,
+                    onClick = {
+                        onUpdateState(state.copy(rotationConfig = cfg.copy(passingMinutes = pm)))
+                    },
+                    label = { Text("+${pm}m Pass") },
+                )
+            }
+        }
+
+        // Editable Stations & Groups
+        Text("Program Stations (${cfg.stationNames.size})", style = MaterialTheme.typography.labelLarge, color = Copper400)
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            cfg.stationNames.forEach { st ->
+                InputChip(
+                    selected = true,
+                    onClick = {
+                        if (cfg.stationNames.size > 2) {
+                            onUpdateState(state.copy(rotationConfig = cfg.copy(stationNames = cfg.stationNames - st)))
+                        } else {
+                            onShowToast("Keep at least 2 stations in rotation matrix")
+                        }
+                    },
+                    label = { Text("$st ✕") },
+                )
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = newStationDraft,
+                onValueChange = { newStationDraft = it },
+                label = { Text("Add Station") },
+                placeholder = { Text("Station 7: Orienteering Compass") },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+            )
+            FilledTonalButton(
+                enabled = newStationDraft.isNotBlank(),
+                onClick = {
+                    onUpdateState(state.copy(rotationConfig = cfg.copy(stationNames = cfg.stationNames + newStationDraft.trim())))
+                    newStationDraft = ""
+                },
+            ) {
+                Text("+ Station")
+            }
+        }
+
+        Text("Rotating Pack / Den Cohorts (${cfg.groupLabels.size})", style = MaterialTheme.typography.labelLarge, color = Copper400)
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            cfg.groupLabels.forEach { grp ->
+                InputChip(
+                    selected = true,
+                    onClick = {
+                        if (cfg.groupLabels.size > 1) {
+                            onUpdateState(state.copy(rotationConfig = cfg.copy(groupLabels = cfg.groupLabels - grp)))
+                        }
+                    },
+                    label = { Text("$grp ✕") },
+                )
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = newGroupDraft,
+                onValueChange = { newGroupDraft = it },
+                label = { Text("Add Pack / Den Cohort") },
+                placeholder = { Text("Pack 585 Bears") },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+            )
+            FilledTonalButton(
+                enabled = newGroupDraft.isNotBlank(),
+                onClick = {
+                    onUpdateState(state.copy(rotationConfig = cfg.copy(groupLabels = cfg.groupLabels + newGroupDraft.trim())))
+                    newGroupDraft = ""
+                },
+            ) {
+                Text("+ Cohort")
+            }
+        }
+
+        // Live Generated Zero-Collision Rotation Slots
+        slots.forEach { slot ->
+            val isCurrent = slot.periodNumber == cfg.activePeriodNumber
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = if (isCurrent) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        onUpdateState(state.copy(rotationConfig = cfg.copy(activePeriodNumber = slot.periodNumber)))
+                    },
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "Period ${slot.periodNumber} • ${slot.startClock} – ${slot.endClock}",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isCurrent) EmeraldAccent else MaterialTheme.colorScheme.onSurface,
+                        )
+                        if (isCurrent) {
+                            Text(
+                                text = "ACTIVE",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = FontFamily.Monospace,
+                                color = EmeraldAccent,
+                            )
+                        }
+                    }
+                    slot.assignments.forEach { (grp, st) ->
+                        Text(
+                            text = "• $grp → $st",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+

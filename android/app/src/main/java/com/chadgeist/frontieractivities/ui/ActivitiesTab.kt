@@ -3,6 +3,7 @@ package com.chadgeist.frontieractivities.ui
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -15,6 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -445,11 +447,14 @@ fun ActivitiesTab(
             }
         }
 
-        // Hawk Mountain & Frontier Venue Playbook Directory
+        // Hawk Mountain & Frontier Venue Playbook Directory + Interactive Tactical Site-Map Pinboard
+        var activeSiteMapVenue by remember { mutableStateOf<VenuePlaybook?>(null) }
+        var showAddProcurementDialog by remember { mutableStateOf(false) }
+
         BentoCard {
             SectionHeaderRow(
                 title = "Hawk Mountain & Frontier Venue Playbooks",
-                subtitle = "Pre-vetted camps, halls & gyms with rain backup, COI notes, nearest ER & 1-tap apply.",
+                subtitle = "Pre-vetted camps, halls & gyms with Tactical Site-Map Pinboard, COI notes & 1-tap apply.",
                 trailing = {
                     AssistChip(
                         onClick = { showAddVenueDialog = true },
@@ -460,6 +465,7 @@ fun ActivitiesTab(
 
             val venues = state.venueDirectory.ifEmpty { V300FieldSuite.defaultFrontierVenues() }
             venues.forEach { venue ->
+                val pinCount = state.venueMapPins.count { it.venueId == venue.id }
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = MaterialTheme.colorScheme.surfaceContainer,
@@ -491,7 +497,14 @@ fun ActivitiesTab(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            AssistChip(
+                                onClick = { activeSiteMapVenue = venue },
+                                label = { Text("Site Map ($pinCount)") },
+                            )
                             AssistChip(
                                 onClick = { V300FieldSuite.openAddressInGoogleMaps(context, venue.address) },
                                 label = { Text("Google Maps") },
@@ -504,6 +517,329 @@ fun ActivitiesTab(
                     }
                 }
             }
+        }
+
+        // Module 4: Patch, Ribbon, Trophy & Scout Shop Procurement Vault (Victoria Krott ext. 1210 / Linda Preston ext. 1212)
+        val procurementList = state.procurementItems.ifEmpty { V400CommandSuite.defaultProcurementItems() }
+        BentoCard {
+            SectionHeaderRow(
+                title = "Patch, Ribbon & Scout Shop Procurement Vault",
+                subtitle = "Track -45d patch specs, tote carryover inventory & 1-Page Scout Shop Order PDF (ext. 1210).",
+                trailing = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        AssistChip(
+                            onClick = {
+                                val body = V400CommandSuite.buildScoutShopProcurementPdfBody(
+                                    items = procurementList,
+                                    profile = state.profile,
+                                    cycleYear = state.selectedCycleYear,
+                                )
+                                PdfExporter.shareOnePageBriefPdf(
+                                    context = context,
+                                    fileNameStem = "frontier-procurement-order-${state.selectedCycleYear}",
+                                    eyebrow = "Beaver Family Service Center • (610) 926-3406",
+                                    headline = "Patches, Ribbons & Trophies Order",
+                                    subhead = "Victoria Krott (Scout Shop, ext. 1210) • Linda Preston (Acct, ext. 1212)",
+                                    bodyText = body,
+                                ).onFailure { onShowToast("Could not export Procurement PDF") }
+                            },
+                            label = { Text("Order PDF") },
+                        )
+                        AssistChip(
+                            onClick = { showAddProcurementDialog = true },
+                            label = { Text("+ Item") },
+                        )
+                    }
+                },
+            )
+
+            procurementList.forEach { item ->
+                val tone = when (item.status) {
+                    ProcurementStatus.IN_TOTE, ProcurementStatus.ORDERED -> HorizonVerdictTone.GOOD
+                    ProcurementStatus.QUOTED -> HorizonVerdictTone.WARN
+                    else -> HorizonVerdictTone.NEUTRAL
+                }
+                var costDraft by remember(item.id, item.unitCost) {
+                    mutableStateOf(if (item.unitCost == 0.0) "" else item.unitCost.toString())
+                }
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(item.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = "${item.specNotes} • Net Order: ${item.netToOrder} ($%.2f)".format(item.estimatedOrderCost),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Copper400,
+                                )
+                            }
+                            StatusPill(
+                                label = ProcurementStatus.label(item.status),
+                                tone = tone,
+                                onClick = {
+                                    val nextSt = ProcurementStatus.next(item.status)
+                                    onUpdateState(
+                                        state.copy(
+                                            procurementItems = procurementList.map {
+                                                if (it.id == item.id) it.copy(status = nextSt) else it
+                                            }
+                                        )
+                                    )
+                                },
+                            )
+                        }
+                        CounterRow(
+                            label = "Total Needed for Event",
+                            value = item.neededQuantity,
+                            onChange = { nextNeed ->
+                                onUpdateState(
+                                    state.copy(
+                                        procurementItems = procurementList.map {
+                                            if (it.id == item.id) it.copy(neededQuantity = nextNeed.coerceAtLeast(0)) else it
+                                        }
+                                    )
+                                )
+                            },
+                        )
+                        CounterRow(
+                            label = "Leftover Carryover Already in Tote",
+                            value = item.onHandCarryover,
+                            onChange = { nextCarry ->
+                                onUpdateState(
+                                    state.copy(
+                                        procurementItems = procurementList.map {
+                                            if (it.id == item.id) it.copy(onHandCarryover = nextCarry.coerceAtLeast(0)) else it
+                                        }
+                                    )
+                                )
+                            },
+                        )
+                        OutlinedTextField(
+                            value = costDraft,
+                            onValueChange = { raw ->
+                                costDraft = raw
+                                onUpdateState(
+                                    state.copy(
+                                        procurementItems = procurementList.map {
+                                            if (it.id == item.id) it.copy(unitCost = raw.toDoubleOrNull() ?: 0.0) else it
+                                        }
+                                    )
+                                )
+                            },
+                            label = { Text("Unit Cost ($) — Net Order ${item.netToOrder} pcs") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+        }
+
+        // Interactive Venue Tactical Site-Map Pinboard Dialog
+        if (activeSiteMapVenue != null) {
+            val venue = activeSiteMapVenue!!
+            val pinsForVenue = state.venueMapPins.filter { it.venueId == venue.id }
+            var newPinLabel by remember { mutableStateOf("") }
+            var newPinCat by remember { mutableStateOf("STATION") }
+
+            AlertDialog(
+                onDismissRequest = { activeSiteMapVenue = null },
+                title = { Text("Site Map: ${venue.name}") },
+                text = {
+                    Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = "Type a pin label below, then tap anywhere on the tactical map to place HQ, EMT, Track, Parking, or Station pins. Embedded automatically on Volunteer Station PDFs!",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        OutlinedTextField(
+                            value = newPinLabel,
+                            onValueChange = { newPinLabel = it },
+                            label = { Text("New Pin Label (tap map to drop)") },
+                            placeholder = { Text("Station 4: Splinting Bay") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            listOf("HQ", "MEDICAL", "STATION", "TRACK", "PARKING", "SHELTER").forEach { cat ->
+                                FilterChip(
+                                    selected = newPinCat == cat,
+                                    onClick = { newPinCat = cat },
+                                    label = { Text(cat) },
+                                )
+                            }
+                        }
+
+                        androidx.compose.foundation.Canvas(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(190.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .let { base ->
+                                    base.then(
+                                        androidx.compose.ui.Modifier.pointerInputSiteMap { xFrac, yFrac ->
+                                            val lbl = newPinLabel.trim().ifBlank { "$newPinCat ${pinsForVenue.size + 1}" }
+                                            val created = VenueMapPin(
+                                                id = "pin-${System.currentTimeMillis()}",
+                                                venueId = venue.id,
+                                                label = lbl,
+                                                category = newPinCat,
+                                                xPct = xFrac.coerceIn(0.06f, 0.94f),
+                                                yPct = yFrac.coerceIn(0.08f, 0.92f),
+                                            )
+                                            onUpdateState(state.copy(venueMapPins = state.venueMapPins + created))
+                                            newPinLabel = ""
+                                            onShowToast("Dropped pin: $lbl")
+                                        }
+                                    )
+                                },
+                        ) {
+                            drawRect(androidx.compose.ui.graphics.Color(0xFF0E252D))
+                            for (gx in 1..4) {
+                                val x = size.width * gx / 5f
+                                drawLine(
+                                    color = androidx.compose.ui.graphics.Color(0xFF1F4452),
+                                    start = androidx.compose.ui.geometry.Offset(x, 0f),
+                                    end = androidx.compose.ui.geometry.Offset(x, size.height),
+                                    strokeWidth = 1.5f,
+                                )
+                            }
+                            for (gy in 1..2) {
+                                val y = size.height * gy / 3f
+                                drawLine(
+                                    color = androidx.compose.ui.graphics.Color(0xFF1F4452),
+                                    start = androidx.compose.ui.geometry.Offset(0f, y),
+                                    end = androidx.compose.ui.geometry.Offset(size.width, y),
+                                    strokeWidth = 1.5f,
+                                )
+                            }
+                            pinsForVenue.forEach { pin ->
+                                val px = size.width * pin.xPct
+                                val py = size.height * pin.yPct
+                                val dotColor = when (pin.category) {
+                                    "HQ" -> androidx.compose.ui.graphics.Color(0xFFF59E0B)
+                                    "MEDICAL" -> androidx.compose.ui.graphics.Color(0xFFEF4444)
+                                    "TRACK" -> androidx.compose.ui.graphics.Color(0xFF10B981)
+                                    else -> androidx.compose.ui.graphics.Color(0xFF38BDF8)
+                                }
+                                drawCircle(color = dotColor, radius = 8.dp.toPx(), center = androidx.compose.ui.geometry.Offset(px, py))
+                            }
+                        }
+
+                        pinsForVenue.forEach { pin ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "[${pin.category}] ${pin.label} (${(pin.xPct * 100).toInt()}%, ${(pin.yPct * 100).toInt()}%)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                IconButton(
+                                    onClick = {
+                                        onUpdateState(
+                                            state.copy(venueMapPins = state.venueMapPins.filterNot { it.id == pin.id })
+                                        )
+                                    },
+                                ) {
+                                    Icon(Icons.Outlined.Close, contentDescription = "Delete Pin", modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            val body = buildString {
+                                append("VENUE PLAYBOOK & STATION LOGISTICS\n")
+                                append("• Address: ${venue.address}\n")
+                                append("• Capacity: ${venue.capacity}\n")
+                                append("• Rain Backup: ${venue.rainBackup}\n")
+                                append("• COI & Reservations: ${venue.coiNotes}\n")
+                                append("• Nearest Hospital / ER: ${venue.nearestEr}\n\n")
+                                append("PINNED TACTICAL STATIONS (${pinsForVenue.size})\n")
+                                pinsForVenue.forEach { p ->
+                                    append("• [${p.category}] ${p.label}\n")
+                                }
+                            }
+                            PdfExporter.shareOnePageBriefPdf(
+                                context = context,
+                                fileNameStem = "venue-sitemap-${venue.id}",
+                                eyebrow = "Frontier District • Tactical Venue Map",
+                                headline = venue.name,
+                                subhead = venue.address,
+                                bodyText = body,
+                                siteMapTitle = venue.name,
+                                siteMapPins = pinsForVenue,
+                            ).onFailure { onShowToast("Could not export Site-Map PDF") }
+                        },
+                    ) {
+                        Text("1-Page Site-Map PDF")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { activeSiteMapVenue = null }) { Text("Done") }
+                },
+            )
+        }
+
+        if (showAddProcurementDialog) {
+            var pTitle by remember { mutableStateOf("") }
+            var pSpec by remember { mutableStateOf("3.0\" embroidered patch • -45d cutoff") }
+            var pNeed by remember { mutableIntStateOf(60) }
+            AlertDialog(
+                onDismissRequest = { showAddProcurementDialog = false },
+                title = { Text("Add Patch / Ribbon / Trophy Spec") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = pTitle, onValueChange = { pTitle = it }, label = { Text("Item Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = pSpec, onValueChange = { pSpec = it }, label = { Text("Artwork / Ribbon Spec") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        CounterRow("Quantity Needed", pNeed) { pNeed = it.coerceAtLeast(1) }
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        enabled = pTitle.isNotBlank(),
+                        onClick = {
+                            val added = ProcurementItem(
+                                id = "proc-${System.currentTimeMillis()}",
+                                title = pTitle.trim(),
+                                activityCategory = "CUSTOM",
+                                specNotes = pSpec.trim(),
+                                neededQuantity = pNeed,
+                            )
+                            onUpdateState(state.copy(procurementItems = procurementList + added))
+                            showAddProcurementDialog = false
+                            onShowToast("Added ${added.title} to Procurement Vault")
+                        },
+                    ) {
+                        Text("Add")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showAddProcurementDialog = false }) { Text("Cancel") }
+                },
+            )
         }
     }
 
@@ -864,6 +1200,7 @@ fun ActivitiesTab(
             ActivityPlaybookSheetContent(
                 activity = selectedActivity,
                 state = state,
+                onUpdateFullState = onUpdateState,
                 onUpdateActivity = { updatedAct ->
                     onUpdateState(
                         state.copy(
@@ -891,6 +1228,7 @@ fun ActivitiesTab(
 private fun ActivityPlaybookSheetContent(
     activity: DistrictActivity,
     state: ActivitiesHubState,
+    onUpdateFullState: (ActivitiesHubState) -> Unit,
     onUpdateActivity: (DistrictActivity) -> Unit,
     onDeleteCustomActivity: (() -> Unit)?,
     onShowToast: (String) -> Unit,
@@ -1762,6 +2100,214 @@ private fun ActivityPlaybookSheetContent(
                         )
                     }
                 }
+
+                // Module 8: Quick-Capture Receipt & Financial Closeout Ledger (Linda Preston ext. 1212)
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    val actItems = state.expenseLedger.filter { it.activityId == activity.id }
+                    var catDraft by remember { mutableStateOf("Patches/Awards") }
+                    var descDraft by remember { mutableStateOf("") }
+                    var payeeDraft by remember { mutableStateOf("") }
+                    var amtDraft by remember { mutableStateOf("") }
+                    var refDraft by remember { mutableStateOf("") }
+
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Receipt & Reimbursement Ledger", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    text = "Linda Preston (Accounting, ext. 1212) • ${actItems.size} item(s)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Copper400,
+                                )
+                            }
+                            AssistChip(
+                                onClick = {
+                                    val body = V400CommandSuite.buildFinancialCloseoutPdfBody(
+                                        activity = activity,
+                                        allExpenses = state.expenseLedger,
+                                        profile = state.profile,
+                                    )
+                                    PdfExporter.shareOnePageBriefPdf(
+                                        context = context,
+                                        fileNameStem = "hmc-closeout-${activity.id}",
+                                        eyebrow = "Beaver Family Service Center • Accounting Closeout (ext. 1212)",
+                                        headline = "${activity.title} (${activity.cycleYear})",
+                                        subhead = "Linda Preston (ext. 1212) & Abby Rose Wertman (DE, ext. 1233)",
+                                        bodyText = body,
+                                    ).onFailure { onShowToast("Could not export Closeout PDF") }
+                                },
+                                label = { Text("Closeout PDF (1212)") },
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            listOf(
+                                "Patches/Awards",
+                                "Venue/COI",
+                                "Program Supplies",
+                                "Medical/Moulage",
+                                "Hospitality",
+                            ).forEach { cat ->
+                                FilterChip(
+                                    selected = catDraft == cat,
+                                    onClick = { catDraft = cat },
+                                    label = { Text(cat) },
+                                )
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = descDraft,
+                            onValueChange = { descDraft = it },
+                            label = { Text("Item / Receipt Description") },
+                            placeholder = { Text("150 Embroidered Fall Patches / Track Supplies") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = amtDraft,
+                                onValueChange = { amtDraft = it },
+                                label = { Text("Amount ($)") },
+                                placeholder = { Text("148.50") },
+                                singleLine = true,
+                                modifier = Modifier.weight(0.9f),
+                            )
+                            OutlinedTextField(
+                                value = payeeDraft,
+                                onValueChange = { payeeDraft = it },
+                                label = { Text("Reimburse To") },
+                                placeholder = { Text("Chad Geist / Council") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1.1f),
+                            )
+                        }
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            OutlinedTextField(
+                                value = refDraft,
+                                onValueChange = { refDraft = it },
+                                label = { Text("Receipt / Invoice #") },
+                                placeholder = { Text("INV-2041") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                            FilledTonalButton(
+                                enabled = descDraft.isNotBlank() && (amtDraft.toDoubleOrNull() ?: 0.0) > 0.0,
+                                onClick = {
+                                    val amt = amtDraft.toDoubleOrNull() ?: 0.0
+                                    val item = ExpenseLedgerItem(
+                                        id = "exp-${System.currentTimeMillis()}",
+                                        activityId = activity.id,
+                                        date = LocalDate.now().toString(),
+                                        category = catDraft,
+                                        description = descDraft.trim(),
+                                        payee = payeeDraft.trim().ifBlank { state.profile.name },
+                                        amount = amt,
+                                        receiptRef = refDraft.trim(),
+                                    )
+                                    val nextLedger = state.expenseLedger + item
+                                    val nextSum = nextLedger.filter { it.activityId == activity.id }.sumOf { it.amount }
+                                    onUpdateFullState(
+                                        state.copy(
+                                            expenseLedger = nextLedger,
+                                            activities = state.activities.map {
+                                                if (it.id == activity.id) it.copy(budgetExpenses = nextSum) else it
+                                            },
+                                        )
+                                    )
+                                    descDraft = ""
+                                    amtDraft = ""
+                                    refDraft = ""
+                                    onShowToast("Logged receipt ($%.2f)".format(amt))
+                                },
+                            ) {
+                                Text("+ Receipt")
+                            }
+                        }
+
+                        actItems.forEach { item ->
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "${item.category} • $%.2f".format(item.amount),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = if (item.reimbursed) EmeraldAccent else Copper400,
+                                        )
+                                        Text(
+                                            text = item.description + (if (item.receiptRef.isNotBlank()) " (#${item.receiptRef})" else ""),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                        Text(
+                                            text = "${item.date} • ${if (item.reimbursed) "Reimbursed ✓" else "Payee: ${item.payee}"}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Checkbox(
+                                            checked = item.reimbursed,
+                                            onCheckedChange = { c ->
+                                                onUpdateFullState(
+                                                    state.copy(
+                                                        expenseLedger = state.expenseLedger.map {
+                                                            if (it.id == item.id) it.copy(reimbursed = c) else it
+                                                        }
+                                                    )
+                                                )
+                                            },
+                                        )
+                                        IconButton(
+                                            onClick = {
+                                                val nextLedger = state.expenseLedger.filterNot { it.id == item.id }
+                                                val nextSum = nextLedger.filter { it.activityId == activity.id }.sumOf { it.amount }
+                                                onUpdateFullState(
+                                                    state.copy(
+                                                        expenseLedger = nextLedger,
+                                                        activities = state.activities.map {
+                                                            if (it.id == activity.id) it.copy(budgetExpenses = nextSum) else it
+                                                        },
+                                                    )
+                                                )
+                                            },
+                                        ) {
+                                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "Remove receipt")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             "SAFE_AAR" -> {
@@ -1910,3 +2456,13 @@ fun CounterRow(
         }
     }
 }
+
+private fun Modifier.pointerInputSiteMap(onTap: (Float, Float) -> Unit): Modifier =
+    this.pointerInput(Unit) {
+        detectTapGestures { offset ->
+            if (size.width > 0 && size.height > 0) {
+                onTap(offset.x / size.width.toFloat(), offset.y / size.height.toFloat())
+            }
+        }
+    }
+

@@ -173,7 +173,7 @@ object CloudSyncManager {
             put("fields", JSONObject().apply {
                 put("ownerId", JSONObject().put("stringValue", uid))
                 put("payloadJson", JSONObject().put("stringValue", ActivitiesSeedAndCodec.encodeToJson(state)))
-                put("schemaVersion", JSONObject().put("integerValue", "3"))
+                put("schemaVersion", JSONObject().put("integerValue", "4"))
                 put("updatedAt", JSONObject().put("stringValue", Instant.now().toString()))
             })
         }
@@ -211,12 +211,26 @@ object CloudSyncManager {
             putAll(secondary.firstAidMeet.importedStationScores)
             putAll(primary.firstAidMeet.importedStationScores)
         }
+        val mergedDerbyCars = (primary.derbyAndCheckIn.derbyCars + secondary.derbyAndCheckIn.derbyCars)
+            .distinctBy { it.carNumber.trim().lowercase() }
+        val mergedPerfectHeats = primary.derbyAndCheckIn.perfectNHeats.ifEmpty {
+            secondary.derbyAndCheckIn.perfectNHeats
+        }
         val mergedTotes = (primary.gearTotes + secondary.gearTotes).distinctBy { it.id }
         val mergedScenarios = (primary.medicalScenarios + secondary.medicalScenarios).distinctBy { it.id }
         val mergedVenues = (primary.venueDirectory + secondary.venueDirectory).distinctBy { it.id }
+        val mergedProcurement = (primary.procurementItems + secondary.procurementItems).distinctBy { it.id }
+        val mergedPins = (primary.venueMapPins + secondary.venueMapPins).distinctBy { it.id }
+        val mergedLedger = (primary.expenseLedger + secondary.expenseLedger).distinctBy { it.id }
         val mergedNotes = (primary.meetingNotes + secondary.meetingNotes).distinctBy { it.id }
+        val mergedRoom = if (primary.firstAidMeet.liveRoom.roomCode.isNotBlank()) {
+            primary.firstAidMeet.liveRoom
+        } else {
+            secondary.firstAidMeet.liveRoom
+        }
 
         return primary.copy(
+            schemaVersion = 4,
             leadershipContacts = mergedContacts,
             frontierUnits = mergedUnits,
             activities = mergedActivities,
@@ -224,12 +238,160 @@ object CloudSyncManager {
             firstAidMeet = primary.firstAidMeet.copy(
                 patrolScores = mergedScores,
                 importedStationScores = mergedImported,
+                liveRoom = mergedRoom,
+            ),
+            derbyAndCheckIn = primary.derbyAndCheckIn.copy(
+                derbyCars = mergedDerbyCars,
+                perfectNHeats = mergedPerfectHeats,
             ),
             gearTotes = mergedTotes,
             medicalScenarios = mergedScenarios,
             venueDirectory = mergedVenues,
+            procurementItems = mergedProcurement,
+            venueMapPins = mergedPins,
+            expenseLedger = mergedLedger,
             meetingNotes = mergedNotes,
         )
+    }
+
+    suspend fun syncLiveMeetRoomHeader(
+        context: Context,
+        roomCode: String,
+        meetTitle: String,
+        isOpen: Boolean,
+    ): Result<com.chadgeist.frontieractivities.util.LiveMeetRoomState> = withContext(Dispatchers.IO) {
+        runCatching {
+            val authPair = fetchFreshIdTokenBlocking(context)
+                ?: error("Connect your Google account in Settings first to host a Live Meet Room.")
+            val (uid, idToken) = authPair
+            val cleanCode = roomCode.trim().uppercase()
+            val roomUrl =
+                "https://firestore.googleapis.com/v1/projects/$GCP_PROJECT_ID/databases/$FIRESTORE_DB_ID/documents/liveMeetRooms/$cleanCode"
+            val nowIso = Instant.now().toString()
+            val body = JSONObject().apply {
+                put("fields", JSONObject().apply {
+                    put("ownerId", JSONObject().put("stringValue", uid))
+                    put("roomCode", JSONObject().put("stringValue", cleanCode))
+                    put("meetTitle", JSONObject().put("stringValue", meetTitle.take(120).ifBlank { "Frontier First Aid Meet" }))
+                    put("isOpen", JSONObject().put("booleanValue", isOpen))
+                    put("updatedAt", JSONObject().put("stringValue", nowIso))
+                })
+            }
+            val conn = (URL(roomUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "PATCH"
+                connectTimeout = 10_000
+                readTimeout = 10_000
+                doOutput = true
+                setRequestProperty("Authorization", "Bearer $idToken")
+                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            }
+            try {
+                conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+                if (conn.responseCode !in 200..299) {
+                    error("Room sync HTTP ${conn.responseCode}")
+                }
+                com.chadgeist.frontieractivities.util.LiveMeetRoomState(
+                    roomCode = cleanCode,
+                    isOpen = isOpen,
+                    meetTitle = meetTitle,
+                    lastSyncedIso = nowIso,
+                )
+            } finally {
+                conn.disconnect()
+            }
+        }
+    }
+
+    suspend fun pullLiveMeetRoomScores(
+        context: Context,
+        localState: ActivitiesHubState,
+    ): CloudSyncOutcome = withContext(Dispatchers.IO) {
+        val roomCode = localState.firstAidMeet.liveRoom.roomCode.trim().uppercase()
+        if (roomCode.isBlank()) {
+            return@withContext CloudSyncOutcome(false, null, false, "No Live Meet Room open yet.")
+        }
+        val authPair = fetchFreshIdTokenBlocking(context)
+            ?: return@withContext CloudSyncOutcome(false, null, false, "Connect account in Settings first.")
+        val (uid, idToken) = authPair
+
+        val queryUrl =
+            "https://firestore.googleapis.com/v1/projects/$GCP_PROJECT_ID/databases/$FIRESTORE_DB_ID/documents/liveMeetRooms/$roomCode:runQuery"
+        val queryBody = JSONObject().apply {
+            put("structuredQuery", JSONObject().apply {
+                put("from", org.json.JSONArray().put(JSONObject().put("collectionId", "judgeSubmissions")))
+                put("where", JSONObject().put("fieldFilter", JSONObject().apply {
+                    put("field", JSONObject().put("fieldPath", "roomOwnerId"))
+                    put("op", "EQUAL")
+                    put("value", JSONObject().put("stringValue", uid))
+                }))
+            })
+        }
+
+        val conn = (URL(queryUrl).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 10_000
+            readTimeout = 10_000
+            doOutput = true
+            setRequestProperty("Authorization", "Bearer $idToken")
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        }
+
+        try {
+            conn.outputStream.use { it.write(queryBody.toString().toByteArray(Charsets.UTF_8)) }
+            if (conn.responseCode !in 200..299) {
+                return@withContext CloudSyncOutcome(false, null, false, "Could not query Live Room (${conn.responseCode})")
+            }
+            val raw = conn.inputStream.bufferedReader().use { it.readText() }
+            val arr = org.json.JSONArray(raw)
+            val grouped = linkedMapOf<String, MutableList<com.chadgeist.frontieractivities.model.FirstAidPatrolScore>>()
+            var totalFetched = 0
+
+            for (i in 0 until arr.length()) {
+                val docObj = arr.optJSONObject(i)?.optJSONObject("document") ?: continue
+                val docName = docObj.optString("name", "sub-$i").substringAfterLast('/')
+                val f = docObj.optJSONObject("fields") ?: continue
+                val stName = f.optJSONObject("stationName")?.optString("stringValue", "Station 1").orEmpty()
+                val score = com.chadgeist.frontieractivities.model.FirstAidPatrolScore(
+                    id = "room-$docName",
+                    unitLabel = f.optJSONObject("unitLabel")?.optString("stringValue", "Troop").orEmpty(),
+                    patrolName = f.optJSONObject("patrolName")?.optString("stringValue", "Patrol").orEmpty(),
+                    scenarioTitle = f.optJSONObject("scenarioTitle")?.optString("stringValue", stName).orEmpty(),
+                    sceneSafety20 = f.optJSONObject("sceneSafety20")?.optString("integerValue", "0")?.toIntOrNull() ?: 0,
+                    primarySkill40 = f.optJSONObject("primarySkill40")?.optString("integerValue", "0")?.toIntOrNull() ?: 0,
+                    teamwork20 = f.optJSONObject("teamwork20")?.optString("integerValue", "0")?.toIntOrNull() ?: 0,
+                    emsTransport20 = f.optJSONObject("emsTransport20")?.optString("integerValue", "0")?.toIntOrNull() ?: 0,
+                    judgeNotes = f.optJSONObject("judgeNotes")?.optString("stringValue", "").orEmpty(),
+                    scoredAtDate = f.optJSONObject("updatedAt")?.optString("stringValue", "").orEmpty().take(10),
+                )
+                grouped.getOrPut(stName) { mutableListOf() }.add(score)
+                totalFetched += 1
+            }
+
+            val nextImported = localState.firstAidMeet.importedStationScores.toMutableMap()
+            grouped.forEach { (st, list) ->
+                val existing = nextImported[st].orEmpty().filterNot { it.id.startsWith("room-") }
+                nextImported[st] = existing + list
+            }
+            val nextState = localState.copy(
+                firstAidMeet = localState.firstAidMeet.copy(
+                    importedStationScores = nextImported,
+                    liveRoom = localState.firstAidMeet.liveRoom.copy(lastSyncedIso = Instant.now().toString()),
+                )
+            )
+            val wsUrl =
+                "https://firestore.googleapis.com/v1/projects/$GCP_PROJECT_ID/databases/$FIRESTORE_DB_ID/documents/activitiesWorkspaces/$uid"
+            pushWorkspaceBlocking(wsUrl, uid, idToken, nextState)
+            CloudSyncOutcome(
+                success = true,
+                updatedState = nextState,
+                pulledFromCloud = true,
+                message = "Pulled $totalFetched live judge submission(s) across ${grouped.size} station(s)",
+            )
+        } catch (e: Exception) {
+            CloudSyncOutcome(false, null, false, "Live Room sync error: ${e.message ?: "offline"}")
+        } finally {
+            conn.disconnect()
+        }
     }
 
     suspend fun syncWorkspace(

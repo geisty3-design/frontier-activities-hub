@@ -8,6 +8,19 @@ Built for **Chad D. Geist** (`BSA ID: 14690091`) • **Frontier District, Hawk M
 
 ---
 
+## What's New in v4.0.0 — Full Version Upgrade: Live Guest Judge Rooms, Perfect-N Derby Engine, Rotation Matrix & Procurement/Closeout Suite
+
+1. **Live Multi-Judge Room (`Zero-Install Guest Browser QR`):** Open a 10-character Live Room (`FM...`) on your Pixel or Web HQ and flash `Station 1..5 Guest Judge QR` links. Guest EMTs, nurses, and Scouter judges on iPhone or Android scan with their camera, sign in with Google, and score patrols (`Troop #` + `Patrol Name` + `20/40/20/20` rubric, zero youth PII) directly in Safari/Chrome — streaming scores live to the Chief Judge Pixel & **Full-Screen Gym-TV Leaderboard**.
+2. **Pinewood Derby "Perfect-N" Balanced 4-Lane Heat Engine & Timer Scorer:** Check in cars by **Car # + Pack # + Rank + Weight** (zero youth PII), build balanced 4-lane cyclic/Golomb schedules where every car runs once in every lane, score via `1st..4th` tap pills or electronic timer times (`3.041, 3.088, 3.112, 3.195`), project **On-Track / On-Deck Heats** on Gym-TV, and 1-tap sync Top 3 Speed Champions to your Trophy Slate.
+3. **Cub Event & Day Camp Station Rotation Matrix ("Bell Schedule Builder"):** Conflict-free cyclic Pack/Den station rotation schedule (`20–45m` blocks + transition passing minutes) with a **Pixel Lock-Screen Bell Countdown Chronometer** and **1-Page Rotation Matrix PDF**.
+4. **Patch, Ribbon, Trophy & Scout Shop Procurement Vault (`-45d`):** Track artwork specs, needed quantities, leftover tote carryover inventory, `netToOrder`, and status (`Spec Draft → Quoted → Ordered → In Tote`), exporting a **1-Page Scout Shop Order PDF** addressed to **Victoria Krott (`ext. 1210`)** and **Linda Preston (`ext. 1212`)**.
+5. **Interactive Venue Tactical Site-Map & Floorplan Pinboard (PDF-Embedded Vector Maps):** Drop color-coded tactical pins (`HQ`, `MEDICAL`, `STATION`, `TRACK`, `PARKING`, `SHELTER`) on HMSR, Beaver Family Service Center, Oley Fairgrounds, or School Gyms — automatically embedded as vector maps on Volunteer Station Card PDFs.
+6. **Volunteer Appreciation Certificates & Year-End Nominating Dossier:** Log volunteer events & service hours, print landscape **1-Page Frontier District Certificates of Appreciation**, send 1-tap Thank-You notes, and export the **Annual Nominating & District Dinner Recognition Dossier** for **Randy Michael Harders** and **Mandy Diana Hinkel**.
+7. **Multi-Year Turnout, Unit Retention & Budget Trend Analytics (`2027 → 2030+`):** Visual year-over-year turnout & net surplus trend chart plus an **At-Risk / Inactive Units Outreach Radar** for District Commissioner **Andrew Rimby** and Membership Chair **Elizabeth Jane Witters**.
+8. **Quick-Capture Receipt & Financial Closeout Ledger (`ext. 1212`):** Itemize event receipts & volunteer reimbursements reconciled against registration revenue, and export a **1-Page Accounting Closeout PDF** for **Linda Preston (`ext. 1212`)** and **Abby Rose Wertman (`ext. 1233`)**.
+
+---
+
 ## What's New in v3.1.0 — Beaver Family Service Center Extensions & Frontier District Leadership Roster
 
 - **Beaver Family Service Center Staff Directory (`(610) 926-3406`) with 1-Tap Auto-Extension Dialing:** Pre-loaded with Andrew Nam (`ext. 1225`, CEO/Scout Executive & Interim Outdoor Program Director), Brennan Malenovitch (`ext. 1224`, Field Director & Interim Outreach Executive), Abby Rose Wertman (`ext. 1233`, Frontier DE), Linda Preston (`ext. 1212`, Accounting Manager), Cole Mitchell (`ext. 1218`, Office Manager/Camping Support), Victoria Krott (`ext. 1210`, Scout Shop Lead/Registration Support), Sarah Sechrist (`ext. 1221`, Unit Growth Executive), David McKeown (`ext. 1217`, Black Rock DE/Summer Camp Director), and Ann Brugger (`ext. 1216`, Development Director). Tapping **Call** on your Pixel automatically inserts a 2-second DTMF pause (`tel:6109263406,<ext>`) to dial the extension directly.

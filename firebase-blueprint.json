@@ -13,8 +13,8 @@
         },
         "payloadJson": {
           "type": "string",
-          "description": "JSON-serialized ActivitiesHubState containing yearly activities, 18-month Council date locks, ad-hoc support team, First Aid Meet scores, Pinewood Derby heats, medical scenarios, and Frontier venue playbooks.",
-          "maxLength": 400000
+          "description": "JSON-serialized ActivitiesHubState (v4.0.0) containing yearly activities, 18-month Council date locks, ad-hoc support team, First Aid Meet scores, Perfect-N Pinewood Derby heats, rotation matrix, procurement vault, tactical site pins, expense ledger, medical scenarios, and Frontier venue playbooks.",
+          "maxLength": 600000
         },
         "schemaVersion": {
           "type": "integer",
@@ -27,12 +27,130 @@
         }
       },
       "required": ["ownerId", "payloadJson", "schemaVersion", "updatedAt"]
+    },
+    "LiveMeetRoom": {
+      "title": "First Aid Meet Live Multi-Judge Room",
+      "description": "Zero-youth-PII live multi-judge scoring room created by the District Activities Lead for guest volunteer station judges.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Authentication UID of the Meet Chair who owns the room.",
+          "maxLength": 128
+        },
+        "roomCode": {
+          "type": "string",
+          "description": "8-to-16 character uppercase alphanumeric room join code matching the document ID.",
+          "maxLength": 16,
+          "pattern": "^[A-Z0-9]{8,16}$"
+        },
+        "meetTitle": {
+          "type": "string",
+          "description": "Display title of the First Aid Meet.",
+          "maxLength": 120
+        },
+        "isOpen": {
+          "type": "boolean",
+          "description": "Whether guest station judges are currently permitted to submit patrol scores."
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO-8601 UTC timestamp of last room status update.",
+          "maxLength": 40
+        }
+      },
+      "required": ["ownerId", "roomCode", "meetTitle", "isOpen", "updatedAt"]
+    },
+    "JudgeStationSubmission": {
+      "title": "Guest Station Judge Patrol Score Submission",
+      "description": "Zero-PII 100-point Scouts BSA patrol score submitted by an authenticated volunteer station judge for a specific bay.",
+      "type": "object",
+      "properties": {
+        "roomOwnerId": {
+          "type": "string",
+          "description": "Firebase Authentication UID of the parent room owner (verified against parent LiveMeetRoom on create).",
+          "maxLength": 128
+        },
+        "judgeUid": {
+          "type": "string",
+          "description": "Firebase Authentication UID of the submitting station judge (must equal request.auth.uid).",
+          "maxLength": 128
+        },
+        "stationName": {
+          "type": "string",
+          "description": "Assigned station bay label.",
+          "enum": ["Station 1", "Station 2", "Station 3", "Station 4", "Station 5"]
+        },
+        "unitLabel": {
+          "type": "string",
+          "description": "Scouts BSA Troop label (e.g. Troop 358). Zero youth PII.",
+          "maxLength": 40
+        },
+        "patrolName": {
+          "type": "string",
+          "description": "Patrol name (e.g. Ravens). Zero youth PII.",
+          "maxLength": 60
+        },
+        "scenarioTitle": {
+          "type": "string",
+          "description": "Medical scenario title scored at this station.",
+          "maxLength": 120
+        },
+        "sceneSafety20": {
+          "type": "integer",
+          "description": "Scene Safety & Triage points (0..20)."
+        },
+        "primarySkill40": {
+          "type": "integer",
+          "description": "Primary Assessment & First Aid Skill points (0..40)."
+        },
+        "teamwork20": {
+          "type": "integer",
+          "description": "Patrol Method & Teamwork points (0..20)."
+        },
+        "emsTransport20": {
+          "type": "integer",
+          "description": "EMS Handoff, Transport & Kit points (0..20)."
+        },
+        "judgeNotes": {
+          "type": "string",
+          "description": "Optional non-PII clinical feedback note.",
+          "maxLength": 240
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO-8601 UTC timestamp of submission.",
+          "maxLength": 40
+        }
+      },
+      "required": [
+        "roomOwnerId",
+        "judgeUid",
+        "stationName",
+        "unitLabel",
+        "patrolName",
+        "scenarioTitle",
+        "sceneSafety20",
+        "primarySkill40",
+        "teamwork20",
+        "emsTransport20",
+        "judgeNotes",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
     "/activitiesWorkspaces/{workspaceId}": {
       "schema": "ActivitiesWorkspace",
       "description": "Single-owner workspace document keyed by the authenticated District Activities Lead's Firebase Auth UID."
+    },
+    "/liveMeetRooms/{roomCode}": {
+      "schema": "LiveMeetRoom",
+      "description": "Live First Aid Meet room header keyed by unguessable 8..16 char uppercase alphanumeric roomCode."
+    },
+    "/liveMeetRooms/{roomCode}/judgeSubmissions/{submissionId}": {
+      "schema": "JudgeStationSubmission",
+      "description": "Per-patrol zero-PII score submissions authored by authenticated guest station judges."
     }
   }
 }

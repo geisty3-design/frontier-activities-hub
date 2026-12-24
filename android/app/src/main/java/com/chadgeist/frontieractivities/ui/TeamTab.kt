@@ -188,6 +188,7 @@ fun TeamTab(
                                     )
                                     Text(
                                         text = "Arrival ${member.arrivalTime.ifBlank { "7:45 AM" }} • Radio ${member.radioChannel.ifBlank { "Ch 1 HQ" }}" +
+                                            " • ${member.eventsServedCount} Evt / ${member.serviceHours}h" +
                                             (linkedAct?.let { " • ${it.title}" } ?: ""),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = EmeraldAccent,
@@ -219,7 +220,7 @@ fun TeamTab(
                                 )
                             }
 
-                            // 1-Tap Native Pixel Call / SMS / Email / 1-Page Station Briefing PDF Dock
+                            // 1-Tap Native Pixel Station Card PDF (w/ Tactical Site-Map), Certificate PDF, Log Service, Call / SMS / Email
                             val draft = ActivitiesDomainLogic.buildRecruitingInviteDraft(
                                 focusTrack = member.focusTrack,
                                 roleTitle = member.roleTitle,
@@ -230,6 +231,14 @@ fun TeamTab(
                                 activity = linkedAct,
                                 profile = state.profile,
                             )
+                            val matchedVenue = remember(linkedAct?.venue, state.venueDirectory) {
+                                val vText = linkedAct?.venue.orEmpty()
+                                state.venueDirectory.firstOrNull { vText.contains(it.name, ignoreCase = true) }
+                            }
+                            val matchedPins = remember(matchedVenue, state.venueMapPins) {
+                                if (matchedVenue == null) emptyList()
+                                else state.venueMapPins.filter { it.venueId == matchedVenue.id }
+                            }
 
                             Row(
                                 modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -244,11 +253,46 @@ fun TeamTab(
                                             headline = "${member.name} — ${member.roleTitle}",
                                             subhead = "Arrival ${member.arrivalTime} • Walkie-Talkie ${member.radioChannel}",
                                             bodyText = stationBrief,
+                                            siteMapTitle = matchedVenue?.name,
+                                            siteMapPins = matchedPins,
                                         ).onFailure { onShowToast("Could not export Station Card PDF") }
                                     },
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                 ) {
                                     Text("Station Card PDF")
+                                }
+                                FilledTonalButton(
+                                    onClick = {
+                                        PdfExporter.shareVolunteerCertificatePdf(
+                                            context = context,
+                                            member = member,
+                                            profile = state.profile,
+                                            cycleYear = state.selectedCycleYear,
+                                        ).onFailure { onShowToast("Could not export Certificate PDF") }
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                ) {
+                                    Text("Certificate PDF")
+                                }
+                                FilledTonalButton(
+                                    onClick = {
+                                        onUpdateState(
+                                            state.copy(
+                                                teamMembers = state.teamMembers.map {
+                                                    if (it.id == member.id) {
+                                                        it.copy(
+                                                            eventsServedCount = it.eventsServedCount + 1,
+                                                            serviceHours = it.serviceHours + 4,
+                                                        )
+                                                    } else it
+                                                }
+                                            )
+                                        )
+                                        onShowToast("Logged +1 Event & +4h for ${member.name}")
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                ) {
+                                    Text("+1 Event (+4h)")
                                 }
                                 if (member.phone.isNotBlank()) {
                                     FilledTonalButton(
@@ -261,7 +305,9 @@ fun TeamTab(
                                     }
                                     FilledTonalButton(
                                         onClick = {
-                                            val body = if (member.stage == TeamMemberStage.CONFIRMED || member.stage == TeamMemberStage.APPOINTED) {
+                                            val body = if (member.eventsServedCount > 0) {
+                                                com.chadgeist.frontieractivities.util.V400CommandSuite.buildThankYouNote(member, state.profile)
+                                            } else if (member.stage == TeamMemberStage.CONFIRMED || member.stage == TeamMemberStage.APPOINTED) {
                                                 stationBrief
                                             } else draft
                                             FieldIntents.sendSms(context, member.phone, body)
@@ -270,13 +316,15 @@ fun TeamTab(
                                     ) {
                                         Icon(Icons.Outlined.Sms, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(4.dp))
-                                        Text("Text")
+                                        Text(if (member.eventsServedCount > 0) "Thank-You SMS" else "Text")
                                     }
                                 }
                                 if (member.email.isNotBlank()) {
                                     FilledTonalButton(
                                         onClick = {
-                                            val body = if (member.stage == TeamMemberStage.CONFIRMED || member.stage == TeamMemberStage.APPOINTED) {
+                                            val body = if (member.eventsServedCount > 0) {
+                                                com.chadgeist.frontieractivities.util.V400CommandSuite.buildThankYouNote(member, state.profile)
+                                            } else if (member.stage == TeamMemberStage.CONFIRMED || member.stage == TeamMemberStage.APPOINTED) {
                                                 stationBrief
                                             } else draft
                                             FieldIntents.sendEmail(
@@ -295,11 +343,12 @@ fun TeamTab(
                                 }
                                 TextButton(
                                     onClick = {
-                                        FieldIntents.copyToClipboard(context, "Recruiting Invite", draft)
-                                        onShowToast("Copied recruiting invite note")
+                                        val note = com.chadgeist.frontieractivities.util.V400CommandSuite.buildThankYouNote(member, state.profile)
+                                        FieldIntents.copyToClipboard(context, "Volunteer Thank-You", note)
+                                        onShowToast("Copied volunteer thank-you note")
                                     },
                                 ) {
-                                    Text("Copy Invite")
+                                    Text("Copy Thanks")
                                 }
                             }
                         }

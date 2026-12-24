@@ -1,32 +1,71 @@
 rules_version = '2';
 
 // ===============================================================
-// Assumed Data Model
+// Assumed Data Model (Frontier Activities Hub v4.0.0)
 // ===============================================================
 //
-// This security rules file assumes the following data structure:
+// This security rules file assumes the following data structures:
 //
-// Collection: activitiesWorkspaces
-// Document ID: {workspaceId} (must equal request.auth.uid, 1..128 chars)
-// Fields (strictly 4 required fields, no extraneous fields permitted):
-//   - ownerId: string (required, immutable on update, 1..128 chars, must equal request.auth.uid and workspaceId) - Firebase Auth UID of the workspace owner
-//   - payloadJson: string (required, mutable, 2..400000 chars) - JSON-serialized zero-youth-PII ActivitiesHubState workspace
-//   - schemaVersion: int (required, mutable, 1..100) - Workspace JSON schema version integer
-//   - updatedAt: string (required, mutable, 10..40 chars, ISO-8601 timestamp) - ISO-8601 UTC timestamp of last workspace modification
+// 1. Collection: activitiesWorkspaces
+//    Document ID: {workspaceId} (must equal request.auth.uid, 1..128 chars)
+//    Fields (strictly 4 required fields, no extraneous fields permitted):
+//      - ownerId: string (required, immutable on update, 1..128 chars, must equal request.auth.uid and workspaceId) - Firebase Auth UID of the workspace owner
+//      - payloadJson: string (required, mutable, 2..600000 chars) - JSON-serialized zero-youth-PII ActivitiesHubState (v4.0.0) workspace
+//      - schemaVersion: int (required, mutable, 1..100) - Workspace JSON schema version integer
+//      - updatedAt: string (required, mutable, 10..40 chars, ISO-8601 timestamp) - ISO-8601 UTC timestamp of last workspace modification
+//
+// 2. Collection: liveMeetRooms
+//    Document ID: {roomCode} (must match ^[A-Z0-9]{8,16}$)
+//    Fields (strictly 5 required fields, no extraneous fields permitted):
+//      - ownerId: string (required, immutable on update, 1..128 chars, must equal request.auth.uid on create) - Firebase Auth UID of the Meet Chair
+//      - roomCode: string (required, immutable on update, 8..16 chars matching ^[A-Z0-9]{8,16}$, must equal {roomCode}) - Unguessable room join code
+//      - meetTitle: string (required, mutable, 1..120 chars) - Display title of the First Aid Meet
+//      - isOpen: bool (required, mutable) - Whether guest station judges may currently submit/edit patrol scores
+//      - updatedAt: string (required, mutable, 10..40 chars, ISO-8601 timestamp) - ISO-8601 UTC timestamp of last room update
+//
+// 3. Subcollection: liveMeetRooms/{roomCode}/judgeSubmissions
+//    Document ID: {submissionId} (1..128 chars)
+//    Fields (strictly 12 required fields, no extraneous fields permitted):
+//      - roomOwnerId: string (required, immutable on update, 1..128 chars, must match parent LiveMeetRoom ownerId on create)
+//      - judgeUid: string (required, immutable on update, 1..128 chars, must equal request.auth.uid on create)
+//      - stationName: string (required, mutable, enum in ['Station 1', 'Station 2', 'Station 3', 'Station 4', 'Station 5'])
+//      - unitLabel: string (required, mutable, 1..40 chars) - Scouts BSA Troop label (zero youth PII)
+//      - patrolName: string (required, mutable, 1..60 chars) - Patrol name (zero youth PII)
+//      - scenarioTitle: string (required, mutable, 1..120 chars) - Medical scenario title scored at this station
+//      - sceneSafety20: int (required, mutable, 0..20) - Scene Safety & Triage points
+//      - primarySkill40: int (required, mutable, 0..40) - Primary Assessment & First Aid Skill points
+//      - teamwork20: int (required, mutable, 0..20) - Patrol Method & Teamwork points
+//      - emsTransport20: int (required, mutable, 0..20) - EMS Handoff, Transport & Kit points
+//      - judgeNotes: string (required, mutable, 0..240 chars) - Optional non-PII clinical feedback note (empty string when unused)
+//      - updatedAt: string (required, mutable, 10..40 chars, ISO-8601 timestamp) - ISO-8601 UTC timestamp of submission
 //
 // ===============================================================
 // Access Matrix
 // ===============================================================
 //
-// Collection: activitiesWorkspaces/{workspaceId}
-//   - get: authenticated owner where workspaceId == request.auth.uid and (resource == null || resource.data.ownerId == request.auth.uid)
-//   - list: denied (if false; single-owner workspace fetched directly by UID)
-//   - create: authenticated owner (isOwner(workspaceId)) where isValidActivitiesWorkspace(request.resource.data) and request.resource.data.ownerId == request.auth.uid
-//   - update: authenticated owner (isOwner(workspaceId)) where resource != null, resource.data.ownerId == request.auth.uid, isValidActivitiesWorkspace(request.resource.data), and immutable fields ['ownerId'] are unchanged
-//   - delete: authenticated owner (isOwner(workspaceId)) where resource != null and resource.data.ownerId == request.auth.uid
+// 1. activitiesWorkspaces/{workspaceId}
+//    - get: authenticated owner where workspaceId == request.auth.uid and (resource == null || resource.data.ownerId == request.auth.uid)
+//    - list: denied (if false; single-owner workspace fetched directly by UID)
+//    - create: authenticated owner (isOwner(workspaceId)) with valid ActivitiesWorkspace schema and ownerId == request.auth.uid == workspaceId
+//    - update: authenticated owner (isOwner(workspaceId)) on existing owned doc with valid ActivitiesWorkspace schema and immutable ['ownerId']
+//    - delete: authenticated owner (isOwner(workspaceId)) on existing owned doc
 //
-// Default Catch-All (/{document=**}):
-//   - read, write: denied (if false)
+// 2. liveMeetRooms/{roomCode}
+//    - get: any authenticated user holding a valid {roomCode} (^[A-Z0-9]{8,16}$), safely permitting resource == null pre-creation checks
+//    - list: denied (if false; prevents room enumeration)
+//    - create: authenticated user creating a room with valid LiveMeetRoom schema, ownerId == request.auth.uid, and roomCode == {roomCode}
+//    - update: authenticated room owner (resource.data.ownerId == request.auth.uid) with valid LiveMeetRoom schema and immutable ['ownerId', 'roomCode']
+//    - delete: authenticated room owner (resource.data.ownerId == request.auth.uid)
+//
+// 3. liveMeetRooms/{roomCode}/judgeSubmissions/{submissionId}
+//    - get: authenticated room owner (roomOwnerId == request.auth.uid) or submitting judge (judgeUid == request.auth.uid), safely handling resource == null
+//    - list: authenticated room owner (where('roomOwnerId', '==', uid)) or submitting judge (where('judgeUid', '==', uid))
+//    - create: authenticated judge when parent room exists and isOpen == true, roomOwnerId matches parent room ownerId, judgeUid == request.auth.uid, and valid JudgeStationSubmission schema
+//    - update: authenticated submitting judge or room owner when parent room exists and isOpen == true, immutable ['roomOwnerId', 'judgeUid'], and valid JudgeStationSubmission schema
+//    - delete: authenticated room owner, or submitting judge while parent room is open (isOpen == true)
+//
+// 4. Default Catch-All (/{document=**}):
+//    - read, write: denied (if false)
 //
 // ===============================================================
 
@@ -69,6 +108,28 @@ service cloud.firestore {
         && ts.matches("^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2}:[0-9]{2}:[0-9]{2}.*)?$");
     }
 
+    function isValidRoomCode(code) {
+      return code is string
+        && code.size() >= 8
+        && code.size() <= 16
+        && code.matches("^[A-Z0-9]{8,16}$");
+    }
+
+    function isValidSubmissionId(subId) {
+      return subId is string
+        && subId.size() >= 1
+        && subId.size() <= 128;
+    }
+
+    function liveMeetRoomPath(roomCode) {
+      return /databases/$(database)/documents/liveMeetRooms/$(roomCode);
+    }
+
+    function isLiveMeetRoomOpen(roomCode) {
+      return exists(liveMeetRoomPath(roomCode))
+        && get(liveMeetRoomPath(roomCode)).data.get('isOpen', false) == true;
+    }
+
     // ===============================================================
     // Domain Validators
     // ===============================================================
@@ -81,10 +142,75 @@ service cloud.firestore {
         && data.ownerId.size() <= 128
         && data.payloadJson is string
         && data.payloadJson.size() >= 2
-        && data.payloadJson.size() <= 400000
+        && data.payloadJson.size() <= 600000
         && data.schemaVersion is int
         && data.schemaVersion >= 1
         && data.schemaVersion <= 100
+        && isValidIsoTimestamp(data.updatedAt);
+    }
+
+    function isValidLiveMeetRoom(data) {
+      return hasRequiredFields(data, ['ownerId', 'roomCode', 'meetTitle', 'isOpen', 'updatedAt'])
+        && hasOnlyAllowedFields(data, ['ownerId', 'roomCode', 'meetTitle', 'isOpen', 'updatedAt'])
+        && data.ownerId is string
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && isValidRoomCode(data.roomCode)
+        && data.meetTitle is string
+        && data.meetTitle.size() >= 1
+        && data.meetTitle.size() <= 120
+        && data.isOpen is bool
+        && isValidIsoTimestamp(data.updatedAt);
+    }
+
+    function isValidJudgeStationSubmission(data) {
+      let allowedKeys = [
+        'roomOwnerId',
+        'judgeUid',
+        'stationName',
+        'unitLabel',
+        'patrolName',
+        'scenarioTitle',
+        'sceneSafety20',
+        'primarySkill40',
+        'teamwork20',
+        'emsTransport20',
+        'judgeNotes',
+        'updatedAt'
+      ];
+      return hasRequiredFields(data, allowedKeys)
+        && hasOnlyAllowedFields(data, allowedKeys)
+        && data.roomOwnerId is string
+        && data.roomOwnerId.size() >= 1
+        && data.roomOwnerId.size() <= 128
+        && data.judgeUid is string
+        && data.judgeUid.size() >= 1
+        && data.judgeUid.size() <= 128
+        && data.stationName is string
+        && data.stationName in ['Station 1', 'Station 2', 'Station 3', 'Station 4', 'Station 5']
+        && data.unitLabel is string
+        && data.unitLabel.size() >= 1
+        && data.unitLabel.size() <= 40
+        && data.patrolName is string
+        && data.patrolName.size() >= 1
+        && data.patrolName.size() <= 60
+        && data.scenarioTitle is string
+        && data.scenarioTitle.size() >= 1
+        && data.scenarioTitle.size() <= 120
+        && data.sceneSafety20 is int
+        && data.sceneSafety20 >= 0
+        && data.sceneSafety20 <= 20
+        && data.primarySkill40 is int
+        && data.primarySkill40 >= 0
+        && data.primarySkill40 <= 40
+        && data.teamwork20 is int
+        && data.teamwork20 >= 0
+        && data.teamwork20 <= 20
+        && data.emsTransport20 is int
+        && data.emsTransport20 >= 0
+        && data.emsTransport20 <= 20
+        && data.judgeNotes is string
+        && data.judgeNotes.size() <= 240
         && isValidIsoTimestamp(data.updatedAt);
     }
 
@@ -114,6 +240,84 @@ service cloud.firestore {
       allow delete: if isOwner(workspaceId)
         && resource != null
         && resource.data.get('ownerId', '') == request.auth.uid;
+    }
+
+    match /liveMeetRooms/{roomCode} {
+      allow get: if isAuthenticated()
+        && isValidRoomCode(roomCode)
+        && (resource == null || resource.data.get('roomCode', '') == roomCode);
+
+      allow list: if false;
+
+      allow create: if isAuthenticated()
+        && isValidRoomCode(roomCode)
+        && isValidLiveMeetRoom(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.roomCode == roomCode;
+
+      allow update: if isAuthenticated()
+        && isValidRoomCode(roomCode)
+        && resource != null
+        && resource.data.get('ownerId', '') == request.auth.uid
+        && isValidLiveMeetRoom(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.roomCode == roomCode
+        && areImmutableFieldsUnchanged(['ownerId', 'roomCode']);
+
+      allow delete: if isAuthenticated()
+        && isValidRoomCode(roomCode)
+        && resource != null
+        && resource.data.get('ownerId', '') == request.auth.uid;
+
+      match /judgeSubmissions/{submissionId} {
+        allow get: if isAuthenticated()
+          && isValidRoomCode(roomCode)
+          && isValidSubmissionId(submissionId)
+          && (
+            resource == null
+            || resource.data.get('roomOwnerId', '') == request.auth.uid
+            || resource.data.get('judgeUid', '') == request.auth.uid
+          );
+
+        allow list: if isAuthenticated()
+          && isValidRoomCode(roomCode)
+          && (
+            resource.data.roomOwnerId == request.auth.uid
+            || resource.data.judgeUid == request.auth.uid
+          );
+
+        allow create: if isAuthenticated()
+          && isValidRoomCode(roomCode)
+          && isValidSubmissionId(submissionId)
+          && isLiveMeetRoomOpen(roomCode)
+          && isValidJudgeStationSubmission(request.resource.data)
+          && request.resource.data.roomOwnerId == get(liveMeetRoomPath(roomCode)).data.get('ownerId', '')
+          && request.resource.data.judgeUid == request.auth.uid;
+
+        allow update: if isAuthenticated()
+          && isValidRoomCode(roomCode)
+          && isValidSubmissionId(submissionId)
+          && resource != null
+          && (
+            resource.data.get('judgeUid', '') == request.auth.uid
+            || resource.data.get('roomOwnerId', '') == request.auth.uid
+          )
+          && isLiveMeetRoomOpen(roomCode)
+          && areImmutableFieldsUnchanged(['roomOwnerId', 'judgeUid'])
+          && isValidJudgeStationSubmission(request.resource.data);
+
+        allow delete: if isAuthenticated()
+          && isValidRoomCode(roomCode)
+          && isValidSubmissionId(submissionId)
+          && resource != null
+          && (
+            resource.data.get('roomOwnerId', '') == request.auth.uid
+            || (
+              resource.data.get('judgeUid', '') == request.auth.uid
+              && isLiveMeetRoomOpen(roomCode)
+            )
+          );
+      }
     }
 
     // Default-deny catch-all for all other collections and subcollections

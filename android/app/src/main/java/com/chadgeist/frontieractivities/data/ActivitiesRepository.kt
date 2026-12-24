@@ -345,7 +345,7 @@ object ActivitiesSeedAndCodec {
 
     fun createCleanBaselineState(): ActivitiesHubState {
         return ActivitiesHubState(
-            schemaVersion = 3,
+            schemaVersion = 4,
             updatedAtEpochMs = System.currentTimeMillis(),
             selectedCycleYear = 2027,
             privacyShieldActive = false,
@@ -359,6 +359,10 @@ object ActivitiesSeedAndCodec {
             gearTotes = defaultGearTotes(),
             medicalScenarios = com.chadgeist.frontieractivities.util.V300FieldSuite.defaultMedicalScenarios(),
             venueDirectory = com.chadgeist.frontieractivities.util.V300FieldSuite.defaultFrontierVenues(),
+            rotationConfig = com.chadgeist.frontieractivities.util.RotationMatrixConfig(),
+            procurementItems = com.chadgeist.frontieractivities.util.V400CommandSuite.defaultProcurementItems(),
+            venueMapPins = com.chadgeist.frontieractivities.util.V400CommandSuite.defaultVenueMapPins(),
+            expenseLedger = emptyList(),
             dayCampSupport = listOf(
                 DayCampSupportItem(
                     id = "dc-sup-1",
@@ -431,7 +435,7 @@ object ActivitiesSeedAndCodec {
 
     fun encodeToJson(state: ActivitiesHubState): String {
         val root = JSONObject()
-        root.put("schemaVersion", 3)
+        root.put("schemaVersion", 4)
         root.put("updatedAtEpochMs", state.updatedAtEpochMs)
         root.put("selectedCycleYear", state.selectedCycleYear)
         root.put("privacyShieldActive", state.privacyShieldActive)
@@ -549,6 +553,8 @@ object ActivitiesSeedAndCodec {
                     put("arrivalTime", m.arrivalTime)
                     put("stationGearNotes", m.stationGearNotes)
                     put("notes", m.notes)
+                    put("eventsServedCount", m.eventsServedCount)
+                    put("serviceHours", m.serviceHours)
                 })
             }
         })
@@ -565,6 +571,12 @@ object ActivitiesSeedAndCodec {
                 state.firstAidMeet.importedStationScores.forEach { (st, list) ->
                     put(st, encodeScoreArray(list))
                 }
+            })
+            put("liveRoom", JSONObject().apply {
+                put("roomCode", state.firstAidMeet.liveRoom.roomCode)
+                put("isOpen", state.firstAidMeet.liveRoom.isOpen)
+                put("meetTitle", state.firstAidMeet.liveRoom.meetTitle)
+                put("lastSyncedIso", state.firstAidMeet.liveRoom.lastSyncedIso)
             })
         })
 
@@ -607,6 +619,36 @@ object ActivitiesSeedAndCodec {
                     })
                 }
             })
+            put("derbyCars", JSONArray().apply {
+                state.derbyAndCheckIn.derbyCars.forEach { car ->
+                    put(JSONObject().apply {
+                        put("id", car.id)
+                        put("carNumber", car.carNumber)
+                        put("unitLabel", car.unitLabel)
+                        put("rankLabel", car.rankLabel)
+                        put("weightOz", car.weightOz)
+                        put("passedInspection", car.passedInspection)
+                    })
+                }
+            })
+            put("perfectNHeats", JSONArray().apply {
+                state.derbyAndCheckIn.perfectNHeats.forEach { heat ->
+                    put(JSONObject().apply {
+                        put("heatNumber", heat.heatNumber)
+                        put("completed", heat.completed)
+                        put("lanes", JSONArray().apply {
+                            heat.lanes.forEach { ln ->
+                                put(JSONObject().apply {
+                                    put("laneNumber", ln.laneNumber)
+                                    put("carNumber", ln.carNumber)
+                                    put("finishPlace", ln.finishPlace)
+                                    put("elapsedSec", ln.elapsedSec)
+                                })
+                            }
+                        })
+                    })
+                }
+            })
         })
 
         root.put("gearTotes", JSONArray().apply {
@@ -645,6 +687,60 @@ object ActivitiesSeedAndCodec {
                     put("coiNotes", v.coiNotes)
                     put("nearestEr", v.nearestEr)
                     put("notes", v.notes)
+                })
+            }
+        })
+
+        root.put("rotationConfig", JSONObject().apply {
+            put("stationNames", JSONArray().apply { state.rotationConfig.stationNames.forEach { put(it) } })
+            put("groupLabels", JSONArray().apply { state.rotationConfig.groupLabels.forEach { put(it) } })
+            put("startClock", state.rotationConfig.startClock)
+            put("blockMinutes", state.rotationConfig.blockMinutes)
+            put("passingMinutes", state.rotationConfig.passingMinutes)
+            put("activePeriodNumber", state.rotationConfig.activePeriodNumber)
+        })
+
+        root.put("procurementItems", JSONArray().apply {
+            state.procurementItems.forEach { p ->
+                put(JSONObject().apply {
+                    put("id", p.id)
+                    put("title", p.title)
+                    put("activityCategory", p.activityCategory)
+                    put("specNotes", p.specNotes)
+                    put("neededQuantity", p.neededQuantity)
+                    put("onHandCarryover", p.onHandCarryover)
+                    put("unitCost", p.unitCost)
+                    put("artworkCutoffDays", p.artworkCutoffDays)
+                    put("status", p.status)
+                })
+            }
+        })
+
+        root.put("venueMapPins", JSONArray().apply {
+            state.venueMapPins.forEach { pin ->
+                put(JSONObject().apply {
+                    put("id", pin.id)
+                    put("venueId", pin.venueId)
+                    put("label", pin.label)
+                    put("category", pin.category)
+                    put("xPct", pin.xPct.toDouble())
+                    put("yPct", pin.yPct.toDouble())
+                })
+            }
+        })
+
+        root.put("expenseLedger", JSONArray().apply {
+            state.expenseLedger.forEach { e ->
+                put(JSONObject().apply {
+                    put("id", e.id)
+                    put("activityId", e.activityId)
+                    put("date", e.date)
+                    put("category", e.category)
+                    put("description", e.description)
+                    put("payee", e.payee)
+                    put("amount", e.amount)
+                    put("receiptRef", e.receiptRef)
+                    put("reimbursed", e.reimbursed)
                 })
             }
         })
@@ -913,6 +1009,8 @@ object ActivitiesSeedAndCodec {
                             arrivalTime = o.optString("arrivalTime", "7:45 AM"),
                             stationGearNotes = o.optString("stationGearNotes", ""),
                             notes = o.optString("notes", ""),
+                            eventsServedCount = o.optInt("eventsServedCount", 0),
+                            serviceHours = o.optInt("serviceHours", 0),
                         )
                     )
                 }
@@ -939,6 +1037,18 @@ object ActivitiesSeedAndCodec {
                 }
             }
 
+            val lrObj = faObj.optJSONObject("liveRoom")
+            val liveRoom = if (lrObj != null) {
+                com.chadgeist.frontieractivities.util.LiveMeetRoomState(
+                    roomCode = lrObj.optString("roomCode", ""),
+                    isOpen = lrObj.optBoolean("isOpen", false),
+                    meetTitle = lrObj.optString("meetTitle", "Frontier District Fall First Aid Meet"),
+                    lastSyncedIso = lrObj.optString("lastSyncedIso", ""),
+                )
+            } else {
+                com.chadgeist.frontieractivities.util.LiveMeetRoomState()
+            }
+
             FirstAidMeetState(
                 stationName = faObj.optString("stationName", "Station 1"),
                 problemDurationSec = faObj.optInt("problemDurationSec", 720),
@@ -946,6 +1056,7 @@ object ActivitiesSeedAndCodec {
                 scenarios = scenarios,
                 patrolScores = decodeScoreArray(faObj.optJSONArray("patrolScores")),
                 importedStationScores = importedMap,
+                liveRoom = liveRoom,
             )
         } else {
             baseline.firstAidMeet
@@ -1004,6 +1115,54 @@ object ActivitiesSeedAndCodec {
                 }
             }?.takeIf { it.isNotEmpty() } ?: defaultDerbyAwards()
 
+            val derbyCars = dcObj.optJSONArray("derbyCars")?.let { cArr ->
+                buildList {
+                    for (i in 0 until cArr.length()) {
+                        val o = cArr.optJSONObject(i) ?: continue
+                        add(
+                            com.chadgeist.frontieractivities.util.DerbyCarEntry(
+                                id = o.optString("id", "car-$i"),
+                                carNumber = o.optString("carNumber", ""),
+                                unitLabel = o.optString("unitLabel", "Pack"),
+                                rankLabel = o.optString("rankLabel", "Bear"),
+                                weightOz = o.optDouble("weightOz", 5.0),
+                                passedInspection = o.optBoolean("passedInspection", true),
+                            )
+                        )
+                    }
+                }
+            } ?: emptyList()
+
+            val perfectNHeats = dcObj.optJSONArray("perfectNHeats")?.let { pArr ->
+                buildList {
+                    for (i in 0 until pArr.length()) {
+                        val o = pArr.optJSONObject(i) ?: continue
+                        val lanes = o.optJSONArray("lanes")?.let { lArr ->
+                            buildList {
+                                for (j in 0 until lArr.length()) {
+                                    val lo = lArr.optJSONObject(j) ?: continue
+                                    add(
+                                        com.chadgeist.frontieractivities.util.DerbyHeatLaneResult(
+                                            laneNumber = lo.optInt("laneNumber", j + 1),
+                                            carNumber = lo.optString("carNumber", ""),
+                                            finishPlace = lo.optInt("finishPlace", 0),
+                                            elapsedSec = lo.optDouble("elapsedSec", 0.0),
+                                        )
+                                    )
+                                }
+                            }
+                        } ?: emptyList()
+                        add(
+                            com.chadgeist.frontieractivities.util.DerbyPerfectNHeat(
+                                heatNumber = o.optInt("heatNumber", i + 1),
+                                lanes = lanes,
+                                completed = o.optBoolean("completed", false),
+                            )
+                        )
+                    }
+                }
+            } ?: emptyList()
+
             DerbyAndCheckInState(
                 carsPassedInspection = dcObj.optInt("carsPassedInspection", 0),
                 carsInPitRepair = dcObj.optInt("carsInPitRepair", 0),
@@ -1012,6 +1171,8 @@ object ActivitiesSeedAndCodec {
                 unitCheckIns = checkIns,
                 rankHeats = rankHeats,
                 awards = awards,
+                derbyCars = derbyCars,
+                perfectNHeats = perfectNHeats,
                 lastWeatherHoldEpochMs = dcObj.optLong("lastWeatherHoldEpochMs", 0L),
             )
         } else {
@@ -1079,6 +1240,98 @@ object ActivitiesSeedAndCodec {
                 }
             }
         }?.takeIf { it.isNotEmpty() } ?: baseline.venueDirectory
+
+        val rotObj = root.optJSONObject("rotationConfig")
+        val rotationConfig = if (rotObj != null) {
+            val stNames = rotObj.optJSONArray("stationNames")?.let { sArr ->
+                buildList {
+                    for (i in 0 until sArr.length()) {
+                        val s = sArr.optString(i, "").trim()
+                        if (s.isNotBlank()) add(s)
+                    }
+                }
+            }?.takeIf { it.isNotEmpty() } ?: baseline.rotationConfig.stationNames
+
+            val grpNames = rotObj.optJSONArray("groupLabels")?.let { gArr ->
+                buildList {
+                    for (i in 0 until gArr.length()) {
+                        val g = gArr.optString(i, "").trim()
+                        if (g.isNotBlank()) add(g)
+                    }
+                }
+            }?.takeIf { it.isNotEmpty() } ?: baseline.rotationConfig.groupLabels
+
+            com.chadgeist.frontieractivities.util.RotationMatrixConfig(
+                stationNames = stNames,
+                groupLabels = grpNames,
+                startClock = rotObj.optString("startClock", "9:45 AM"),
+                blockMinutes = rotObj.optInt("blockMinutes", 25),
+                passingMinutes = rotObj.optInt("passingMinutes", 5),
+                activePeriodNumber = rotObj.optInt("activePeriodNumber", 1),
+            )
+        } else {
+            baseline.rotationConfig
+        }
+
+        val procurementItems = root.optJSONArray("procurementItems")?.let { arr ->
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    add(
+                        com.chadgeist.frontieractivities.util.ProcurementItem(
+                            id = o.optString("id", "proc-$i"),
+                            title = o.optString("title", ""),
+                            activityCategory = o.optString("activityCategory", "ALL"),
+                            specNotes = o.optString("specNotes", ""),
+                            neededQuantity = o.optInt("neededQuantity", 0),
+                            onHandCarryover = o.optInt("onHandCarryover", 0),
+                            unitCost = o.optDouble("unitCost", 0.0),
+                            artworkCutoffDays = o.optInt("artworkCutoffDays", 45),
+                            status = o.optString("status", com.chadgeist.frontieractivities.util.ProcurementStatus.SPEC_DRAFT),
+                        )
+                    )
+                }
+            }
+        }?.takeIf { it.isNotEmpty() } ?: baseline.procurementItems
+
+        val venueMapPins = root.optJSONArray("venueMapPins")?.let { arr ->
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    add(
+                        com.chadgeist.frontieractivities.util.VenueMapPin(
+                            id = o.optString("id", "pin-$i"),
+                            venueId = o.optString("venueId", "ven-hmsr"),
+                            label = o.optString("label", ""),
+                            category = o.optString("category", "STATION"),
+                            xPct = o.optDouble("xPct", 0.5).toFloat(),
+                            yPct = o.optDouble("yPct", 0.5).toFloat(),
+                        )
+                    )
+                }
+            }
+        }?.takeIf { it.isNotEmpty() } ?: baseline.venueMapPins
+
+        val expenseLedger = root.optJSONArray("expenseLedger")?.let { arr ->
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    add(
+                        com.chadgeist.frontieractivities.util.ExpenseLedgerItem(
+                            id = o.optString("id", "exp-$i"),
+                            activityId = o.optString("activityId", ""),
+                            date = o.optString("date", ""),
+                            category = o.optString("category", "Program Supplies"),
+                            description = o.optString("description", ""),
+                            payee = o.optString("payee", ""),
+                            amount = o.optDouble("amount", 0.0),
+                            receiptRef = o.optString("receiptRef", ""),
+                            reimbursed = o.optBoolean("reimbursed", false),
+                        )
+                    )
+                }
+            }
+        } ?: emptyList()
 
         val dayCampSupport = root.optJSONArray("dayCampSupport")?.let { arr ->
             buildList {
@@ -1151,7 +1404,7 @@ object ActivitiesSeedAndCodec {
         }?.takeIf { it.isNotEmpty() } ?: baseline.termChecklist
 
         return ActivitiesHubState(
-            schemaVersion = 3,
+            schemaVersion = 4,
             updatedAtEpochMs = root.optLong("updatedAtEpochMs", System.currentTimeMillis()),
             selectedCycleYear = root.optInt("selectedCycleYear", 2027),
             privacyShieldActive = root.optBoolean("privacyShieldActive", false),
@@ -1165,6 +1418,10 @@ object ActivitiesSeedAndCodec {
             gearTotes = gearTotes,
             medicalScenarios = medicalScenarios,
             venueDirectory = venueDirectory,
+            rotationConfig = rotationConfig,
+            procurementItems = procurementItems,
+            venueMapPins = venueMapPins,
+            expenseLedger = expenseLedger,
             dayCampSupport = dayCampSupport,
             meetingNotes = meetingNotes,
             actionItems = actionItems,

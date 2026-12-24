@@ -309,6 +309,46 @@ object EventTimerNotificationHelper {
 
         nm.notify(NOTIF_ID_WEATHER_HOLD, notif)
     }
+
+    fun postRotationBellCountdown(
+        context: Context,
+        periodNumber: Int,
+        windowLabel: String,
+        remainingSec: Int,
+    ) {
+        if (!hasNotificationPermission(context) || remainingSec <= 0) return
+        ensureChannel(context)
+        val endEpochMs = System.currentTimeMillis() + remainingSec * 1000L
+        val openPi = PendingIntent.getActivity(
+            context,
+            9213,
+            Intent(context, MainActivity::class.java).apply {
+                action = MainActivity.ACTION_EVENT_DAY
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notif = NotificationCompat.Builder(context, CHANNEL_LIVE)
+            .setSmallIcon(R.drawable.ic_qs_event_day)
+            .setContentTitle("Period $periodNumber • Station Rotation Bell")
+            .setContentText("Window $windowLabel • Horn sounds at 0:00")
+            .setWhen(endEpochMs)
+            .setUsesChronometer(true)
+            .setChronometerCountDown(true)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setContentIntent(openPi)
+            .build()
+
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.notify(9103, notif)
+    }
+
+    fun cancelRotationBellCountdown(context: Context) {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.cancel(9103)
+    }
 }
 
 /**

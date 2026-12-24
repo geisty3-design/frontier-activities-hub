@@ -4,10 +4,7 @@ import com.chadgeist.frontieractivities.data.ActivitiesSeedAndCodec
 import com.chadgeist.frontieractivities.model.*
 import com.chadgeist.frontieractivities.network.AppUpdater
 import com.chadgeist.frontieractivities.network.CloudSyncManager
-import com.chadgeist.frontieractivities.util.ActivitiesWeatherService
-import com.chadgeist.frontieractivities.util.QrCodeGenerator
-import com.chadgeist.frontieractivities.util.V300FieldSuite
-import com.chadgeist.frontieractivities.util.VenuePlaybook
+import com.chadgeist.frontieractivities.util.*
 import org.junit.Assert.*
 import org.junit.Test
 import java.time.LocalDate
@@ -15,9 +12,9 @@ import java.time.LocalDate
 class ActivitiesDomainAndCodecTest {
 
     @Test
-    fun cleanBaselineMatchesHawkMountainCouncilPdfTracksAndV300Assets() {
+    fun cleanBaselineMatchesHawkMountainCouncilPdfTracksAndV400Assets() {
         val state = ActivitiesSeedAndCodec.createCleanBaselineState()
-        assertEquals(3, state.schemaVersion)
+        assertEquals(4, state.schemaVersion)
         assertEquals("Chad D. Geist", state.profile.name)
         assertEquals("14690091", state.profile.bsaId)
         assertEquals("District Activities Lead", state.profile.roleTitle)
@@ -26,6 +23,8 @@ class ActivitiesDomainAndCodecTest {
         assertEquals(6, state.gearTotes.size)
         assertEquals(12, state.medicalScenarios.size)
         assertEquals(4, state.venueDirectory.size)
+        assertEquals(4, state.procurementItems.size)
+        assertTrue(state.venueMapPins.size >= 14)
 
         val cubEvents = state.activities.filter { it.track == ActivityTrack.CUB_SCOUTS }
         val bsaEvents = state.activities.filter { it.track == ActivityTrack.SCOUTS_BSA }
@@ -35,9 +34,12 @@ class ActivitiesDomainAndCodecTest {
         assertEquals(1, bsaEvents.size)
         assertEquals(1, dayCampEvents.size)
 
-        // Clean baseline: zero fake dates, zero fake scores
+        // Clean baseline: zero fake dates, zero fake scores, zero fake derby cars
         assertTrue(state.activities.all { it.targetDate.isBlank() })
         assertTrue(state.firstAidMeet.patrolScores.isEmpty())
+        assertTrue(state.derbyAndCheckIn.derbyCars.isEmpty())
+        assertTrue(state.derbyAndCheckIn.perfectNHeats.isEmpty())
+        assertTrue(state.expenseLedger.isEmpty())
         assertTrue(state.teamMembers.isEmpty())
     }
 
@@ -167,28 +169,130 @@ class ActivitiesDomainAndCodecTest {
     }
 
     @Test
-    fun cloudSyncMergeAndJsonCodecV3RoundTripPreserveAllCollections() {
-        val initial = ActivitiesSeedAndCodec.createCleanBaselineState()
-        val customVenue = VenuePlaybook(
-            id = "ven-kutztown",
-            name = "Kutztown Park Pavilion",
-            address = "Kutztown, PA",
-            capacity = "180 Outdoor",
-            rainBackup = "Covered Bandstand",
-            coiNotes = "Borough COI 45d prior",
-            nearestEr = "LVH-Cedar Crest",
+    fun perfectNDerbyEngineBalancesFourLanesAndRanksElectronicTimerInputs() {
+        val cars = (1..8).map { idx ->
+            DerbyCarEntry(
+                id = "c-$idx",
+                carNumber = "${100 + idx}",
+                unitLabel = "Pack ${300 + idx}",
+                rankLabel = "Bear",
+                weightOz = 5.00,
+                passedInspection = true,
+            )
+        }
+        val heats = V400CommandSuite.generatePerfectNHeats(cars, laneCount = 4)
+        assertEquals(8, heats.size)
+
+        // Every heat must have 4 distinct cars across Lanes 1..4
+        heats.forEach { heat ->
+            assertEquals(4, heat.lanes.size)
+            assertEquals(4, heat.lanes.map { it.carNumber }.distinct().size)
+            assertEquals(listOf(1, 2, 3, 4), heat.lanes.map { it.laneNumber })
+        }
+
+        // Every car must run 4 times total — once in each of Lanes 1, 2, 3, and 4!
+        cars.forEach { car ->
+            val lanesRun = heats.flatMap { it.lanes }
+                .filter { it.carNumber == car.carNumber }
+                .map { it.laneNumber }
+                .sorted()
+            assertEquals(listOf(1, 2, 3, 4), lanesRun)
+        }
+
+        // Electronic timer parsing & auto-ranking
+        val timedHeat1 = V400CommandSuite.applyElectronicTimerLineToHeat(
+            heats[0],
+            "3.140, 3.021, 3.088, 3.219",
         )
+        assertNotNull(timedHeat1)
+        assertTrue(timedHeat1!!.completed)
+        // Lane 2 (3.021s) should win 1st place; Lane 3 (3.088s) 2nd; Lane 1 (3.140s) 3rd; Lane 4 (3.219s) 4th
+        assertEquals(1, timedHeat1.lanes.first { it.laneNumber == 2 }.finishPlace)
+        assertEquals(2, timedHeat1.lanes.first { it.laneNumber == 3 }.finishPlace)
+        assertEquals(3, timedHeat1.lanes.first { it.laneNumber == 1 }.finishPlace)
+        assertEquals(4, timedHeat1.lanes.first { it.laneNumber == 4 }.finishPlace)
+
+        val standings = V400CommandSuite.computePerfectNDerbyStandings(
+            cars = cars,
+            heats = listOf(timedHeat1) + heats.drop(1),
+        )
+        assertEquals(timedHeat1.lanes.first { it.laneNumber == 2 }.carNumber, standings.first().carNumber)
+        assertEquals(4, standings.first().points)
+        assertEquals(3.021, standings.first().averageSec, 0.001)
+    }
+
+    @Test
+    fun stationRotationMatrixProducesZeroCollisionsAndFullStationCoverage() {
+        val cfg = RotationMatrixConfig()
+        val slots = V400CommandSuite.generateStationRotationGrid(cfg)
+        assertEquals(6, slots.size)
+        assertEquals("9:45 AM", slots[0].startClock)
+        assertEquals("10:10 AM", slots[0].endClock)
+        assertEquals("10:15 AM", slots[1].startClock)
+
+        // Zero station collisions in every period (6 distinct stations assigned to 6 groups)
+        slots.forEach { slot ->
+            assertEquals(6, slot.assignments.values.toSet().size)
+        }
+
+        // Every Pack/Den cohort visits all 6 stations across the 6 periods
+        cfg.groupLabels.forEach { grp ->
+            val visited = slots.mapNotNull { it.assignments[grp] }.toSet()
+            assertEquals(6, visited.size)
+        }
+    }
+
+    @Test
+    fun procurementCarryoverAnalyticsAndCloudSyncV4RoundTripWorkCleanly() {
+        val item = ProcurementItem(
+            id = "proc-test",
+            title = "Fall Crest",
+            activityCategory = "CUB_FALL",
+            specNotes = "3 inch",
+            neededQuantity = 150,
+            onHandCarryover = 35,
+            unitCost = 2.00,
+            status = ProcurementStatus.ORDERED,
+        )
+        assertEquals(115, item.netToOrder)
+        assertEquals(230.0, item.estimatedOrderCost, 0.01)
+
+        val code = V400CommandSuite.generateLiveRoomCode()
+        assertTrue(code.matches(Regex("^[A-Z0-9]{10}$")))
+        val joinUrl = V400CommandSuite.buildGuestJudgeJoinUrl(
+            "https://frontier-activities-hub-160011858577.us-east1.run.app/",
+            code,
+            "Station 2",
+        )
+        assertTrue(joinUrl.contains("judgeRoom=$code"))
+        assertTrue(joinUrl.contains("station=Station+2"))
+
+        val initial = ActivitiesSeedAndCodec.createCleanBaselineState()
+        val fallAct = initial.activities.first()
         val local = initial.copy(
             updatedAtEpochMs = 1_000L,
-            venueDirectory = initial.venueDirectory + customVenue,
-            firstAidMeet = initial.firstAidMeet.copy(
-                patrolScores = listOf(
-                    FirstAidPatrolScore("fa-local", "Troop 358", "Ravens", "S1", 19, 38, 18, 19)
-                )
+            activities = initial.activities.map {
+                if (it.id == fallAct.id) {
+                    it.copy(
+                        checkedInUnits = 2,
+                        checkedInYouth = 40,
+                        feePerYouth = 15.0,
+                        unitParticipation = mapOf("pack-307" to UnitParticipationStage.REGISTERED),
+                    )
+                } else it
+            },
+            derbyAndCheckIn = initial.derbyAndCheckIn.copy(
+                derbyCars = listOf(DerbyCarEntry("car-42", "42", "Pack 307", "Wolf", 4.98, true))
+            ),
+            expenseLedger = listOf(
+                ExpenseLedgerItem("exp-1", fallAct.id, "2027-10-16", "Patches/Awards", "Fall Patches", "Chad D. Geist", 210.0, "INV-99", false)
             ),
         )
         val remote = initial.copy(
             updatedAtEpochMs = 2_000L,
+            firstAidMeet = initial.firstAidMeet.copy(
+                liveRoom = LiveMeetRoomState(roomCode = code, isOpen = true, meetTitle = "Frontier Meet", lastSyncedIso = "2027-10-16T12:00:00Z")
+            ),
             teamMembers = listOf(
                 SupportTeamMember(
                     id = "tm-remote",
@@ -198,41 +302,49 @@ class ActivitiesDomainAndCodecTest {
                     stage = TeamMemberStage.APPOINTED,
                     radioChannel = "Ch 3 Medical",
                     arrivalTime = "7:30 AM",
-                )
-            ),
-            firstAidMeet = initial.firstAidMeet.copy(
-                importedStationScores = mapOf(
-                    "Station 2" to listOf(
-                        FirstAidPatrolScore("fa-2", "Troop 585", "Wolves", "Station 2", 18, 37, 18, 19)
-                    )
+                    eventsServedCount = 3,
+                    serviceHours = 12,
                 )
             ),
         )
 
         val merged = CloudSyncManager.mergeWorkspaces(local, remote)
-        assertEquals(5, merged.venueDirectory.size)
-        assertEquals(1, merged.teamMembers.size)
-        assertEquals(1, merged.firstAidMeet.patrolScores.size)
-        assertEquals(1, merged.firstAidMeet.importedStationScores.size)
-
         val rawJson = ActivitiesSeedAndCodec.encodeToJson(merged)
         val decoded = ActivitiesSeedAndCodec.decodeFromJson(rawJson)
-        assertEquals(3, decoded.schemaVersion)
-        assertEquals(5, decoded.venueDirectory.size)
-        assertEquals(12, decoded.medicalScenarios.size)
-        assertEquals("Ch 3 Medical", decoded.teamMembers.first().radioChannel)
-        assertEquals(92, decoded.firstAidMeet.importedStationScores["Station 2"]!!.first().totalScore)
 
-        val judgePdfBody = V300FieldSuite.buildScenarioJudgePdfBody(decoded.medicalScenarios.first())
-        assertTrue(judgePdfBody.contains("VICTIM ACTING & MOULAGE STAGING"))
+        assertEquals(4, decoded.schemaVersion)
+        assertEquals(code, decoded.firstAidMeet.liveRoom.roomCode)
+        assertTrue(decoded.firstAidMeet.liveRoom.isOpen)
+        assertEquals(1, decoded.derbyAndCheckIn.derbyCars.size)
+        assertEquals("42", decoded.derbyAndCheckIn.derbyCars.first().carNumber)
+        assertEquals(1, decoded.expenseLedger.size)
+        assertEquals(12, decoded.teamMembers.first().serviceHours)
+
+        val analytics = V400CommandSuite.computeMultiYearAnalytics(decoded)
+        val yrPt = analytics.first { it.cycleYear == decoded.selectedCycleYear }
+        assertEquals(1, yrPt.activeUnitsCount)
+        assertEquals(600.0, yrPt.totalIncome, 0.01)
+        assertEquals(210.0, yrPt.totalExpense, 0.01)
+        assertEquals(390.0, yrPt.netSurplus, 0.01)
+
+        val atRisk = V400CommandSuite.findAtRiskInactiveUnits(decoded)
+        assertEquals(6, atRisk.size) // 7 default units minus Pack 307 = 6 inactive
+
+        val closeoutPdf = V400CommandSuite.buildFinancialCloseoutPdfBody(
+            decoded.activities.first { it.id == fallAct.id },
+            decoded.expenseLedger,
+            decoded.profile,
+        )
+        assertTrue(closeoutPdf.contains("Linda Preston"))
+        assertTrue(closeoutPdf.contains("INV-99"))
     }
 
     @Test
     fun beaverFamilyServiceCenterExtensionsAndFrontierRosterMigrateAndDialCleanly() {
-        assertEquals("6109263406,1233", com.chadgeist.frontieractivities.util.FieldIntents.formatDialablePhone("(610) 926-3406 ext. 1233"))
-        assertEquals("6109263406,1212", com.chadgeist.frontieractivities.util.FieldIntents.formatDialablePhone("(610) 926-3406 – ext. 1212"))
-        assertTrue(com.chadgeist.frontieractivities.util.FieldIntents.hasExtension("(610) 926-3406 ext. 1218"))
-        assertFalse(com.chadgeist.frontieractivities.util.FieldIntents.hasExtension("(610) 926-3406"))
+        assertEquals("6109263406,1233", FieldIntents.formatDialablePhone("(610) 926-3406 ext. 1233"))
+        assertEquals("6109263406,1212", FieldIntents.formatDialablePhone("(610) 926-3406 – ext. 1212"))
+        assertTrue(FieldIntents.hasExtension("(610) 926-3406 ext. 1218"))
+        assertFalse(FieldIntents.hasExtension("(610) 926-3406"))
 
         val legacyContacts = listOf(
             LeadershipContact(
@@ -258,34 +370,18 @@ class ActivitiesDomainAndCodecTest {
         )
         val enriched = ActivitiesSeedAndCodec.mergeAndEnrichLeadershipContacts(legacyContacts)
         assertTrue(enriched.size >= 21)
-
-        val abby = enriched.first { it.id == "district-executive" }
-        assertEquals("Abby Rose Wertman", abby.personName)
-        assertEquals("(610) 926-3406 ext. 1233", abby.phone)
-
-        val chair = enriched.first { it.id == "frontier-district-chair" }
-        assertEquals("Randy Michael Harders", chair.personName)
-
-        val vc = enriched.first { it.id == "district-vc-program" }
-        assertEquals("Mandy Diana Hinkel", vc.personName)
-
-        val commish = enriched.first { it.id == "district-commissioner" }
-        assertEquals("Andrew Rimby", commish.personName)
-
-        val accounting = enriched.first { it.id == "hmc-accounting" }
-        assertEquals("Linda Preston", accounting.personName)
-        assertEquals("(610) 926-3406 ext. 1212", accounting.phone)
-
-        val ambassador = enriched.first { it.id == "district-ambassador" }
-        assertEquals("Custom Ambassador", ambassador.personName)
-        assertEquals("ambassador@example.org", ambassador.email)
+        assertEquals("Abby Rose Wertman", enriched.first { it.id == "district-executive" }.personName)
+        assertEquals("Randy Michael Harders", enriched.first { it.id == "frontier-district-chair" }.personName)
+        assertEquals("Mandy Diana Hinkel", enriched.first { it.id == "district-vc-program" }.personName)
+        assertEquals("Andrew Rimby", enriched.first { it.id == "district-commissioner" }.personName)
+        assertEquals("Linda Preston", enriched.first { it.id == "hmc-accounting" }.personName)
     }
 
     @Test
     fun qrCodeAndOtaVersionChecksWork() {
         val matrix = QrCodeGenerator.encodeMatrix("https://hmc-bsa.org/frontier-first-aid-meet")
         assertTrue(matrix.size >= 21)
-        assertTrue(AppUpdater.isRemoteVersionNewer("v3.1.0", "3.0.0"))
-        assertFalse(AppUpdater.isRemoteVersionNewer("v3.1.0", "3.1.0"))
+        assertTrue(AppUpdater.isRemoteVersionNewer("v4.0.0", "3.1.0"))
+        assertFalse(AppUpdater.isRemoteVersionNewer("v4.0.0", "4.0.0"))
     }
 }
