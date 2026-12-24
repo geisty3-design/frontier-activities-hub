@@ -13,7 +13,7 @@
         },
         "payloadJson": {
           "type": "string",
-          "description": "JSON-serialized ActivitiesHubState (v4.0.0) containing yearly activities, 18-month Council date locks, ad-hoc support team, First Aid Meet scores, Perfect-N Pinewood Derby heats, rotation matrix, procurement vault, tactical site pins, expense ledger, medical scenarios, and Frontier venue playbooks.",
+          "description": "JSON-serialized ActivitiesHubState (v5.0.0) containing yearly activities, 18-month Council date locks, ad-hoc support team & adult credential radar, First Aid Meet scores, Perfect-N Pinewood Derby heats, rotation matrix, procurement vault, tactical site pins, expense ledger, zero-PII incident log, medical scenarios, and Frontier venue playbooks.",
           "maxLength": 600000
         },
         "schemaVersion": {
@@ -137,6 +137,63 @@
         "judgeNotes",
         "updatedAt"
       ]
+    },
+    "PublicEventBoard": {
+      "title": "Unit Leader Read-Only Live Event Board",
+      "description": "Explicitly requested zero-PII, zero-login-wall read-only live event bulletin board accessed by Cubmasters, Den Leaders, and Scoutmasters via an unguessable 8..16 char QR code (?eventBoard=CODE). Excludes all volunteer phone numbers, emails, and youth PII.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Authentication UID of the District Activities Lead publishing the board.",
+          "maxLength": 128
+        },
+        "boardCode": {
+          "type": "string",
+          "description": "8-to-16 character uppercase alphanumeric board join code matching the document ID.",
+          "maxLength": 16,
+          "pattern": "^[A-Z0-9]{8,16}$"
+        },
+        "eventTitle": {
+          "type": "string",
+          "description": "Public display title of the Frontier District activity.",
+          "maxLength": 120
+        },
+        "venueSummary": {
+          "type": "string",
+          "description": "Public venue name, address, and rain shelter note.",
+          "maxLength": 200
+        },
+        "weatherBanner": {
+          "type": "string",
+          "description": "Active 30m Weather Hold or normal trail status banner.",
+          "maxLength": 200
+        },
+        "boardJson": {
+          "type": "string",
+          "description": "JSON-serialized public schedule, active station rotation period, on-track/on-deck Pinewood Car #s, patrol standings, and tactical venue map pins (strictly zero PII).",
+          "maxLength": 60000
+        },
+        "isLive": {
+          "type": "boolean",
+          "description": "Whether unit leaders scanning the QR code may currently read this board without signing in."
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO-8601 UTC timestamp of last board broadcast.",
+          "maxLength": 40
+        }
+      },
+      "required": [
+        "ownerId",
+        "boardCode",
+        "eventTitle",
+        "venueSummary",
+        "weatherBanner",
+        "boardJson",
+        "isLive",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -151,6 +208,10 @@
     "/liveMeetRooms/{roomCode}/judgeSubmissions/{submissionId}": {
       "schema": "JudgeStationSubmission",
       "description": "Per-patrol zero-PII score submissions authored by authenticated guest station judges."
+    },
+    "/publicEventBoards/{boardCode}": {
+      "schema": "PublicEventBoard",
+      "description": "Zero-PII read-only live event bulletin board keyed by unguessable 8..16 char uppercase alphanumeric boardCode for unit leaders scanning QR codes on event day."
     }
   }
 }

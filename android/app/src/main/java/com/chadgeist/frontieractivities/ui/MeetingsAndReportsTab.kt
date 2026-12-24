@@ -59,6 +59,45 @@ fun MeetingsAndReportsTab(
             ),
         )
 
+        // Module 7: 2nd Wednesday Frontier Roundtable Auto-Countdown & Packet Compiler
+        val rtSchedule = remember { com.chadgeist.frontieractivities.util.V500CommandSuite.computeRoundtableSchedule() }
+        BentoCard {
+            SectionHeaderRow(
+                title = "2nd Wednesday Frontier Roundtable Radar",
+                subtitle = if (rtSchedule.daysUntil == 0L) {
+                    "TONIGHT (${rtSchedule.nextDate}) • Share Tonight's Roundtable Packet & Nudge List!"
+                } else {
+                    "Next Roundtable: ${rtSchedule.nextDate} (in ${rtSchedule.daysUntil} day(s)) • Andrew Rimby & Elizabeth Jane Witters alignment."
+                },
+                trailing = {
+                    FilledTonalButton(
+                        onClick = {
+                            reportMode = "RT_PACKET"
+                            val pkt = com.chadgeist.frontieractivities.util.V500CommandSuite.buildTonightRoundtablePacket(state)
+                            FieldIntents.copyToClipboard(context, "Frontier Roundtable Packet", pkt)
+                            onShowToast("Loaded & copied Tonight's Roundtable Packet")
+                        },
+                    ) {
+                        Text("Tonight's Packet")
+                    }
+                },
+            )
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                rtSchedule.upcomingSixDates.forEachIndexed { idx, dt ->
+                    AssistChip(
+                        onClick = {
+                            FieldIntents.copyToClipboard(context, "Frontier Roundtable Date", dt.toString())
+                            onShowToast("Copied 2nd Wed Roundtable date: $dt")
+                        },
+                        label = { Text(if (idx == 0) "Next: $dt" else dt.toString()) },
+                    )
+                }
+            }
+        }
+
         // 1-Tap Executive Report & PDF Hub
         BentoCard {
             SectionHeaderRow(
@@ -73,7 +112,9 @@ fun MeetingsAndReportsTab(
                 listOf(
                     "COUNCIL" to "Council Activities Chair",
                     "PROGRAM_DE" to "VC Program & DE",
+                    "RT_PACKET" to "2nd Wed Roundtable Packet",
                     "NOMINATING" to "Nominating & Awards Dossier",
+                    "TRAINING_YPT" to "Training & YPT Radar",
                     "RT_PITCH" to "2-Min Roundtable Pitch",
                 ).forEach { (k, lbl) ->
                     FilterChip(
@@ -87,7 +128,9 @@ fun MeetingsAndReportsTab(
             val reportText = remember(state, reportMode) {
                 when (reportMode) {
                     "PROGRAM_DE" -> ActivitiesDomainLogic.buildDistrictProgramAndDeReport(state)
+                    "RT_PACKET" -> com.chadgeist.frontieractivities.util.V500CommandSuite.buildTonightRoundtablePacket(state)
                     "NOMINATING" -> com.chadgeist.frontieractivities.util.V400CommandSuite.buildNominatingAndAwardsDossier(state)
+                    "TRAINING_YPT" -> com.chadgeist.frontieractivities.util.V500CommandSuite.buildTrainingChairCredentialBrief(state)
                     "RT_PITCH" -> buildString {
                         append("FRONTIER ROUNDTABLE — 2-MINUTE ACTIVITIES PITCH (${state.selectedCycleYear})\n")
                         append("Lead: ${state.profile.name}, Frontier District Activities Lead\n")

@@ -558,6 +558,157 @@ object PdfExporter {
         )
     }
 
+    fun shareEventFlyerPosterPdf(
+        context: Context,
+        activity: com.chadgeist.frontieractivities.model.DistrictActivity,
+        profile: com.chadgeist.frontieractivities.model.ChairProfile,
+        boardUrlOrRegUrl: String,
+    ): Result<Unit> = runCatching {
+        val doc = PdfDocument()
+        val pageWidth = 612
+        val pageHeight = 792
+        val pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, 1).create()
+        val page = doc.startPage(pageInfo)
+        val canvas = page.canvas
+
+        // Deep Frontier Ridge Poster Hero Banner
+        val heroBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(10, 29, 36) }
+        canvas.drawRect(0f, 0f, pageWidth.toFloat(), 210f, heroBg)
+        val copperBar = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(232, 149, 28) }
+        canvas.drawRect(0f, 204f, pageWidth.toFloat(), 210f, copperBar)
+
+        val eyebrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(251, 191, 36)
+            textSize = 11f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val heroTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 27f
+            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+        }
+        val heroSubPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(198, 224, 232)
+            textSize = 13f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        }
+
+        canvas.drawText(
+            "SCOUTING AMERICA • ${profile.councilName.uppercase()} • ${profile.districtName.uppercase()}",
+            40f,
+            46f,
+            eyebrowPaint,
+        )
+        canvas.drawText(activity.title.take(36), 40f, 92f, heroTitlePaint)
+        canvas.drawText(
+            "${com.chadgeist.frontieractivities.model.ActivityTrack.label(activity.track)} • ${activity.seasonLabel} ${activity.cycleYear}",
+            40f,
+            122f,
+            heroSubPaint,
+        )
+        val hook = activity.promoNotes.ifBlank {
+            "Join Packs & Troops from across ${profile.districtName} for hands-on Scouting adventure, teamwork & patches!"
+        }
+        wrapLine(hook, heroSubPaint, 370f).take(3).forEachIndexed { idx, ln ->
+            canvas.drawText(ln, 40f, 152f + idx * 17f, heroSubPaint)
+        }
+
+        // Large Scannable Registration / Live Event QR in Hero Corner
+        val qrTarget = activity.registrationUrl.ifBlank {
+            boardUrlOrRegUrl.ifBlank { "https://hmc-bsa.org • ${profile.districtName}: ${activity.title}" }
+        }
+        val qrBmp = QrCodeGenerator.renderBitmap(qrTarget, 146)
+        canvas.drawBitmap(qrBmp, null, RectF(434f, 32f, 574f, 172f), null)
+
+        // WHEN / WHERE / FEE Info Box
+        val cardBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(242, 247, 249) }
+        val cardBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(24, 68, 82)
+            style = Paint.Style.STROKE
+            strokeWidth = 1.6f
+        }
+        val infoBox = RectF(40f, 236f, 572f, 366f)
+        canvas.drawRoundRect(infoBox, 14f, 14f, cardBg)
+        canvas.drawRoundRect(infoBox, 14f, 14f, cardBorder)
+
+        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(184, 112, 14)
+            textSize = 10.5f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val valPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(13, 33, 40)
+            textSize = 14f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(34, 45, 50)
+            textSize = 11.5f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        }
+
+        val feeDisplay = if (activity.feePerYouth > 0.0) {
+            "${"$%.2f".format(activity.feePerYouth)} per Scout (includes event patch & program supplies)"
+        } else {
+            "See Council registration link or Roundtable flyer for unit registration details"
+        }
+
+        canvas.drawText("EVENT DATE", 58f, 260f, labelPaint)
+        canvas.drawText(activity.targetDate.ifBlank { "Date Announced at Frontier Roundtable" }, 58f, 279f, valPaint)
+
+        canvas.drawText("LOCATION / CAMP VENUE", 58f, 304f, labelPaint)
+        canvas.drawText(activity.venue.ifBlank { "Frontier District • Hawk Mountain Council" }.take(64), 58f, 323f, valPaint)
+
+        canvas.drawText("REGISTRATION & SCOUT FEE", 58f, 344f, labelPaint)
+        canvas.drawText(feeDisplay.take(76), 220f, 344f, bodyPaint)
+
+        // Program Highlights / Run-of-Show Snapshot
+        val secPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(13, 33, 40)
+            textSize = 13.5f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        var y = 404f
+        canvas.drawText("EVENT-DAY SCHEDULE HIGHLIGHTS", 40f, y, secPaint)
+        y += 22f
+        if (activity.runOfShow.isEmpty()) {
+            canvas.drawText("• Check-In, Opening Flags, Program Rotations & Closing Awards", 48f, y, bodyPaint)
+            y += 18f
+        } else {
+            activity.runOfShow.take(6).forEach { blk ->
+                canvas.drawText("• ${blk.timeLabel} — ${blk.title}", 48f, y, bodyPaint)
+                y += 18f
+            }
+        }
+
+        y += 18f
+        canvas.drawText("WHAT YOUR PACK / TROOP SHOULD BRING", 40f, y, secPaint)
+        y += 22f
+        V500CommandSuite.buildEventFlyerWhatToBring(activity).forEach { item ->
+            wrapLine("• $item", bodyPaint, 520f).forEach { seg ->
+                canvas.drawText(seg, 48f, y, bodyPaint)
+                y += 16.5f
+            }
+        }
+
+        y += 18f
+        canvas.drawText("SCAN QR ABOVE TO REGISTER OR CONTACT FRONTIER ACTIVITIES", 40f, y, secPaint)
+        y += 20f
+        canvas.drawText("• Registration URL: ${qrTarget.take(78)}", 48f, y, bodyPaint)
+        y += 17f
+        canvas.drawText("• Frontier Activities Chair: ${profile.name} • Frontier DE: Abby Rose Wertman (ext. 1233)", 48f, y, bodyPaint)
+        y += 17f
+        canvas.drawText("• Beaver Family Service Center • 5027 Pottsville Pike, Reading, PA 19605 • (610) 926-3406", 48f, y, bodyPaint)
+
+        doc.finishPage(page)
+        return shareGeneratedPdf(
+            context = context,
+            doc = doc,
+            fileNameStem = "frontier-flyer-${activity.id}",
+            headline = "${profile.districtName} Flyer — ${activity.title}",
+        )
+    }
+
     private fun shareGeneratedPdf(
         context: Context,
         doc: PdfDocument,

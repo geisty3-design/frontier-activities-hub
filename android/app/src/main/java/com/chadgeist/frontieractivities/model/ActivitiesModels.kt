@@ -228,6 +228,9 @@ data class SupportTeamMember(
     val notes: String = "",
     val eventsServedCount: Int = 0,
     val serviceHours: Int = 0,
+    val credentialTags: List<String> = emptyList(),
+    val yptExpirationDate: String = "",
+    val specialtyCertExpirationDate: String = "",
 )
 
 data class FirstAidPatrolScore(
@@ -371,7 +374,7 @@ data class TermChecklistItem(
 )
 
 data class ActivitiesHubState(
-    val schemaVersion: Int = 4,
+    val schemaVersion: Int = 5,
     val updatedAtEpochMs: Long = 0L,
     val selectedCycleYear: Int = 2027,
     val privacyShieldActive: Boolean = false,
@@ -390,6 +393,9 @@ data class ActivitiesHubState(
     val procurementItems: List<com.chadgeist.frontieractivities.util.ProcurementItem> = emptyList(),
     val venueMapPins: List<com.chadgeist.frontieractivities.util.VenueMapPin> = emptyList(),
     val expenseLedger: List<com.chadgeist.frontieractivities.util.ExpenseLedgerItem> = emptyList(),
+    val publicEventBoard: com.chadgeist.frontieractivities.util.PublicEventBoardState =
+        com.chadgeist.frontieractivities.util.PublicEventBoardState(),
+    val safetyIncidents: List<com.chadgeist.frontieractivities.util.SafetyIncidentEntry> = emptyList(),
     val dayCampSupport: List<DayCampSupportItem> = emptyList(),
     val meetingNotes: List<MeetingNote> = emptyList(),
     val actionItems: List<CommitteeActionItem> = emptyList(),

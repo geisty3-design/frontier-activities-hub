@@ -32,8 +32,18 @@ if ('serviceWorker' in navigator) {
 
 const VALID_STATIONS = ['Station 1', 'Station 2', 'Station 3', 'Station 4', 'Station 5'];
 const CUB_RANKS = ['Lion', 'Tiger', 'Wolf', 'Bear', 'Webelos', 'Arrow of Light'];
+const ADULT_CRED_TAGS = [
+  ['YPT', 'YPT Current'],
+  ['HAZ_WX', 'Hazardous Weather'],
+  ['BALOO', 'BALOO (Cub Outdoor)'],
+  ['IOLS', 'IOLS'],
+  ['EMT_WFA', 'EMT / RN / WFA'],
+  ['RANGEMASTER', 'Rangemaster'],
+  ['STCA_5YR', '5-Yr Short-Term Camp Admin'],
+];
 
 const urlParams = new URLSearchParams(window.location.search);
+const eventBoardParam = (urlParams.get('eventBoard') || '').trim().toUpperCase();
 const guestRoomParam = (urlParams.get('judgeRoom') || '').trim().toUpperCase();
 const rawStationParam = (urlParams.get('station') || 'Station 1').trim();
 let guestStationSelected = VALID_STATIONS.includes(rawStationParam) ? rawStationParam : 'Station 1';
@@ -270,10 +280,111 @@ function generateStationRotationGrid(cfg) {
   });
 }
 
+function generateEventBoardCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const arr = new Uint8Array(8);
+  window.crypto.getRandomValues(arr);
+  return 'EB' + Array.from(arr, (b) => chars[b % chars.length]).join('');
+}
+
+function speakBrowserPa(announcement = '') {
+  const clean = String(announcement || '').trim();
+  if (!clean || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  try {
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(clean);
+    u.lang = 'en-US';
+    u.rate = 0.97;
+    window.speechSynthesis.speak(u);
+  } catch (e) {
+    console.warn('Browser PA unavailable:', e);
+  }
+}
+
+function formatActiveWeatherHoldBanner(lastEpochMs = 0) {
+  const epoch = Number(lastEpochMs) || 0;
+  if (epoch <= 0) return '';
+  const endMs = epoch + 30 * 60 * 1000;
+  const remSec = Math.floor((endMs - Date.now()) / 1000);
+  if (remSec <= 0) return '';
+  const mins = Math.floor(remSec / 60);
+  const secs = remSec % 60;
+  const clearTime = new Date(endMs).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  return `⚡ 30m Weather Hold: ${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')} left (All-Clear ${clearTime})`;
+}
+
+function computeHospitalityPlan(youthCount = 0, adultCount = 0, dietaryNotes = '', eventHours = 4) {
+  const safeYouth = Math.max(0, Number(youthCount) || 0);
+  const safeAdults = Math.max(0, Number(adultCount) || 0);
+  const total = safeYouth + safeAdults;
+  const hrs = Math.min(12, Math.max(2, Number(eventHours) || 4));
+  const waterGallons = total > 0 ? Math.max(3, Math.ceil(total * hrs * 0.13)) : 0;
+  const fiveGalIgloosNeeded = Math.ceil(waterGallons / 5);
+  const adultCoffeeCups = Math.ceil(safeAdults * 1.6);
+  const allergyBreakdown = {};
+  ['Peanut', 'Tree Nut', 'Gluten', 'Dairy', 'Vegetarian'].forEach((flag) => {
+    const m = String(dietaryNotes || '').match(new RegExp(`(\\d+)\\s+${flag}`, 'i'));
+    const cnt = m ? Number(m[1]) : (new RegExp(flag, 'i').test(String(dietaryNotes || '')) ? 1 : 0);
+    if (cnt > 0) allergyBreakdown[flag] = cnt;
+  });
+  const dedicatedAllergySafePacks = Object.values(allergyBreakdown).reduce((a, b) => a + b, 0);
+  const estimatedCostUsd = safeAdults * 2.25 + total * 1.85 + dedicatedAllergySafePacks * 1.5;
+  return {
+    totalParticipants: total,
+    youthCount: safeYouth,
+    adultAndStaffCount: safeAdults,
+    waterGallons,
+    fiveGalIgloosNeeded,
+    adultCoffeeCups,
+    allergyBreakdown,
+    dedicatedAllergySafePacks,
+    estimatedCostUsd,
+  };
+}
+
+function secondWednesdayOfMonth(year, monthIndex0) {
+  const first = new Date(year, monthIndex0, 1, 12, 0, 0);
+  const firstDow = first.getDay(); // 0=Sun..3=Wed
+  const offsetToFirstWed = (3 - firstDow + 7) % 7;
+  const dayNum = 1 + offsetToFirstWed + 7; // 8..14
+  return new Date(year, monthIndex0, dayNum, 12, 0, 0);
+}
+
+function computeSecondWednesdaySchedule(now = new Date()) {
+  const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12, 0, 0);
+  let y = todayMidnight.getFullYear();
+  let m = todayMidnight.getMonth();
+  if (secondWednesdayOfMonth(y, m) < todayMidnight) {
+    m += 1;
+    if (m > 11) { m = 0; y += 1; }
+  }
+  const upcomingSix = [];
+  for (let i = 0; i < 6; i += 1) {
+    const tm = m + i;
+    const ty = y + Math.floor(tm / 12);
+    const d = secondWednesdayOfMonth(ty, tm % 12);
+    upcomingSix.push(d.toISOString().slice(0, 10));
+  }
+  const nextDateObj = secondWednesdayOfMonth(y, m);
+  const daysUntil = Math.max(0, Math.round((nextDateObj - todayMidnight) / 86400000));
+  return { nextDate: upcomingSix[0], daysUntil, upcomingSix };
+}
+
+function evaluateMemberYpt(member, refDateStr = '') {
+  const gate = refDateStr || new Date(Date.now() + 90 * 86400000).toISOString().slice(0, 10);
+  const ypt = String(member.yptExpirationDate || '').trim();
+  const spec = String(member.specialtyCertExpirationDate || '').trim();
+  const tags = Array.isArray(member.credentialTags) ? member.credentialTags : [];
+  if (ypt && ypt < gate) return { cls: 'urgent', badge: `YPT Expires ${ypt}` };
+  if (spec && spec < gate) return { cls: 'urgent', badge: `Cert Expires ${spec}` };
+  if (!ypt && !tags.includes('YPT')) return { cls: 'warn', badge: 'Verify YPT' };
+  return { cls: 'good', badge: ypt ? `Cleared ✓ (thru ${ypt})` : 'Cleared ✓' };
+}
+
 function buildDefaultState() {
   const year = 2027;
   return {
-    schemaVersion: 4,
+    schemaVersion: 5,
     updatedAtEpochMs: Date.now(),
     selectedCycleYear: year,
     privacyShieldActive: false,
@@ -298,11 +409,11 @@ function buildDefaultState() {
       { id: 'troop-377', unitLabel: 'Troop 377', unitType: 'TROOP' }
     ],
     activities: [
-      { id: `cub-fall-${year}`, title: 'Cub Scout Fall Event', track: 'CUB_SCOUTS', categoryKey: 'CUB_FALL', cycleYear: year, seasonLabel: 'Fall', targetDate: '', dateLockStatus: 'NEEDS_DATE', venue: '', registrationUrl: '', feePerYouth: 0, fixedCostEstimate: 0, perScoutVariableCost: 0, expectedYouthForBudget: 40, promoStage: 'NOT_STARTED', checkedInUnits: 0, checkedInYouth: 0, checkedInAdults: 0, budgetIncome: 0, budgetExpenses: 0, budgetNotes: '', unitParticipation: {}, checklist: [{ id: '1', title: 'Lock date ≥18m ahead w/ Council Activities Committee', done: false }] },
-      { id: `cub-pinewood-${year}`, title: 'District Pinewood Derby', track: 'CUB_SCOUTS', categoryKey: 'PINEWOOD_DERBY', cycleYear: year, seasonLabel: 'Winter / Spring', targetDate: '', dateLockStatus: 'NEEDS_DATE', venue: '', registrationUrl: '', feePerYouth: 0, fixedCostEstimate: 0, perScoutVariableCost: 0, expectedYouthForBudget: 50, promoStage: 'NOT_STARTED', checkedInUnits: 0, checkedInYouth: 0, checkedInAdults: 0, budgetIncome: 0, budgetExpenses: 0, budgetNotes: '', unitParticipation: {}, checklist: [{ id: '1', title: 'Lock date ≥18m ahead w/ Council Activities Committee', done: false }] },
-      { id: `cub-spring-${year}`, title: 'Cub Scout Spring Event', track: 'CUB_SCOUTS', categoryKey: 'CUB_SPRING', cycleYear: year, seasonLabel: 'Spring', targetDate: '', dateLockStatus: 'NEEDS_DATE', venue: '', registrationUrl: '', feePerYouth: 0, fixedCostEstimate: 0, perScoutVariableCost: 0, expectedYouthForBudget: 40, promoStage: 'NOT_STARTED', checkedInUnits: 0, checkedInYouth: 0, checkedInAdults: 0, budgetIncome: 0, budgetExpenses: 0, budgetNotes: '', unitParticipation: {}, checklist: [{ id: '1', title: 'Lock date ≥18m ahead w/ Council Activities Committee', done: false }] },
-      { id: `bsa-first-aid-${year}`, title: 'Scouts BSA First Aid Meet', track: 'SCOUTS_BSA', categoryKey: 'FIRST_AID_MEET', cycleYear: year, seasonLabel: 'Fall', targetDate: '', dateLockStatus: 'NEEDS_DATE', venue: '', registrationUrl: '', feePerYouth: 0, fixedCostEstimate: 0, perScoutVariableCost: 0, expectedYouthForBudget: 45, promoStage: 'NOT_STARTED', checkedInUnits: 0, checkedInYouth: 0, checkedInAdults: 0, budgetIncome: 0, budgetExpenses: 0, budgetNotes: '', unitParticipation: {}, checklist: [{ id: '1', title: 'Lock Fall date ≥18m ahead w/ Council Activities Committee', done: false }] },
-      { id: `day-camp-ops-${year}`, title: 'District Day Camp Operations & Support', track: 'DAY_CAMP', categoryKey: 'DAY_CAMP_OPS', cycleYear: year, seasonLabel: 'Summer', targetDate: '', dateLockStatus: 'DAY_CAMP_COUNCIL', venue: '', registrationUrl: '', feePerYouth: 0, fixedCostEstimate: 0, perScoutVariableCost: 0, expectedYouthForBudget: 60, promoStage: 'NOT_STARTED', checkedInUnits: 0, checkedInYouth: 0, checkedInAdults: 0, budgetIncome: 0, budgetExpenses: 0, budgetNotes: '', unitParticipation: {}, checklist: [{ id: '1', title: 'Sync supplemental stations & volunteers w/ Day Camp Lead', done: false }] }
+      { id: `cub-fall-${year}`, title: 'Cub Scout Fall Event', track: 'CUB_SCOUTS', categoryKey: 'CUB_FALL', cycleYear: year, seasonLabel: 'Fall', targetDate: '', dateLockStatus: 'NEEDS_DATE', venue: '', registrationUrl: '', feePerYouth: 0, fixedCostEstimate: 0, perScoutVariableCost: 0, expectedYouthForBudget: 40, promoStage: 'NOT_STARTED', checkedInUnits: 0, checkedInYouth: 0, checkedInAdults: 0, budgetIncome: 0, budgetExpenses: 0, budgetNotes: '', aarKeep: '', aarFix: '', unitParticipation: {}, runOfShow: [], checklist: [{ id: '1', title: 'Lock date ≥18m ahead w/ Council Activities Committee', done: false }] },
+      { id: `cub-pinewood-${year}`, title: 'District Pinewood Derby', track: 'CUB_SCOUTS', categoryKey: 'PINEWOOD_DERBY', cycleYear: year, seasonLabel: 'Winter / Spring', targetDate: '', dateLockStatus: 'NEEDS_DATE', venue: '', registrationUrl: '', feePerYouth: 0, fixedCostEstimate: 0, perScoutVariableCost: 0, expectedYouthForBudget: 50, promoStage: 'NOT_STARTED', checkedInUnits: 0, checkedInYouth: 0, checkedInAdults: 0, budgetIncome: 0, budgetExpenses: 0, budgetNotes: '', aarKeep: '', aarFix: '', unitParticipation: {}, runOfShow: [], checklist: [{ id: '1', title: 'Lock date ≥18m ahead w/ Council Activities Committee', done: false }] },
+      { id: `cub-spring-${year}`, title: 'Cub Scout Spring Event', track: 'CUB_SCOUTS', categoryKey: 'CUB_SPRING', cycleYear: year, seasonLabel: 'Spring', targetDate: '', dateLockStatus: 'NEEDS_DATE', venue: '', registrationUrl: '', feePerYouth: 0, fixedCostEstimate: 0, perScoutVariableCost: 0, expectedYouthForBudget: 40, promoStage: 'NOT_STARTED', checkedInUnits: 0, checkedInYouth: 0, checkedInAdults: 0, budgetIncome: 0, budgetExpenses: 0, budgetNotes: '', aarKeep: '', aarFix: '', unitParticipation: {}, runOfShow: [], checklist: [{ id: '1', title: 'Lock date ≥18m ahead w/ Council Activities Committee', done: false }] },
+      { id: `bsa-first-aid-${year}`, title: 'Scouts BSA First Aid Meet', track: 'SCOUTS_BSA', categoryKey: 'FIRST_AID_MEET', cycleYear: year, seasonLabel: 'Fall', targetDate: '', dateLockStatus: 'NEEDS_DATE', venue: '', registrationUrl: '', feePerYouth: 0, fixedCostEstimate: 0, perScoutVariableCost: 0, expectedYouthForBudget: 45, promoStage: 'NOT_STARTED', checkedInUnits: 0, checkedInYouth: 0, checkedInAdults: 0, budgetIncome: 0, budgetExpenses: 0, budgetNotes: '', aarKeep: '', aarFix: '', unitParticipation: {}, runOfShow: [], checklist: [{ id: '1', title: 'Lock Fall date ≥18m ahead w/ Council Activities Committee', done: false }] },
+      { id: `day-camp-ops-${year}`, title: 'District Day Camp Operations & Support', track: 'DAY_CAMP', categoryKey: 'DAY_CAMP_OPS', cycleYear: year, seasonLabel: 'Summer', targetDate: '', dateLockStatus: 'DAY_CAMP_COUNCIL', venue: '', registrationUrl: '', feePerYouth: 0, fixedCostEstimate: 0, perScoutVariableCost: 0, expectedYouthForBudget: 60, promoStage: 'NOT_STARTED', checkedInUnits: 0, checkedInYouth: 0, checkedInAdults: 0, budgetIncome: 0, budgetExpenses: 0, budgetNotes: '', aarKeep: '', aarFix: '', unitParticipation: {}, runOfShow: [], checklist: [{ id: '1', title: 'Sync supplemental stations & volunteers w/ Day Camp Lead', done: false }] }
     ],
     teamMembers: [],
     firstAidMeet: {
@@ -364,6 +475,13 @@ function buildDefaultState() {
     procurementItems: DEFAULT_PROCUREMENT,
     venueMapPins: DEFAULT_PINS,
     expenseLedger: [],
+    publicEventBoard: {
+      boardCode: '',
+      isLive: false,
+      focusedActivityId: '',
+      lastBroadcastIso: ''
+    },
+    safetyIncidents: [],
     medicalScenarios: DEFAULT_SCENARIOS,
     venueDirectory: DEFAULT_VENUES,
     dayCampSupport: [
@@ -394,6 +512,87 @@ let guestRoomLoaded = false;
 let guestMySubmissions = [];
 let unsubGuestJudge = null;
 
+// Unit Leader Read-Only Live Event Board state (?eventBoard=CODE — Zero Login Required)
+let publicBoardDoc = null;
+let publicBoardLoaded = false;
+let unsubPublicBoard = null;
+
+function buildPublicEventBoardFirestoreDoc(uid, state, boardCode, focusedActivityId, isLive) {
+  const yr = state.selectedCycleYear || 2027;
+  const yrActs = (state.activities || []).filter((a) => a.cycleYear === yr);
+  const act = (state.activities || []).find((a) => a.id === focusedActivityId) || yrActs[0] || null;
+  const weatherHold = formatActiveWeatherHoldBanner(state.derbyAndCheckIn?.lastWeatherHoldEpochMs);
+  const slots = generateStationRotationGrid(state.rotationConfig);
+  const activeSlot = slots.find((s) => s.periodNumber === (state.rotationConfig?.activePeriodNumber || 1)) || slots[0] || null;
+  const derbyStandings = computePerfectNStandings(state.derbyAndCheckIn?.derbyCars || [], state.derbyAndCheckIn?.perfectNHeats || []);
+  const faStandings = computeMultiStationStandings(state.firstAidMeet, liveRoomSubmissions);
+  const pendingHeats = (state.derbyAndCheckIn?.perfectNHeats || []).filter((h) => !h.completed);
+  const venues = state.venueDirectory?.length ? state.venueDirectory : DEFAULT_VENUES;
+  const matchedVenue = venues.find((v) => act?.venue && String(act.venue).toLowerCase().includes(v.name.slice(0, 14).toLowerCase())) || venues[0];
+  const pins = (state.venueMapPins || DEFAULT_PINS).filter((p) => p.venueId === matchedVenue?.id).slice(0, 20);
+
+  const boardPayload = {
+    districtName: state.profile?.districtName || 'Frontier District',
+    councilName: state.profile?.councilName || 'Hawk Mountain Council',
+    cycleYear: yr,
+    eventTitle: act?.title || 'Frontier District Live Event HQ',
+    targetDate: act?.targetDate || '',
+    venue: act?.venue || matchedVenue?.name || '',
+    registrationUrl: act?.registrationUrl || '',
+    weatherHold,
+    runOfShow: (act?.runOfShow || []).map((b) => ({ timeLabel: b.timeLabel, title: b.title, done: Boolean(b.done) })),
+    activeRotation: activeSlot,
+    onTrackHeat: pendingHeats[0] || null,
+    onDeckHeat: pendingHeats[1] || null,
+    derbyStandings: derbyStandings.slice(0, 8),
+    firstAidStandings: faStandings.slice(0, 10).map((s) => ({
+      unitLabel: s.unitLabel,
+      patrolName: s.patrolName,
+      points: s.total,
+      stations: s.stations,
+    })),
+    siteMapTitle: matchedVenue?.name || '',
+    siteMapPins: pins.map((p) => ({ label: p.label, category: p.category, xPct: Number(p.xPct) || 0.5, yPct: Number(p.yPct) || 0.5 })),
+  };
+
+  return {
+    ownerId: uid,
+    boardCode,
+    eventTitle: String(act?.title || 'Frontier District Live Event HQ').slice(0, 120),
+    venueSummary: String(act?.venue || matchedVenue?.name || 'Frontier District').slice(0, 200),
+    weatherBanner: String(weatherHold || 'All Frontier Stations Operating Normally').slice(0, 200),
+    boardJson: JSON.stringify(boardPayload).slice(0, 59500),
+    isLive: Boolean(isLive),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function initPublicEventBoardListener() {
+  if (!db || !/^[A-Z0-9]{8,16}$/.test(eventBoardParam)) {
+    publicBoardLoaded = true;
+    publicBoardDoc = null;
+    render();
+    return;
+  }
+  if (unsubPublicBoard) {
+    unsubPublicBoard();
+    unsubPublicBoard = null;
+  }
+  unsubPublicBoard = onSnapshot(
+    doc(db, 'publicEventBoards', eventBoardParam),
+    (snap) => {
+      publicBoardDoc = snap.exists() ? snap.data() : null;
+      publicBoardLoaded = true;
+      render();
+    },
+    () => {
+      publicBoardDoc = null;
+      publicBoardLoaded = true;
+      render();
+    }
+  );
+}
+
 function handleFirestoreError(error, operationType, path) {
   const u = auth?.currentUser;
   const errInfo = {
@@ -423,7 +622,7 @@ function showBanner(html, isIframeFallback = false) {
 }
 
 function syncChairLiveRoomSubscription() {
-  if (!db || !currentUser || guestRoomParam) return;
+  if (!db || !currentUser || guestRoomParam || eventBoardParam) return;
   const code = String(appState.firstAidMeet?.liveRoom?.roomCode || '').trim().toUpperCase();
   if (!/^[A-Z0-9]{8,16}$/.test(code)) {
     if (unsubChairRoom) {
@@ -492,7 +691,7 @@ async function initGuestJudgePortal(user) {
 }
 
 async function initFirebase() {
-  if (window.self !== window.top) {
+  if (window.self !== window.top && !eventBoardParam) {
     showBanner('Previewing inside an embedded frame — open in a full tab to use Google Sign-In.', true);
   }
   const res = await fetch('/firebase-applet-config.json');
@@ -501,6 +700,11 @@ async function initFirebase() {
   const app = initializeApp(cfg);
   auth = getAuth(app);
   db = getFirestore(app, cfg.firestoreDatabaseId);
+
+  if (eventBoardParam) {
+    initPublicEventBoardListener();
+    return;
+  }
 
   onAuthStateChanged(auth, async (user) => {
     if (unsubWorkspace) { unsubWorkspace(); unsubWorkspace = null; }
@@ -566,6 +770,8 @@ async function initFirebase() {
                 firstAidMeet: { ...def.firstAidMeet, ...(parsed.firstAidMeet || {}), liveRoom: { ...def.firstAidMeet.liveRoom, ...(parsed.firstAidMeet?.liveRoom || {}) } },
                 derbyAndCheckIn: { ...def.derbyAndCheckIn, ...(parsed.derbyAndCheckIn || {}) },
                 rotationConfig: { ...def.rotationConfig, ...(parsed.rotationConfig || {}) },
+                publicEventBoard: { ...def.publicEventBoard, ...(parsed.publicEventBoard || {}) },
+                safetyIncidents: Array.isArray(parsed.safetyIncidents) ? parsed.safetyIncidents : [],
                 procurementItems: parsed.procurementItems?.length ? parsed.procurementItems : DEFAULT_PROCUREMENT,
                 venueMapPins: parsed.venueMapPins?.length ? parsed.venueMapPins : DEFAULT_PINS,
                 expenseLedger: Array.isArray(parsed.expenseLedger) ? parsed.expenseLedger : [],
@@ -613,7 +819,7 @@ async function ensureSignedInAndSave(mutatorFn) {
   if (!user) return;
 
   mutatorFn(appState);
-  appState.schemaVersion = 4;
+  appState.schemaVersion = 5;
   appState.updatedAtEpochMs = Date.now();
   syncChairLiveRoomSubscription();
   render();
@@ -623,9 +829,20 @@ async function ensureSignedInAndSave(mutatorFn) {
     await setDoc(doc(db, 'activitiesWorkspaces', user.uid), {
       ownerId: user.uid,
       payloadJson: JSON.stringify(appState),
-      schemaVersion: 4,
+      schemaVersion: 5,
       updatedAt: new Date().toISOString(),
     });
+    const bCode = String(appState.publicEventBoard?.boardCode || '').trim().toUpperCase();
+    if (appState.publicEventBoard?.isLive && /^[A-Z0-9]{8,16}$/.test(bCode)) {
+      const boardDoc = buildPublicEventBoardFirestoreDoc(
+        user.uid,
+        appState,
+        bCode,
+        appState.publicEventBoard.focusedActivityId,
+        true
+      );
+      await setDoc(doc(db, 'publicEventBoards', bCode), boardDoc).catch(() => {});
+    }
   } catch (err) {
     handleFirestoreError(err, 'write', wsPath);
   }
@@ -912,7 +1129,175 @@ function printVolunteerCertificate(member) {
   win.document.close();
 }
 
+function printEventFlyerPoster(act, profile, boardUrl = '') {
+  const win = window.open('', '_blank', 'noopener,noreferrer,width=900,height=980');
+  if (!win) return;
+  const linkUrl = act.registrationUrl || boardUrl || window.location.origin;
+  win.document.write(`<!DOCTYPE html><html><head><title>${escapeHtml(act.title)} — Frontier District Flyer</title>
+    <style>
+      body{font-family:system-ui,-apple-system,sans-serif;margin:0;padding:32px;background:#fff;color:#0d2128;}
+      .poster{border:3px solid #102a34;border-radius:20px;overflow:hidden;max-width:740px;margin:0 auto;}
+      .hero{background:#0a1d24;color:#fff;padding:28px 32px;border-bottom:6px solid #e8951c;}
+      .eyebrow{color:#fbbf24;font-size:12px;font-weight:800;letter-spacing:0.12em;text-transform:uppercase;}
+      h1{font-family:Georgia,serif;font-size:34px;margin:8px 0 6px;}
+      .box{margin:22px 28px;padding:18px 22px;background:#f2f7f9;border:1.5px solid #184452;border-radius:14px;display:grid;grid-template-columns:1fr 1fr;gap:14px;}
+      .lbl{font-size:11px;font-weight:800;color:#b8700e;text-transform:uppercase;letter-spacing:0.08em;}
+      .val{font-size:16px;font-weight:700;margin-top:2px;}
+      .sec{margin:18px 28px;}
+      .sec h3{font-size:14px;text-transform:uppercase;letter-spacing:0.08em;color:#102a34;margin-bottom:8px;border-bottom:1px solid #d2dee4;padding-bottom:4px;}
+      li{margin:6px 0;font-size:14px;}
+      .foot{margin:22px 28px 26px;padding-top:12px;border-top:1px solid #d2dee4;font-size:12px;color:#475569;display:flex;justify-content:space-between;}
+    </style></head><body>
+    <div class="poster">
+      <div class="hero">
+        <div class="eyebrow">Scouting America • ${escapeHtml(profile?.councilName || 'Hawk Mountain Council')} • ${escapeHtml(profile?.districtName || 'Frontier District')}</div>
+        <h1>${escapeHtml(act.title)}</h1>
+        <div>${escapeHtml(act.track)} • ${escapeHtml(act.seasonLabel)} ${act.cycleYear}</div>
+        <p style="margin:10px 0 0;color:#c6e0e8;">${escapeHtml(act.promoNotes || 'Join Packs & Troops from across Frontier District for hands-on Scouting adventure, teamwork & patches!')}</p>
+      </div>
+      <div class="box">
+        <div><div class="lbl">When</div><div class="val">${escapeHtml(act.targetDate || 'Date TBA at Frontier Roundtable')}</div></div>
+        <div><div class="lbl">Where</div><div class="val">${escapeHtml(act.venue || 'Frontier District Venue TBA')}</div></div>
+        <div><div class="lbl">Scout Fee</div><div class="val">${Number(act.feePerYouth) > 0 ? `$${Number(act.feePerYouth).toFixed(2)} / Scout` : 'See Council Registration Link'}</div></div>
+        <div><div class="lbl">Registration / Live Board</div><div class="val" style="font-size:12px;word-break:break-all;">${escapeHtml(linkUrl)}</div></div>
+      </div>
+      <div class="sec">
+        <h3>What Your Pack or Troop Should Bring</h3>
+        <ul>
+          <li>Current Scouting America Annual Health &amp; Medical Record (Parts A &amp; B) held by Unit Leader</li>
+          <li>Refillable water bottle, weather-ready layers &amp; closed-toe trail footwear</li>
+          <li>Two-deep YPT-current adult unit leadership &amp; unit Roster at Frontier HQ Check-In</li>
+        </ul>
+      </div>
+      <div class="foot">
+        <span>Activities Lead: <strong>${escapeHtml(profile?.name || 'Chad D. Geist')}</strong></span>
+        <span>Beaver Family Service Center • 5027 Pottsville Pike, Reading, PA • (610) 926-3406</span>
+      </div>
+    </div>
+    <script>window.onload=()=>window.print();</script>
+  </body></html>`);
+  win.document.close();
+}
+
+function renderUnitLeaderEventBoard() {
+  document.getElementById('navDock').style.display = 'none';
+  document.getElementById('gymTvBtn').style.display = 'none';
+  document.getElementById('csvBtn').style.display = 'none';
+  document.getElementById('authBtn').style.display = 'none';
+  document.getElementById('heroEyebrow').textContent = `Frontier District • Live Unit Leader Event Board (Zero Login • Zero Youth PII)`;
+
+  const canvas = document.getElementById('mainCanvas');
+  if (!publicBoardLoaded) {
+    document.getElementById('heroTitle').textContent = `Loading Event Board ${eventBoardParam}...`;
+    document.getElementById('kpiStrip').innerHTML = '';
+    canvas.innerHTML = `<div class="card"><div class="muted">Connecting to live Frontier District Event Board...</div></div>`;
+    return;
+  }
+
+  if (!publicBoardDoc || !publicBoardDoc.isLive) {
+    document.getElementById('heroTitle').textContent = `Event Board ${eventBoardParam} Offline`;
+    document.getElementById('heroSub').textContent = 'This Frontier District Unit Leader Live Board is currently paused or not active yet.';
+    document.getElementById('kpiStrip').innerHTML = `
+      <div class="kpi"><div class="kpi-label">Board Code</div><div class="kpi-val">${escapeHtml(eventBoardParam)}</div></div>
+      <div class="kpi"><div class="kpi-label">Status</div><div class="kpi-val">Offline</div></div>
+    `;
+    canvas.innerHTML = `
+      <div class="card">
+        <h3>Unit Leader Live Event Board Paused</h3>
+        <p class="muted">Ask Frontier District Activities Chair <strong>Chad Geist</strong> to tap <strong>Broadcast Live Unit Board</strong> at HQ Check-In, and this screen will automatically go live in real time.</p>
+      </div>
+    `;
+    return;
+  }
+
+  let payload = {};
+  try { payload = JSON.parse(publicBoardDoc.boardJson || '{}'); } catch { payload = {}; }
+  const weatherHold = payload.weatherHold || '';
+  const rot = payload.activeRotation || null;
+  const onTrack = payload.onTrackHeat || null;
+  const onDeck = payload.onDeckHeat || null;
+  const derbyList = Array.isArray(payload.derbyStandings) ? payload.derbyStandings : [];
+  const faList = Array.isArray(payload.firstAidStandings) ? payload.firstAidStandings : [];
+  const ros = Array.isArray(payload.runOfShow) ? payload.runOfShow : [];
+  const pins = Array.isArray(payload.siteMapPins) ? payload.siteMapPins : [];
+
+  document.getElementById('heroTitle').textContent = publicBoardDoc.eventTitle || payload.eventTitle || 'Frontier District Live Event HQ';
+  document.getElementById('heroSub').textContent = `${publicBoardDoc.venueSummary || payload.venue || 'Frontier District'} • Updated ${new Date(publicBoardDoc.updatedAt).toLocaleTimeString()}`;
+  document.getElementById('kpiStrip').innerHTML = `
+    <div class="kpi"><div class="kpi-label">Board Code</div><div class="kpi-val">${escapeHtml(eventBoardParam)}</div></div>
+    <div class="kpi"><div class="kpi-label">Target Date</div><div class="kpi-val">${escapeHtml(payload.targetDate || 'Event Day')}</div></div>
+    <div class="kpi"><div class="kpi-label">Active Period</div><div class="kpi-val">${rot ? `P${rot.periodNumber} (${escapeHtml(rot.startClock)})` : 'Open'}</div></div>
+    <div class="kpi"><div class="kpi-label">Trail Status</div><div class="kpi-val">${weatherHold ? '⚡ HOLD' : 'GREEN ✓'}</div></div>
+  `;
+
+  canvas.innerHTML = `
+    <div style="display:grid;gap:18px;">
+      ${weatherHold ? `
+        <div class="alert-banner" role="alert" style="display:flex;border-color:#f87171;">
+          <strong>${escapeHtml(weatherHold)} — Pause outdoor stations &amp; report to designated rain shelter!</strong>
+        </div>
+      ` : ''}
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>Active Station Rotation ${rot ? `• Period ${rot.periodNumber} (${escapeHtml(rot.startClock)} – ${escapeHtml(rot.endClock)})` : ''}</h3>
+          ${rot && Array.isArray(rot.assignments) && rot.assignments.length ? rot.assignments.map((a) => `
+            <div class="subtile"><div class="row-between"><strong>${escapeHtml(a.group)}</strong><span class="pill good">${escapeHtml(a.station)}</span></div></div>
+          `).join('') : `<div class="muted">Open station rotation — check with Frontier HQ Check-In desk.</div>`}
+        </div>
+
+        <div class="card">
+          <h3>Event-Day Run-of-Show</h3>
+          ${ros.length ? ros.map((b) => `
+            <div class="subtile"><div class="row-between"><span><strong>${escapeHtml(b.timeLabel)}</strong> — ${escapeHtml(b.title)}</span><span class="pill ${b.done ? 'good' : ''}">${b.done ? 'Done ✓' : 'Upcoming'}</span></div></div>
+          `).join('') : `<div class="muted">Standard Frontier District schedule in effect.</div>`}
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>Pinewood Derby Track Callouts &amp; Standings (Car # Only)</h3>
+          ${onTrack ? `<div class="subtile" style="border:1.5px solid var(--copper);"><strong>🏁 ON TRACK — Heat #${onTrack.heatNumber}</strong><div>${(onTrack.lanes || []).map((l) => `Lane ${l.lane || l.laneNumber}: <strong>Car #${escapeHtml(l.carNumber)}</strong>`).join(' • ')}</div></div>` : ''}
+          ${onDeck ? `<div class="subtile"><strong>⏭ ON DECK — Heat #${onDeck.heatNumber}</strong><div class="muted">${(onDeck.lanes || []).map((l) => `Lane ${l.lane || l.laneNumber}: Car #${escapeHtml(l.carNumber)}`).join(' • ')}</div></div>` : ''}
+          ${derbyList.length ? derbyList.map((c, idx) => `
+            <div class="subtile"><div class="row-between"><strong>#${idx + 1} Car #${escapeHtml(c.carNumber)} (${escapeHtml(c.unitLabel)} • ${escapeHtml(c.rankLabel)})</strong><span class="pill good">${c.points} pts${Number(c.averageSec) > 0 ? ` • ${Number(c.averageSec).toFixed(3)}s` : ''}</span></div></div>
+          `).join('') : `<div class="muted">No Pinewood Derby heats posted for this event yet.</div>`}
+        </div>
+
+        <div class="card">
+          <h3>Scouts BSA First Aid Meet Patrol Standings</h3>
+          ${faList.length ? faList.map((s, idx) => `
+            <div class="subtile"><div class="row-between"><strong>#${idx + 1} ${escapeHtml(s.unitLabel)} • ${escapeHtml(s.patrolName)}</strong><span class="pill good">${s.points} pts (${s.stations} stn)</span></div></div>
+          `).join('') : `<div class="muted">No First Aid Meet patrol scores posted for this event yet.</div>`}
+        </div>
+      </div>
+
+      ${pins.length ? `
+        <div class="card">
+          <h3>Tactical Venue Site Map • ${escapeHtml(payload.siteMapTitle || publicBoardDoc.venueSummary || 'Event Grounds')}</h3>
+          <svg viewBox="0 0 400 180" style="width:100%;height:190px;border-radius:16px;background:#071920;border:1px solid var(--border);">
+            <line x1="133" y1="0" x2="133" y2="180" stroke="#183844" stroke-dasharray="4 4"/>
+            <line x1="266" y1="0" x2="266" y2="180" stroke="#183844" stroke-dasharray="4 4"/>
+            <line x1="0" y1="60" x2="400" y2="60" stroke="#183844" stroke-dasharray="4 4"/>
+            <line x1="0" y1="120" x2="400" y2="120" stroke="#183844" stroke-dasharray="4 4"/>
+            ${pins.map((p) => {
+              const cx = Math.round((Number(p.xPct) || 0.5) * 400);
+              const cy = Math.round((Number(p.yPct) || 0.5) * 180);
+              const col = p.category === 'MEDICAL' ? '#f87171' : p.category === 'HQ' ? '#fbbf24' : '#34d399';
+              return `<g><circle cx="${cx}" cy="${cy}" r="7" fill="${col}"/><text x="${Math.min(305, cx + 10)}" y="${cy + 4}" fill="#edf6f8" font-size="11" font-weight="700">${escapeHtml(p.label)}</text></g>`;
+            }).join('')}
+          </svg>
+        </div>
+      ` : ''}
+    </div>
+  `;
+}
+
 function render() {
+  if (eventBoardParam) {
+    renderUnitLeaderEventBoard();
+    return;
+  }
   if (guestRoomParam) {
     renderGuestJudgePortal();
     return;
@@ -927,11 +1312,12 @@ function render() {
   const derbyStandings = computePerfectNStandings(appState.derbyAndCheckIn?.derbyCars || [], appState.derbyAndCheckIn?.perfectNHeats || []);
   const confirmedTeam = (appState.teamMembers || []).filter((m) => m.stage === 'CONFIRMED' || m.stage === 'APPOINTED').length;
   const room = appState.firstAidMeet?.liveRoom || {};
+  const board = appState.publicEventBoard || {};
 
   document.getElementById('kpiStrip').innerHTML = `
     <div class="kpi"><div class="kpi-label">Cycle Year</div><div class="kpi-val">${yr}</div></div>
     <div class="kpi"><div class="kpi-label">18m Council Locks</div><div class="kpi-val">${locked}/${distActs.length}</div></div>
-    <div class="kpi"><div class="kpi-label">Support Team</div><div class="kpi-val">${confirmedTeam} Confirmed</div></div>
+    <div class="kpi"><div class="kpi-label">Unit Live Board</div><div class="kpi-val">${board.isLive && board.boardCode ? escapeHtml(board.boardCode) : 'Ready'}</div></div>
     <div class="kpi"><div class="kpi-label">First Aid Patrols</div><div class="kpi-val">${standings.length} Ranked ${room.roomCode ? `(${room.roomCode})` : ''}</div></div>
     <div class="kpi"><div class="kpi-label">Derby Cars Passed</div><div class="kpi-val">${appState.derbyAndCheckIn?.carsPassedInspection || 0}</div></div>
   `;
@@ -1011,14 +1397,23 @@ function render() {
   if (activeTab === 'ACTIVITIES') {
     const procItems = appState.procurementItems || DEFAULT_PROCUREMENT;
     const ledger = appState.expenseLedger || [];
+    const incidents = appState.safetyIncidents || [];
+    const hospActId = window.__fahHospAct || yrActs[0]?.id || '';
+    const hospAct = yrActs.find((a) => a.id === hospActId) || yrActs[0] || {};
+    const hospYouth = (Number(hospAct.checkedInYouth) || 0) > 0 ? Number(hospAct.checkedInYouth) : (Number(hospAct.expectedYouthForBudget) || 40);
+    const hospAdults = (Number(hospAct.checkedInAdults) || 0) > 0 ? Number(hospAct.checkedInAdults) : Math.max(8, Math.round(hospYouth / 4) + confirmedTeam);
+    const hospPlan = computeHospitalityPlan(hospYouth, hospAdults, hospAct.budgetNotes || '');
+    const allergyText = Object.entries(hospPlan.allergyBreakdown).map(([k, v]) => `${v} ${k}`).join(' • ') || 'None flagged in CSV notes yet';
+
     canvas.innerHTML = `
       <div style="display:grid;gap:18px;">
         <div class="row-between">
           <div>
-            <strong style="font-size:16px;">${yr} Yearly Activities &amp; 18-Month Council Date-Lock Radar</strong>
-            <div class="muted">Select dates via Council Activities Committee at least 18 months ahead.</div>
+            <strong style="font-size:16px;">${yr} Yearly Activities, 18-Month Horizon &amp; AAR Continuity</strong>
+            <div class="muted">Select dates via Council Activities Committee ≥18m ahead • Print 1-Page Flyers • Roll AAR fixes into ${yr + 1}.</div>
           </div>
-          <div style="display:flex;gap:8px;">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            ${appState.activities.some((x) => x.cycleYear === yr - 1) ? `<button type="button" id="prevYrBtn">← ${yr - 1}</button>` : ''}
             <button type="button" id="planNextYrBtn">+ Plan ${yr + 1} (18m+)</button>
           </div>
         </div>
@@ -1041,17 +1436,77 @@ function render() {
                     <input type="text" value="${escapeHtml(a.venue)}" placeholder="HMSR / Hall" data-venue-act="${escapeHtml(a.id)}" />
                   </label>
                 </div>
+                <label class="muted">AAR: What to Improve Next Year (rolls into ${yr + 1} checklist)
+                  <input type="text" value="${escapeHtml(a.aarFix || '')}" placeholder="e.g. Order 25 extra patches; add 2nd scale at check-in" data-aar-act="${escapeHtml(a.id)}" />
+                </label>
                 <div class="muted">
                   Registered Units: <strong>${regUnits}</strong> • Youth: <strong>${a.checkedInYouth || 0}</strong> • Adults: <strong>${a.checkedInAdults || 0}</strong>
                   ${a.budgetNotes ? `<br/>Notes: ${escapeHtml(a.budgetNotes)}` : ''}
                 </div>
-                <div class="row-between">
+                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
                   <a class="btn-link" href="${buildGoogleCalendarUrl(a)}" target="_blank" rel="noopener noreferrer">+ Google Calendar</a>
-                  <span class="muted">Promo: ${escapeHtml(a.promoStage)}</span>
+                  <button type="button" data-flyer-act="${escapeHtml(a.id)}">Print 1-Page Flyer</button>
+                  <button type="button" data-carry-act="${escapeHtml(a.id)}">Carry AAR → ${yr + 1}</button>
                 </div>
               </div>
             `;
           }).join('')}
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="row-between">
+              <div>
+                <h3>Hospitality, Cracker Barrel &amp; Allergy-Safe Hydration Calculator</h3>
+                <div class="muted">Auto-scales 5-gal water igloos, leader/judge coffee &amp; dedicated allergy-safe packs from anonymous CSV flags.</div>
+              </div>
+            </div>
+            <label class="muted">Activity Basis
+              <select id="hospActSelect">${yrActs.map((a) => `<option value="${escapeHtml(a.id)}" ${a.id === hospAct.id ? 'selected' : ''}>${escapeHtml(a.title)}</option>`).join('')}</select>
+            </label>
+            <div class="subtile">
+              <div><strong>Headcount Basis:</strong> ${hospPlan.youthCount} Youth + ${hospPlan.adultAndStaffCount} Adults/Judges (${hospPlan.totalParticipants} total)</div>
+              <div><strong>Hydration:</strong> ${hospPlan.waterGallons} gal potable water (<strong>${hospPlan.fiveGalIgloosNeeded} × 5-gal igloos</strong>)</div>
+              <div><strong>Adult / Judge Coffee:</strong> ${hospPlan.adultCoffeeCups} hot cups • <strong>Cracker Barrel:</strong> ${hospPlan.totalParticipants} servings</div>
+              <div><strong>Allergy-Safe Packs (${hospPlan.dedicatedAllergySafePacks}):</strong> ${escapeHtml(allergyText)}</div>
+              <div><strong>Estimated Hospitality Cost:</strong> $${hospPlan.estimatedCostUsd.toFixed(2)}</div>
+            </div>
+            <button type="button" class="primary" id="pushHospLedgerBtn">+ Push Hospitality ($${hospPlan.estimatedCostUsd.toFixed(2)}) to Receipt Ledger</button>
+          </div>
+
+          <div class="card">
+            <h3>Zero-PII Event Health Officer &amp; Near-Miss Safety Log</h3>
+            <div class="muted">Anonymous timestamped first-aid &amp; hazard log for Abby Rose Wertman (ext. 1233) &amp; Andrew Nam (ext. 1225) — strictly zero youth names.</div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+              <select id="incGroup">
+                <option value="YOUTH">Youth Participant (Zero Name)</option>
+                <option value="ADULT_VOLUNTEER">Adult Leader / Volunteer</option>
+              </select>
+              <select id="incSev">
+                <option value="FIRST_AID_ONLY">Minor Station First Aid</option>
+                <option value="NEAR_MISS">Near-Miss / Hazard Mitigated</option>
+                <option value="PARENT_PICKUP">Parent / Leader Handoff</option>
+                <option value="EMS_TRANSPORT">EMS / ER Transport (24h Council)</option>
+              </select>
+              <input id="incBay" placeholder="Location / Station Bay" />
+              <input id="incSummary" placeholder="Observation (e.g. minor blister / wet cords)" />
+            </div>
+            <input id="incAction" placeholder="Care / Mitigation Taken (e.g. moleskin applied; cones placed)" />
+            <button type="button" class="primary" id="addIncBtn">+ Log Zero-PII Safety Case</button>
+            <div style="display:grid;gap:6px;">
+              ${incidents.length === 0 ? `<div class="muted">0 safety or near-miss incidents logged.</div>` : incidents.map((inc) => `
+                <div class="subtile">
+                  <div class="row-between">
+                    <div>
+                      <strong>${escapeHtml(inc.caseCode)} • ${escapeHtml(inc.severity)}</strong> (${escapeHtml(inc.personGroup)} @ ${escapeHtml(inc.locationBay)})
+                      <div class="muted">${escapeHtml(inc.timestampLabel)} — ${escapeHtml(inc.summary)} | Action: ${escapeHtml(inc.actionTaken)}</div>
+                    </div>
+                    <button type="button" data-del-inc="${escapeHtml(inc.id)}">✕</button>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
         </div>
 
         <div class="grid-2">
@@ -1119,6 +1574,11 @@ function render() {
       </div>
     `;
 
+    const prevBtn = document.getElementById('prevYrBtn');
+    if (prevBtn) {
+      prevBtn.onclick = () => ensureSignedInAndSave((st) => { st.selectedCycleYear = yr - 1; });
+    }
+
     document.getElementById('planNextYrBtn').onclick = () => {
       ensureSignedInAndSave((st) => {
         const next = (st.selectedCycleYear || 2027) + 1;
@@ -1129,6 +1589,114 @@ function render() {
         }
       });
     };
+
+    document.getElementById('hospActSelect').onchange = (e) => {
+      window.__fahHospAct = e.target.value;
+      render();
+    };
+
+    document.getElementById('pushHospLedgerBtn').onclick = () => {
+      if (!hospAct.id || hospPlan.estimatedCostUsd <= 0) return;
+      ensureSignedInAndSave((st) => {
+        st.expenseLedger = st.expenseLedger || [];
+        st.expenseLedger.push({
+          id: `exp-hosp-${Date.now()}`,
+          activityId: hospAct.id,
+          date: new Date().toISOString().slice(0, 10),
+          category: 'Hospitality',
+          description: `Hospitality & Hydration (${hospPlan.waterGallons} gal water, ${hospPlan.adultCoffeeCups} coffee, ${hospPlan.dedicatedAllergySafePacks} allergy-safe packs)`,
+          payee: st.profile?.name || 'Chad D. Geist',
+          amount: Number(hospPlan.estimatedCostUsd.toFixed(2)),
+          receiptRef: 'HOSP-EST',
+          reimbursed: false,
+        });
+        const act = st.activities.find((a) => a.id === hospAct.id);
+        if (act) act.budgetExpenses = st.expenseLedger.filter((x) => x.activityId === act.id).reduce((s, x) => s + (Number(x.amount) || 0), 0);
+      });
+    };
+
+    document.getElementById('addIncBtn').onclick = () => {
+      const summary = document.getElementById('incSummary').value.trim();
+      if (!summary) return;
+      const personGroup = document.getElementById('incGroup').value;
+      const severity = document.getElementById('incSev').value;
+      const locationBay = document.getElementById('incBay').value.trim() || 'Frontier HQ';
+      const actionTaken = document.getElementById('incAction').value.trim() || 'Logged & monitored';
+      ensureSignedInAndSave((st) => {
+        st.safetyIncidents = st.safetyIncidents || [];
+        const caseNum = String(st.safetyIncidents.length + 1).padStart(2, '0');
+        st.safetyIncidents.push({
+          id: `inc-${Date.now()}`,
+          caseCode: `CASE-${caseNum}`,
+          activityId: hospAct.id || '',
+          timestampLabel: new Date().toLocaleString(),
+          locationBay,
+          personGroup,
+          severity,
+          summary,
+          actionTaken,
+          hazardResolved: true,
+        });
+      });
+    };
+
+    canvas.querySelectorAll('[data-del-inc]').forEach((btn) => {
+      btn.onclick = () => {
+        const id = btn.dataset.delInc;
+        ensureSignedInAndSave((st) => {
+          st.safetyIncidents = (st.safetyIncidents || []).filter((x) => x.id !== id);
+        });
+      };
+    });
+
+    canvas.querySelectorAll('[data-flyer-act]').forEach((btn) => {
+      btn.onclick = () => {
+        const act = (appState.activities || []).find((x) => x.id === btn.dataset.flyerAct);
+        if (!act) return;
+        const bUrl = board.isLive && board.boardCode ? `${window.location.origin}/?eventBoard=${encodeURIComponent(board.boardCode)}` : '';
+        printEventFlyerPoster(act, appState.profile, bUrl);
+      };
+    });
+
+    canvas.querySelectorAll('[data-aar-act]').forEach((inp) => {
+      inp.onchange = () => {
+        const id = inp.dataset.aarAct;
+        ensureSignedInAndSave((st) => {
+          const act = st.activities.find((x) => x.id === id);
+          if (act) act.aarFix = inp.value.trim();
+        });
+      };
+    });
+
+    canvas.querySelectorAll('[data-carry-act]').forEach((btn) => {
+      btn.onclick = () => {
+        const id = btn.dataset.carryAct;
+        ensureSignedInAndSave((st) => {
+          const src = st.activities.find((x) => x.id === id);
+          if (!src) return;
+          const nextYear = (src.cycleYear || 2027) + 1;
+          if (!st.activities.some((x) => x.cycleYear === nextYear)) {
+            const fresh = buildDefaultState().activities.map((x) => ({ ...x, id: x.id.replace('2027', String(nextYear)), cycleYear: nextYear }));
+            st.activities.push(...fresh);
+          }
+          const dest = st.activities.find((x) => x.cycleYear === nextYear && x.categoryKey === src.categoryKey);
+          if (dest) {
+            dest.venue = dest.venue || src.venue;
+            dest.feePerYouth = dest.feePerYouth || src.feePerYouth;
+            dest.fixedCostEstimate = dest.fixedCostEstimate || src.fixedCostEstimate;
+            dest.perScoutVariableCost = dest.perScoutVariableCost || src.perScoutVariableCost;
+            const fixes = String(src.aarFix || '').split(/[;\n]+/).map((s) => s.trim()).filter(Boolean);
+            fixes.forEach((fx, i) => {
+              const title = `AAR Improvement (${src.cycleYear}): ${fx}`;
+              if (!(dest.checklist || []).some((t) => t.title === title)) {
+                dest.checklist = [...(dest.checklist || []), { id: `aar-${Date.now()}-${i}`, title, done: false }];
+              }
+            });
+          }
+          st.selectedCycleYear = nextYear;
+        });
+      };
+    });
 
     canvas.querySelectorAll('[data-cycle-lock]').forEach((btn) => {
       btn.onclick = () => {
@@ -1246,13 +1814,15 @@ function render() {
       if (dirFilter === 'COUNCIL') return /Beaver|Council/i.test(c.relationship) || String(c.phone || '').includes('926-3406');
       return true;
     });
+    const nextEventGate = yrActs.map((a) => a.targetDate).filter(Boolean).sort()[0] || '';
 
     canvas.innerHTML = `
       <div style="display:grid;gap:16px;">
         <div class="card">
-          <h3>Ad-Hoc Support Team, Service Hours &amp; Volunteer Appreciation Certificates</h3>
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;">
-            <input id="tmName" placeholder="Volunteer Name" />
+          <h3>Ad-Hoc Support Team, Adult YPT / Credential Radar &amp; Appreciation Certificates</h3>
+          <div class="muted">Flags adult YPT, Hazardous Weather, BALOO, Rangemaster, EMT &amp; 5-Yr STCA expirations before your next event date (for Training Chair <strong>Andrew Clifford Heizmann</strong>).</div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;">
+            <input id="tmName" placeholder="Adult Volunteer Name" />
             <select id="tmTrack">
               <option value="CUB_SCOUTS">Cub Scouts (3 Events)</option>
               <option value="SCOUTS_BSA">Scouts BSA (First Aid Meet)</option>
@@ -1265,24 +1835,39 @@ function render() {
               <option>Ch 5 Reg/Parking</option>
               <option>Ch 7 Stations</option>
             </select>
+            <label class="muted" style="font-size:12px;">YPT Expires
+              <input id="tmYptDate" type="date" />
+            </label>
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;">
+            ${ADULT_CRED_TAGS.map(([code, lbl]) => `
+              <label class="muted" style="display:inline-flex;align-items:center;gap:4px;font-size:12px;">
+                <input type="checkbox" value="${escapeHtml(code)}" data-tm-cred ${code === 'YPT' ? 'checked' : ''} /> ${escapeHtml(lbl)}
+              </label>
+            `).join('')}
           </div>
           <div><button type="button" class="primary" id="addTmBtn">+ Save Team Member</button></div>
           <div style="display:grid;gap:10px;">
-            ${members.length === 0 ? `<div class="muted">No Support Team recruits yet — add prospects above; syncs live to your Pixel.</div>` : members.map((m) => `
-              <div class="subtile">
-                <div class="row-between">
-                  <div>
-                    <strong>${escapeHtml(m.name)}</strong> — ${escapeHtml(m.roleTitle)}
-                    <div class="muted">${escapeHtml(m.focusTrack)} • Radio ${escapeHtml(m.radioChannel || 'Ch 1 HQ')} • Served: <strong>${m.eventsServedCount || 0} evt (${m.serviceHours || 0}h)</strong></div>
-                  </div>
-                  <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                    <button type="button" data-log-hr="${escapeHtml(m.id)}">+1 Event (+4h)</button>
-                    <button type="button" data-cert-tm="${escapeHtml(m.id)}">Certificate PDF</button>
-                    <button type="button" class="pill good" data-stage-tm="${escapeHtml(m.id)}">${escapeHtml(m.stage)} ↻</button>
+            ${members.length === 0 ? `<div class="muted">No Support Team recruits yet — add prospects above; syncs live to your Pixel.</div>` : members.map((m) => {
+              const yptV = evaluateMemberYpt(m, nextEventGate);
+              const tags = Array.isArray(m.credentialTags) && m.credentialTags.length ? ` • [${m.credentialTags.join(', ')}]` : '';
+              return `
+                <div class="subtile">
+                  <div class="row-between">
+                    <div>
+                      <strong>${escapeHtml(m.name)}</strong> — ${escapeHtml(m.roleTitle)}
+                      <div class="muted">${escapeHtml(m.focusTrack)} • Radio ${escapeHtml(m.radioChannel || 'Ch 1 HQ')} • Served: <strong>${m.eventsServedCount || 0} evt (${m.serviceHours || 0}h)</strong>${escapeHtml(tags)}</div>
+                    </div>
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                      <span class="pill ${yptV.cls}">${escapeHtml(yptV.badge)}</span>
+                      <button type="button" data-log-hr="${escapeHtml(m.id)}">+1 Event (+4h)</button>
+                      <button type="button" data-cert-tm="${escapeHtml(m.id)}">Certificate PDF</button>
+                      <button type="button" class="pill good" data-stage-tm="${escapeHtml(m.id)}">${escapeHtml(m.stage)} ↻</button>
+                    </div>
                   </div>
                 </div>
-              </div>
-            `).join('')}
+              `;
+            }).join('')}
           </div>
         </div>
 
@@ -1324,6 +1909,8 @@ function render() {
       const focusTrack = document.getElementById('tmTrack').value;
       const roleTitle = document.getElementById('tmRole').value.trim() || 'Support Team Member';
       const radioChannel = document.getElementById('tmRadio').value;
+      const yptExpirationDate = document.getElementById('tmYptDate').value || '';
+      const credentialTags = Array.from(canvas.querySelectorAll('[data-tm-cred]:checked')).map((el) => el.value);
       ensureSignedInAndSave((st) => {
         st.teamMembers.push({
           id: `tm-${Date.now()}`,
@@ -1338,6 +1925,9 @@ function render() {
           notes: '',
           eventsServedCount: 0,
           serviceHours: 0,
+          credentialTags,
+          yptExpirationDate,
+          specialtyCertExpirationDate: '',
         });
       });
     };
@@ -1398,7 +1988,7 @@ function render() {
       <div class="row-between" style="margin-bottom:12px;">
         <div>
           <strong>Frontier Venues &amp; Tactical Site-Map Pinboard</strong>
-          <div class="muted">Click anywhere on a venue tactical grid to drop HQ, Medical, Track, Shelter, or Station pins (synced with Pixel PDFs).</div>
+          <div class="muted">Click anywhere on a venue tactical grid to drop HQ, Medical, Track, Shelter, or Station pins (synced with Pixel PDFs &amp; Unit Leader Live Board).</div>
         </div>
       </div>
       <div class="grid-2">
@@ -1460,17 +2050,47 @@ function render() {
     const dc = appState.derbyAndCheckIn || {};
     const cars = dc.derbyCars || [];
     const heats = dc.perfectNHeats || [];
-    const activeHeat = heats.find((h) => !h.completed) || heats[heats.length - 1];
+    const pendingHeats = heats.filter((h) => !h.completed);
+    const activeHeat = pendingHeats[0] || heats[heats.length - 1];
+    const onDeckHeat = pendingHeats[1] || null;
     const rotSlots = generateStationRotationGrid(appState.rotationConfig);
+    const activePeriodNum = appState.rotationConfig?.activePeriodNumber || 1;
+    const activeSlot = rotSlots.find((s) => s.periodNumber === activePeriodNum) || rotSlots[0] || null;
     const baseOrigin = window.location.origin;
+    const weatherHold = formatActiveWeatherHoldBanner(dc.lastWeatherHoldEpochMs);
+    const focusedBoardId = board.focusedActivityId || yrActs[0]?.id || '';
+    const boardLink = board.boardCode ? `${baseOrigin}/?eventBoard=${encodeURIComponent(board.boardCode)}` : '';
 
     canvas.innerHTML = `
       <div style="display:grid;gap:18px;">
+        <div class="card">
+          <div class="row-between">
+            <div>
+              <h3>Unit Leader Live Event Board QR (Zero-Install, Zero-Login) &amp; 30m Weather Hold PA</h3>
+              <div class="muted">Cubmasters, Den Leaders &amp; Scoutmasters open 1 link/QR to see live schedule, active rotation period, on-track Car #s, standings &amp; tactical site map — zero youth PII.</div>
+            </div>
+            <span class="pill ${board.isLive && board.boardCode ? 'good' : ''}">${board.isLive && board.boardCode ? `LIVE • ${escapeHtml(board.boardCode)}` : 'Board Offline'}</span>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <select id="boardActSelect">${yrActs.map((a) => `<option value="${escapeHtml(a.id)}" ${a.id === focusedBoardId ? 'selected' : ''}>${escapeHtml(a.title)}</option>`).join('')}</select>
+            <button type="button" class="primary" id="publishBoardBtn">${board.isLive && board.boardCode ? `Refresh Unit Board (${escapeHtml(board.boardCode)})` : 'Broadcast Live Unit Board'}</button>
+            ${board.boardCode ? `<button type="button" id="copyBoardLinkBtn">Copy Unit Leader Link</button>` : ''}
+            ${board.boardCode && board.isLive ? `<a class="btn-link" href="${escapeHtml(boardLink)}" target="_blank" rel="noopener noreferrer">Open Live Board</a>` : ''}
+            ${board.boardCode && board.isLive ? `<button type="button" id="pauseBoardBtn">Pause Board</button>` : ''}
+            <button type="button" id="toggleWxHoldBtn">${weatherHold ? 'Clear 30m Weather Hold' : '⚡ Trigger 30m Weather Hold'}</button>
+            <button type="button" id="paWxHoldBtn">🔊 PA Weather Hold</button>
+          </div>
+          ${weatherHold ? `<div class="subtile" style="border:1.5px solid #f87171;"><strong>${escapeHtml(weatherHold)}</strong></div>` : ''}
+        </div>
+
         <div class="grid-2">
           <div class="card">
             <div class="row-between">
               <h3>Live Multi-Judge Room &amp; First Aid Scorer</h3>
-              ${room.roomCode ? `<span class="pill ${room.isOpen ? 'good' : 'warn'}">${room.isOpen ? 'LIVE' : 'LOCKED'} • ${escapeHtml(room.roomCode)}</span>` : ''}
+              <div style="display:flex;gap:6px;align-items:center;">
+                <button type="button" id="paFirstAidBtn">🔊 PA Scenario</button>
+                ${room.roomCode ? `<span class="pill ${room.isOpen ? 'good' : 'warn'}">${room.isOpen ? 'LIVE' : 'LOCKED'} • ${escapeHtml(room.roomCode)}</span>` : ''}
+              </div>
             </div>
             <div class="subtile">
               <div class="muted">Open a Live Judge Room so volunteer station judges scan/open a link on any phone (zero app install) and stream patrol scores straight to Gym-TV.</div>
@@ -1519,7 +2139,10 @@ function render() {
             </div>
             ${activeHeat ? `
               <div class="subtile">
-                <strong>${activeHeat.completed ? `All ${heats.length} Heats Complete` : `ON TRACK • Heat #${activeHeat.heatNumber} of ${heats.length}`}</strong>
+                <div class="row-between">
+                  <strong>${activeHeat.completed ? `All ${heats.length} Heats Complete` : `ON TRACK • Heat #${activeHeat.heatNumber} of ${heats.length}`}</strong>
+                  <button type="button" id="paDerbyHeatBtn">🔊 PA Callout</button>
+                </div>
                 ${activeHeat.lanes.map((ln) => `
                   <div class="row-between">
                     <span>Lane ${ln.laneNumber}: <strong>Car #${escapeHtml(ln.carNumber)}</strong> ${ln.elapsedSec > 0 ? `(${ln.elapsedSec.toFixed(3)}s)` : ''}</span>
@@ -1545,15 +2168,19 @@ function render() {
         <div class="card">
           <div class="row-between">
             <div>
-              <h3>Cub Event &amp; Day Camp Station Rotation Bell Matrix</h3>
+              <h3>Cub Event &amp; Day Camp Station Rotation Bell Matrix (Active: Period ${activePeriodNum})</h3>
               <div class="muted">Zero-collision cyclic Pack/Den rotation schedule (${appState.rotationConfig?.blockMinutes || 25}m station + ${appState.rotationConfig?.passingMinutes ?? 5}m transition).</div>
             </div>
-            <button type="button" onclick="window.print()">Print Rotation Matrix</button>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" id="paRotationBtn">🔊 PA Bell Callout</button>
+              <button type="button" id="nextPeriodBtn">Next Period →</button>
+              <button type="button" onclick="window.print()">Print Rotation Matrix</button>
+            </div>
           </div>
           <div class="grid-2">
             ${rotSlots.map((slot) => `
-              <div class="subtile">
-                <strong>Period ${slot.periodNumber} (${escapeHtml(slot.startClock)} – ${escapeHtml(slot.endClock)})</strong>
+              <div class="subtile" style="${slot.periodNumber === activePeriodNum ? 'border:1.5px solid var(--emerald);' : ''}">
+                <strong>Period ${slot.periodNumber} (${escapeHtml(slot.startClock)} – ${escapeHtml(slot.endClock)}) ${slot.periodNumber === activePeriodNum ? '• ACTIVE' : ''}</strong>
                 <div class="muted">${slot.assignments.map((a) => `• ${escapeHtml(a.group)} → ${escapeHtml(a.station)}`).join('<br/>')}</div>
               </div>
             `).join('')}
@@ -1561,6 +2188,99 @@ function render() {
         </div>
       </div>
     `;
+
+    document.getElementById('publishBoardBtn').onclick = async () => {
+      if (!auth) return;
+      if (!auth.currentUser) {
+        try { await signInWithPopup(auth, new GoogleAuthProvider()); } catch { showBanner('Sign in with Google first to broadcast a Unit Leader Live Board.', true); return; }
+      }
+      const user = auth.currentUser;
+      if (!user) return;
+      const focusedId = document.getElementById('boardActSelect').value;
+      const code = board.boardCode && /^[A-Z0-9]{8,16}$/.test(board.boardCode) ? board.boardCode : generateEventBoardCode();
+      const nowIso = new Date().toISOString();
+      try {
+        const boardDoc = buildPublicEventBoardFirestoreDoc(user.uid, appState, code, focusedId, true);
+        await setDoc(doc(db, 'publicEventBoards', code), boardDoc);
+        await ensureSignedInAndSave((st) => {
+          st.publicEventBoard = {
+            boardCode: code,
+            isLive: true,
+            focusedActivityId: focusedId,
+            lastBroadcastIso: nowIso,
+          };
+        });
+      } catch (err) {
+        handleFirestoreError(err, 'write', `publicEventBoards/${code}`);
+      }
+    };
+
+    const copyBoardBtn = document.getElementById('copyBoardLinkBtn');
+    if (copyBoardBtn) {
+      copyBoardBtn.onclick = async () => {
+        await navigator.clipboard.writeText(boardLink).catch(() => {});
+        copyBoardBtn.textContent = 'Copied Link ✓';
+      };
+    }
+
+    const pauseBoardBtn = document.getElementById('pauseBoardBtn');
+    if (pauseBoardBtn) {
+      pauseBoardBtn.onclick = async () => {
+        if (!currentUser || !board.boardCode) return;
+        try {
+          const pausedDoc = buildPublicEventBoardFirestoreDoc(currentUser.uid, appState, board.boardCode, focusedBoardId, false);
+          await setDoc(doc(db, 'publicEventBoards', board.boardCode), pausedDoc);
+          await ensureSignedInAndSave((st) => {
+            st.publicEventBoard.isLive = false;
+          });
+        } catch (err) {
+          handleFirestoreError(err, 'write', `publicEventBoards/${board.boardCode}`);
+        }
+      };
+    }
+
+    document.getElementById('toggleWxHoldBtn').onclick = () => {
+      ensureSignedInAndSave((st) => {
+        st.derbyAndCheckIn.lastWeatherHoldEpochMs = weatherHold ? 0 : Date.now();
+      });
+    };
+
+    document.getElementById('paWxHoldBtn').onclick = () => {
+      speakBrowserPa('Attention all Frontier District Scouts, leaders, and station judges. A 30-minute Scouting America severe weather hold is now active. Pause all outdoor activities immediately and move calmly to the main indoor hall or covered pavilions.');
+    };
+
+    document.getElementById('paFirstAidBtn').onclick = () => {
+      const sc = String(appState.firstAidMeet?.activeScenarioTitle || 'Scenario 1').replace(/^\d+\.\s*/, '');
+      const mins = Math.ceil((appState.firstAidMeet?.problemDurationSec || 720) / 60);
+      speakBrowserPa(`Attention Scouts BSA patrols! ${sc} is now underway. You have ${mins} minutes on the clock. Scene safety first — begin!`);
+    };
+
+    const paDerbyBtn = document.getElementById('paDerbyHeatBtn');
+    if (paDerbyBtn && activeHeat) {
+      paDerbyBtn.onclick = () => {
+        if (activeHeat.completed) {
+          speakBrowserPa('Attention Frontier District Pinewood Derby racers! All scheduled heats are now complete. Please gather near the awards stage for our championship trophy presentation.');
+          return;
+        }
+        const laneCall = activeHeat.lanes.map((l) => `Lane ${l.laneNumber}, Car ${l.carNumber}`).join(', ');
+        const deckCall = onDeckHeat ? ` On deck at the staging table for Heat ${onDeckHeat.heatNumber}: ${onDeckHeat.lanes.map((l) => `Car ${l.carNumber}`).join(', ')}.` : '';
+        speakBrowserPa(`Attention Pinewood Derby racers! Heat ${activeHeat.heatNumber} is now on track: ${laneCall}.${deckCall}`);
+      };
+    }
+
+    document.getElementById('paRotationBtn').onclick = () => {
+      if (!activeSlot) return;
+      const moves = activeSlot.assignments.map((a) => `${a.group} report to ${a.station}`).join('. ');
+      speakBrowserPa(`Frontier District station rotation bell! Period ${activeSlot.periodNumber}, ${activeSlot.startClock} to ${activeSlot.endClock}, begins shortly. ${moves}.`);
+    };
+
+    document.getElementById('nextPeriodBtn').onclick = () => {
+      if (!rotSlots.length) return;
+      ensureSignedInAndSave((st) => {
+        const cur = st.rotationConfig?.activePeriodNumber || 1;
+        st.rotationConfig.activePeriodNumber = (cur % rotSlots.length) + 1;
+      });
+    };
 
     document.getElementById('openLiveRoomBtn').onclick = async () => {
       if (!auth) return;
@@ -1706,6 +2426,8 @@ function render() {
       };
     }
   } else {
+    const rt = computeSecondWednesdaySchedule();
+    const reportMode = window.__fahReportMode || 'COUNCIL';
     const years = Array.from(new Set([...(appState.activities || []).map((a) => a.cycleYear), yr])).sort();
     const trendRows = years.map((y) => {
       const acts = (appState.activities || []).filter((a) => a.cycleYear === y);
@@ -1727,20 +2449,71 @@ function render() {
     );
 
     const totalHours = (appState.teamMembers || []).reduce((s, m) => s + (Number(m.serviceHours) || 0), 0);
-    const reportBody = [
-      `HAWK MOUNTAIN COUNCIL • COUNCIL ACTIVITIES & NOMINATING REPORT (${yr})`,
-      `${appState.profile?.districtName || 'Frontier District'} • Prepared by ${appState.profile?.name || 'Chad D. Geist'} (BSA ID ${appState.profile?.bsaId || '14690091'})`,
-      `CC: Randy Michael Harders (District Chair) • Mandy Diana Hinkel (Vice-Chair) • Abby Rose Wertman (DE, ext. 1233)`,
-      `────────────────────────────────────────────────────`,
-      ...yrActs.map((a) => `• ${a.title}: ${a.targetDate || 'Date Pending'} [${a.dateLockStatus}] ${a.venue ? '@ ' + a.venue : ''}`),
-      ``,
-      `Support Team: ${confirmedTeam} Confirmed • ${totalHours} Logged Volunteer Service Hours`,
-      `First Aid Meet Ranked Patrols: ${standings.length} • Pinewood Cars Inspected: ${appState.derbyAndCheckIn?.carsPassedInspection || 0}`,
-      `Units Needing Commissioner/Membership Outreach (Andrew Rimby & Elizabeth Jane Witters): ${inactiveUnits.map((u) => u.unitLabel).join(', ') || 'All units active!'}`
-    ].join('\n');
+    const nextEventGate = yrActs.map((a) => a.targetDate).filter(Boolean).sort()[0] || '';
+
+    let reportBody = '';
+    if (reportMode === 'RT_PACKET') {
+      const openDcRoles = (appState.dayCampSupport || []).filter((r) => (Number(r.filledCount) || 0) < (Number(r.neededCount) || 1));
+      reportBody = [
+        `FRONTIER DISTRICT • TONIGHT'S 2ND WEDNESDAY ROUNDTABLE PACKET (${rt.nextDate})`,
+        `Prepared by: ${appState.profile?.name || 'Chad D. Geist'} (${appState.profile?.roleTitle || 'District Activities Lead'})`,
+        `Partners: Andrew Rimby (District Commissioner) • Elizabeth Jane Witters (Membership Chair) • Abby Rose Wertman (DE, ext. 1233)`,
+        `────────────────────────────────────────────────────`,
+        `1. UPCOMING ${yr} FRONTIER DISTRICT ACTIVITIES & REGISTRATION`,
+        ...yrActs.map((a) => `   • ${a.title}: ${a.targetDate || 'Date TBA'} @ ${a.venue || 'Venue TBA'} [${a.dateLockStatus}]`),
+        ``,
+        `2. VOLUNTEER & STATION JUDGE ASKS TONIGHT`,
+        `   • Ad-Hoc Activities Support Team Confirmed: ${confirmedTeam} adult volunteer(s)`,
+        ...(openDcRoles.length ? openDcRoles.map((r) => `   • Day Camp Ask: ${r.title} (${r.filledCount || 0}/${r.neededCount || 2} filled)`) : [`   • Day Camp Supplemental Roles Filled ✓`]),
+        ``,
+        `3. FRONTIER UNITS TO NUDGE AT BREAKOUTS`,
+        `   • ${inactiveUnits.map((u) => u.unitLabel).join(', ') || 'All tracked Frontier Packs & Troops registered in at least 1 event!'}`
+      ].join('\n');
+    } else if (reportMode === 'YPT_BRIEF') {
+      reportBody = [
+        `FRONTIER DISTRICT • ADULT SUPPORT TEAM YPT & TRAINING READINESS BRIEF (${yr})`,
+        `To: Andrew Clifford Heizmann (Frontier Training Chair) & Abby Rose Wertman (Frontier DE, ext. 1233)`,
+        `Prepared by: ${appState.profile?.name || 'Chad D. Geist'} (${appState.profile?.roleTitle || 'District Activities Lead'})`,
+        `Reference Event Gate: ${nextEventGate || `${yr} Activity Cycle`}`,
+        `────────────────────────────────────────────────────`,
+        ...((appState.teamMembers || []).length === 0
+          ? [`• Support Team recruiting underway — no adult volunteer credentials logged yet.`]
+          : (appState.teamMembers || []).map((m) => {
+              const v = evaluateMemberYpt(m, nextEventGate);
+              const tags = Array.isArray(m.credentialTags) && m.credentialTags.length ? m.credentialTags.join(', ') : 'Verify YPT';
+              return `• ${m.name} (${m.roleTitle}) — [${v.badge}] • Tags: ${tags}`;
+            }))
+      ].join('\n');
+    } else {
+      reportBody = [
+        `HAWK MOUNTAIN COUNCIL • COUNCIL ACTIVITIES & NOMINATING REPORT (${yr})`,
+        `${appState.profile?.districtName || 'Frontier District'} • Prepared by ${appState.profile?.name || 'Chad D. Geist'} (BSA ID ${appState.profile?.bsaId || '14690091'})`,
+        `CC: Randy Michael Harders (District Chair) • Mandy Diana Hinkel (Vice-Chair) • Abby Rose Wertman (DE, ext. 1233)`,
+        `────────────────────────────────────────────────────`,
+        ...yrActs.map((a) => `• ${a.title}: ${a.targetDate || 'Date Pending'} [${a.dateLockStatus}] ${a.venue ? '@ ' + a.venue : ''}`),
+        ``,
+        `Support Team: ${confirmedTeam} Confirmed • ${totalHours} Logged Volunteer Service Hours`,
+        `First Aid Meet Ranked Patrols: ${standings.length} • Pinewood Cars Inspected: ${appState.derbyAndCheckIn?.carsPassedInspection || 0}`,
+        `Zero-PII Safety Cases Logged: ${(appState.safetyIncidents || []).length}`,
+        `Units Needing Commissioner/Membership Outreach (Andrew Rimby & Elizabeth Jane Witters): ${inactiveUnits.map((u) => u.unitLabel).join(', ') || 'All units active!'}`
+      ].join('\n');
+    }
 
     canvas.innerHTML = `
       <div style="display:grid;gap:18px;">
+        <div class="card">
+          <div class="row-between">
+            <div>
+              <h3>2nd Wednesday Frontier Roundtable Auto-Countdown</h3>
+              <div class="muted">Partnering with District Commissioner <strong>Andrew Rimby</strong> &amp; District Ambassador to promote upcoming Frontier activities.</div>
+            </div>
+            <span class="pill ${rt.daysUntil <= 7 ? 'warn' : 'good'}">${rt.daysUntil === 0 ? 'TONIGHT!' : `In ${rt.daysUntil} day(s) • ${rt.nextDate}`}</span>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            ${rt.upcomingSix.map((d, i) => `<span class="pill ${i === 0 ? 'good' : ''}">${i === 0 ? `Next RT: ${escapeHtml(d)}` : escapeHtml(d)}</span>`).join('')}
+          </div>
+        </div>
+
         <div class="grid-2">
           <div class="card">
             <h3>Multi-Year Turnout, Retention &amp; No-Deficit Trends</h3>
@@ -1766,7 +2539,14 @@ function render() {
 
         <div class="card">
           <div class="row-between">
-            <h3>Council Activities, DE &amp; Nominating Recognition Dossier</h3>
+            <div>
+              <h3>Council, Roundtable &amp; Training Chair Report Compiler</h3>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
+                <button type="button" class="${reportMode === 'COUNCIL' ? 'primary' : ''}" data-rep-mode="COUNCIL">Council &amp; Nominating Dossier</button>
+                <button type="button" class="${reportMode === 'RT_PACKET' ? 'primary' : ''}" data-rep-mode="RT_PACKET">Tonight's Roundtable Packet</button>
+                <button type="button" class="${reportMode === 'YPT_BRIEF' ? 'primary' : ''}" data-rep-mode="YPT_BRIEF">Training Chair YPT Brief</button>
+              </div>
+            </div>
             <div style="display:flex;gap:8px;">
               <button type="button" class="primary" id="openGdocBtn">Copy &amp; Open New Google Doc</button>
               <button type="button" onclick="window.print()">Print / Save PDF</button>
@@ -1776,6 +2556,10 @@ function render() {
         </div>
       </div>
     `;
+
+    canvas.querySelectorAll('[data-rep-mode]').forEach((btn) => {
+      btn.onclick = () => { window.__fahReportMode = btn.dataset.repMode; render(); };
+    });
 
     document.getElementById('openGdocBtn').onclick = async () => {
       await navigator.clipboard.writeText(reportBody).catch(() => {});

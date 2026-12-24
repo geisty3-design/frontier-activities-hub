@@ -1458,6 +1458,20 @@ private fun ActivityPlaybookSheetContent(
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
+
+                        FilledTonalButton(
+                            onClick = {
+                                PdfExporter.shareEventFlyerPosterPdf(
+                                    context = context,
+                                    activity = activity,
+                                    profile = state.profile,
+                                    boardUrlOrRegUrl = activity.registrationUrl,
+                                ).onFailure { onShowToast("Could not export Flyer PDF") }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("1-Page Event Flyer & Roundtable Poster PDF (w/ QR)")
+                        }
                     }
                 }
 
@@ -2308,6 +2322,105 @@ private fun ActivityPlaybookSheetContent(
                         }
                     }
                 }
+
+                // Module 3: Hospitality, Cracker Barrel & Allergy-Aware Hydration Calculator
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    var hospHours by remember { mutableIntStateOf(4) }
+                    val youthBasis = if (activity.checkedInYouth > 0) activity.checkedInYouth else activity.expectedYouthForBudget
+                    val adultBasis = if (activity.checkedInAdults > 0) {
+                        activity.checkedInAdults
+                    } else {
+                        maxOf(8, state.teamMembers.size + 6)
+                    }
+                    val plan = remember(youthBasis, adultBasis, activity.budgetNotes, hospHours) {
+                        V500CommandSuite.computeHospitalityPlan(
+                            youthCount = youthBasis,
+                            adultAndStaffCount = adultBasis,
+                            dietaryNotesSource = activity.budgetNotes,
+                            eventHours = hospHours,
+                        )
+                    }
+                    val estCostFormatted = "$%.2f".format(plan.estimatedCostUsd)
+
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = "Hospitality, Cracker Barrel & Hydration Calculator",
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Text(
+                            text = "Basis: ${plan.youthCount} Youth + ${plan.adultAndStaffCount} Judges/Leaders (${plan.totalParticipants} total) • Auto-reads anonymous CSV dietary flags.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        CounterRow(
+                            label = "Event Duration (Hours)",
+                            value = hospHours,
+                            onChange = { hospHours = it.coerceIn(2, 12) },
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = "Water: ${plan.waterGallons} gal (${plan.fiveGalIgloosNeeded} × 5-gal igloos) • Judge Coffee: ${plan.adultCoffeeCups} cups",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Text(
+                                    text = "Cracker Barrel: ${plan.standardCrackerBarrelPortions} servings • Allergy-Safe Packs: ${plan.dedicatedAllergySafePacks}" +
+                                        (if (plan.allergyBreakdown.isNotEmpty()) " (${plan.allergyBreakdown.entries.joinToString { "${it.value} ${it.key}" }})" else ""),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Copper400,
+                                )
+                                Text(
+                                    text = "Estimated Hospitality Budget: $estCostFormatted",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = EmeraldAccent,
+                                )
+                            }
+                        }
+                        FilledTonalButton(
+                            onClick = {
+                                val item = ExpenseLedgerItem(
+                                    id = "exp-hosp-${System.currentTimeMillis()}",
+                                    activityId = activity.id,
+                                    date = LocalDate.now().toString(),
+                                    category = "Hospitality",
+                                    description = "Judge Coffee, Hydration (${plan.waterGallons}g) & Cracker Barrel (${plan.totalParticipants} ppl)",
+                                    payee = state.profile.name,
+                                    amount = plan.estimatedCostUsd,
+                                )
+                                val nextLedger = state.expenseLedger + item
+                                val nextSum = nextLedger.filter { it.activityId == activity.id }.sumOf { it.amount }
+                                onUpdateFullState(
+                                    state.copy(
+                                        expenseLedger = nextLedger,
+                                        activities = state.activities.map {
+                                            if (it.id == activity.id) it.copy(budgetExpenses = nextSum) else it
+                                        },
+                                    )
+                                )
+                                onShowToast("Added Hospitality ($estCostFormatted) to Receipt Ledger")
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("+ Push Hospitality ($estCostFormatted) to Receipt Ledger")
+                        }
+                    }
+                }
             }
 
             "SAFE_AAR" -> {
@@ -2352,7 +2465,155 @@ private fun ActivityPlaybookSheetContent(
                     }
                 }
 
-                // After-Action Review
+                // Module 5: Zero-PII Event Health Officer & Near-Miss Incident Log
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    val actIncidents = state.safetyIncidents.filter {
+                        it.activityId == activity.id || it.activityId.isBlank()
+                    }
+                    var incBay by remember { mutableStateOf("Station 1 / Field") }
+                    var incGroup by remember { mutableStateOf("YOUTH") }
+                    var incSev by remember { mutableStateOf(IncidentSeverity.FIRST_AID_ONLY) }
+                    var incSummary by remember { mutableStateOf("") }
+                    var incAction by remember { mutableStateOf("") }
+
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Health Officer & Near-Miss Log (Zero PII)", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    text = "Abby Rose Wertman (ext. 1233) & Andrew Nam (ext. 1225) 24h brief",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Copper400,
+                                )
+                            }
+                            AssistChip(
+                                onClick = {
+                                    val body = V500CommandSuite.buildCouncilIncidentPdfBody(
+                                        incidents = actIncidents,
+                                        profile = state.profile,
+                                        cycleYear = activity.cycleYear,
+                                    )
+                                    PdfExporter.shareOnePageBriefPdf(
+                                        context = context,
+                                        fileNameStem = "hmc-incident-brief-${activity.id}",
+                                        eyebrow = "Beaver Family Service Center • Safety & Health Officer Log",
+                                        headline = "${activity.title} • Safety Brief",
+                                        subhead = "Abby Rose Wertman (DE, ext. 1233) • Andrew Nam (Scout Exec, ext. 1225)",
+                                        bodyText = body,
+                                    ).onFailure { onShowToast("Could not export Safety Brief PDF") }
+                                },
+                                label = { Text("Council PDF") },
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            FilterChip(
+                                selected = incGroup == "YOUTH",
+                                onClick = { incGroup = "YOUTH" },
+                                label = { Text("Youth (Anon)") },
+                            )
+                            FilterChip(
+                                selected = incGroup == "ADULT_VOLUNTEER",
+                                onClick = { incGroup = "ADULT_VOLUNTEER" },
+                                label = { Text("Adult / Volunteer") },
+                            )
+                            IncidentSeverity.ordered.forEach { sev ->
+                                FilterChip(
+                                    selected = incSev == sev,
+                                    onClick = { incSev = sev },
+                                    label = { Text(IncidentSeverity.label(sev)) },
+                                )
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = incBay,
+                            onValueChange = { incBay = it },
+                            label = { Text("Station / Venue Area") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = incSummary,
+                            onValueChange = { incSummary = it },
+                            label = { Text("Injury / Near-Miss Observation (NO Youth Names)") },
+                            placeholder = { Text("Minor blister / wet trail step near Pavilion 2") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = incAction,
+                            onValueChange = { incAction = it },
+                            label = { Text("First Aid / Hazard Mitigation Taken") },
+                            placeholder = { Text("Cleaned & bandaged by Health Officer; marked trail step") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        FilledTonalButton(
+                            enabled = incSummary.isNotBlank(),
+                            onClick = {
+                                val nextNum = state.safetyIncidents.size + 1
+                                val entry = SafetyIncidentEntry(
+                                    id = "inc-${System.currentTimeMillis()}",
+                                    caseCode = "CASE-%02d".format(nextNum),
+                                    activityId = activity.id,
+                                    timestampLabel = "${LocalDate.now()}",
+                                    locationBay = incBay.trim().ifBlank { "Event Area" },
+                                    personGroup = incGroup,
+                                    severity = incSev,
+                                    summary = incSummary.trim(),
+                                    actionTaken = incAction.trim().ifBlank { "Logged by Health Officer" },
+                                )
+                                onUpdateFullState(state.copy(safetyIncidents = state.safetyIncidents + entry))
+                                incSummary = ""
+                                incAction = ""
+                                onShowToast("Logged ${entry.caseCode} (Zero Youth PII)")
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("+ Log Anonymous Safety / First-Aid Entry")
+                        }
+
+                        actIncidents.forEach { inc ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "${inc.caseCode} [${IncidentSeverity.label(inc.severity)}] ${inc.locationBay}: ${inc.summary}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                IconButton(
+                                    onClick = {
+                                        onUpdateFullState(
+                                            state.copy(safetyIncidents = state.safetyIncidents.filterNot { it.id == inc.id })
+                                        )
+                                    },
+                                ) {
+                                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete incident")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // After-Action Review + Module 8: 1-Tap Carry-Forward & Roll AAR Fixes into Next Year
                 Surface(
                     shape = RoundedCornerShape(20.dp),
                     color = MaterialTheme.colorScheme.surfaceContainer,
@@ -2375,7 +2636,7 @@ private fun ActivityPlaybookSheetContent(
                         OutlinedTextField(
                             value = activity.aarFix,
                             onValueChange = { onUpdateActivity(activity.copy(aarFix = it)) },
-                            label = { Text("What to Improve Next Year (Fix)") },
+                            label = { Text("What to Improve Next Year (Fix — 1 line per action item)") },
                             modifier = Modifier.fillMaxWidth(),
                         )
                         OutlinedTextField(
@@ -2384,6 +2645,16 @@ private fun ActivityPlaybookSheetContent(
                             label = { Text("Council Activities Committee Report Notes") },
                             modifier = Modifier.fillMaxWidth(),
                         )
+                        Button(
+                            onClick = {
+                                val (nextState, carried) = V500CommandSuite.carryForwardActivityToNextYear(state, activity)
+                                onUpdateFullState(nextState)
+                                onShowToast("Carried forward ${carried.title} & AAR fixes into ${carried.cycleYear}!")
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("Carry Forward & Roll AAR Fixes into ${activity.cycleYear + 1} →")
+                        }
                     }
                 }
             }

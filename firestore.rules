@@ -1,7 +1,7 @@
 rules_version = '2';
 
 // ===============================================================
-// Assumed Data Model (Frontier Activities Hub v4.0.0)
+// Assumed Data Model (Frontier Activities Hub v5.0.0)
 // ===============================================================
 //
 // This security rules file assumes the following data structures:
@@ -10,7 +10,7 @@ rules_version = '2';
 //    Document ID: {workspaceId} (must equal request.auth.uid, 1..128 chars)
 //    Fields (strictly 4 required fields, no extraneous fields permitted):
 //      - ownerId: string (required, immutable on update, 1..128 chars, must equal request.auth.uid and workspaceId) - Firebase Auth UID of the workspace owner
-//      - payloadJson: string (required, mutable, 2..600000 chars) - JSON-serialized zero-youth-PII ActivitiesHubState (v4.0.0) workspace
+//      - payloadJson: string (required, mutable, 2..600000 chars) - JSON-serialized zero-youth-PII ActivitiesHubState (v5.0.0) workspace
 //      - schemaVersion: int (required, mutable, 1..100) - Workspace JSON schema version integer
 //      - updatedAt: string (required, mutable, 10..40 chars, ISO-8601 timestamp) - ISO-8601 UTC timestamp of last workspace modification
 //
@@ -39,6 +39,21 @@ rules_version = '2';
 //      - judgeNotes: string (required, mutable, 0..240 chars) - Optional non-PII clinical feedback note (empty string when unused)
 //      - updatedAt: string (required, mutable, 10..40 chars, ISO-8601 timestamp) - ISO-8601 UTC timestamp of submission
 //
+// 4. Collection: publicEventBoards
+//    Explicitly requested zero-install, zero-login-wall "Unit Leader Live Event Board" QR (?eventBoard=<CODE>)
+//    for Cubmasters, Den Leaders, and Scoutmasters on event day. Contains strictly zero PII (excludes all
+//    volunteer phone numbers, emails, and youth PII).
+//    Document ID: {boardCode} (must match ^[A-Z0-9]{8,16}$)
+//    Fields (strictly 8 required fields, no extraneous fields permitted):
+//      - ownerId: string (required, immutable on update, 1..128 chars, must equal request.auth.uid on create) - Firebase Auth UID of the publishing District Activities Lead
+//      - boardCode: string (required, immutable on update, 8..16 chars matching ^[A-Z0-9]{8,16}$, must equal {boardCode}) - Unguessable QR board code
+//      - eventTitle: string (required, mutable, 1..120 chars) - Public display title of the Frontier District activity
+//      - venueSummary: string (required, mutable, 0..200 chars) - Public venue name, address, and rain shelter summary
+//      - weatherBanner: string (required, mutable, 0..200 chars) - Active 30m Weather Hold or normal trail status banner
+//      - boardJson: string (required, mutable, 2..60000 chars) - JSON-serialized zero-PII public schedule, rotation period, on-track/on-deck Car #s, patrol standings, and tactical map pins
+//      - isLive: bool (required, mutable) - Whether unit leaders holding {boardCode} may currently fetch this board without signing in
+//      - updatedAt: string (required, mutable, 10..40 chars, ISO-8601 timestamp) - ISO-8601 UTC timestamp of last board broadcast
+//
 // ===============================================================
 // Access Matrix
 // ===============================================================
@@ -64,7 +79,14 @@ rules_version = '2';
 //    - update: authenticated submitting judge or room owner when parent room exists and isOpen == true, immutable ['roomOwnerId', 'judgeUid'], and valid JudgeStationSubmission schema
 //    - delete: authenticated room owner, or submitting judge while parent room is open (isOpen == true)
 //
-// 4. Default Catch-All (/{document=**}):
+// 4. publicEventBoards/{boardCode}
+//    - get: explicitly requested zero-login-wall read-only single-doc fetch by unguessable {boardCode} (^[A-Z0-9]{8,16}$) for unit leaders ONLY when resource == null, or (resource.data.boardCode == boardCode && resource.data.isLive == true), or authenticated owner (resource.data.ownerId == request.auth.uid); zero PII stored
+//    - list: denied (if false; strictly prevents enumerating or scraping public event boards)
+//    - create: authenticated owner creating a board with valid PublicEventBoard schema, ownerId == request.auth.uid, and boardCode == {boardCode}
+//    - update: authenticated board owner (resource.data.ownerId == request.auth.uid) on existing doc with valid PublicEventBoard schema, ownerId == request.auth.uid, boardCode == {boardCode}, and immutable ['ownerId', 'boardCode']
+//    - delete: authenticated board owner (resource.data.ownerId == request.auth.uid) on existing doc
+//
+// 5. Default Catch-All (/{document=**}):
 //    - read, write: denied (if false)
 //
 // ===============================================================
@@ -214,6 +236,37 @@ service cloud.firestore {
         && isValidIsoTimestamp(data.updatedAt);
     }
 
+    function isValidPublicEventBoard(data) {
+      let allowedKeys = [
+        'ownerId',
+        'boardCode',
+        'eventTitle',
+        'venueSummary',
+        'weatherBanner',
+        'boardJson',
+        'isLive',
+        'updatedAt'
+      ];
+      return hasRequiredFields(data, allowedKeys)
+        && hasOnlyAllowedFields(data, allowedKeys)
+        && data.ownerId is string
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && isValidRoomCode(data.boardCode)
+        && data.eventTitle is string
+        && data.eventTitle.size() >= 1
+        && data.eventTitle.size() <= 120
+        && data.venueSummary is string
+        && data.venueSummary.size() <= 200
+        && data.weatherBanner is string
+        && data.weatherBanner.size() <= 200
+        && data.boardJson is string
+        && data.boardJson.size() >= 2
+        && data.boardJson.size() <= 60000
+        && data.isLive is bool
+        && isValidIsoTimestamp(data.updatedAt);
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -318,6 +371,44 @@ service cloud.firestore {
             )
           );
       }
+    }
+
+    // Explicitly requested zero-login-wall, zero-PII read-only Unit Leader Live Event Board (?eventBoard=<CODE>)
+    match /publicEventBoards/{boardCode} {
+      allow get: if isValidRoomCode(boardCode)
+        && (
+          resource == null
+          || (
+            resource.data.get('boardCode', '') == boardCode
+            && resource.data.get('isLive', false) == true
+          )
+          || (
+            isAuthenticated()
+            && resource.data.get('ownerId', '') == request.auth.uid
+          )
+        );
+
+      allow list: if false;
+
+      allow create: if isAuthenticated()
+        && isValidRoomCode(boardCode)
+        && isValidPublicEventBoard(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.boardCode == boardCode;
+
+      allow update: if isAuthenticated()
+        && isValidRoomCode(boardCode)
+        && resource != null
+        && resource.data.get('ownerId', '') == request.auth.uid
+        && isValidPublicEventBoard(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.boardCode == boardCode
+        && areImmutableFieldsUnchanged(['ownerId', 'boardCode']);
+
+      allow delete: if isAuthenticated()
+        && isValidRoomCode(boardCode)
+        && resource != null
+        && resource.data.get('ownerId', '') == request.auth.uid;
     }
 
     // Default-deny catch-all for all other collections and subcollections

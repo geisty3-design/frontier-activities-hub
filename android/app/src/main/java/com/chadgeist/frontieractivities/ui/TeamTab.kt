@@ -127,6 +127,20 @@ fun TeamTab(
                     },
                     label = { Text("Share Role PDF") },
                 )
+                AssistChip(
+                    onClick = {
+                        val brief = com.chadgeist.frontieractivities.util.V500CommandSuite.buildTrainingChairCredentialBrief(state)
+                        PdfExporter.shareOnePageBriefPdf(
+                            context = context,
+                            fileNameStem = "frontier-training-ypt-readiness-${state.selectedCycleYear}",
+                            eyebrow = "Frontier District • Adult Training & YPT Compliance",
+                            headline = "Support Team Credential Readiness",
+                            subhead = "Andrew Clifford Heizmann (Training Chair) • Abby Rose Wertman (DE, ext. 1233)",
+                            bodyText = brief,
+                        ).onFailure { onShowToast("Could not export Training Readiness PDF") }
+                    },
+                    label = { Text("YPT & Training PDF") },
+                )
             }
 
             if (visibleMembers.isEmpty()) {
@@ -158,6 +172,12 @@ fun TeamTab(
                         else -> HorizonVerdictTone.NEUTRAL
                     }
                     val linkedAct = state.activities.firstOrNull { it.id == member.assignedActivityId }
+                    val credVerdict = remember(member, linkedAct?.targetDate) {
+                        com.chadgeist.frontieractivities.util.V500CommandSuite.evaluateMemberCredential(
+                            member = member,
+                            targetEventDate = ActivitiesDomainLogic.parseIsoDate(linkedAct?.targetDate.orEmpty()),
+                        )
+                    }
 
                     Surface(
                         shape = RoundedCornerShape(20.dp),
@@ -192,6 +212,15 @@ fun TeamTab(
                                             (linkedAct?.let { " • ${it.title}" } ?: ""),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = EmeraldAccent,
+                                    )
+                                    Text(
+                                        text = "${credVerdict.badge}: ${credVerdict.detail}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = when (credVerdict.tone) {
+                                            HorizonVerdictTone.URGENT -> MaterialTheme.colorScheme.error
+                                            HorizonVerdictTone.GOOD -> EmeraldAccent
+                                            else -> Copper400
+                                        },
                                     )
                                     if (member.notes.isNotBlank() && !state.privacyShieldActive) {
                                         Text(
@@ -557,6 +586,9 @@ fun TeamTab(
         var email by remember(initial) { mutableStateOf(initial?.email ?: "") }
         var stage by remember(initial) { mutableStateOf(initial?.stage ?: TeamMemberStage.PROSPECT) }
         var notes by remember(initial) { mutableStateOf(initial?.notes ?: "") }
+        var credTags by remember(initial) { mutableStateOf(initial?.credentialTags?.toSet() ?: emptySet()) }
+        var yptExp by remember(initial) { mutableStateOf(initial?.yptExpirationDate ?: "") }
+        var specExp by remember(initial) { mutableStateOf(initial?.specialtyCertExpirationDate ?: "") }
 
         val yearActivities = state.activities.filter { it.cycleYear == state.selectedCycleYear }
 
@@ -644,6 +676,45 @@ fun TeamTab(
                             )
                         }
                     }
+
+                    // Adult Training & Credential Tags (YPT, Hazardous Weather, BALOO, EMT, Rangemaster, 5-Yr STCA)
+                    Text(
+                        text = "Adult Credentials & Scouting America Training",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Copper400,
+                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        com.chadgeist.frontieractivities.util.AdultCredentialTag.allOrdered.forEach { tag ->
+                            val selected = credTags.contains(tag)
+                            FilterChip(
+                                selected = selected,
+                                onClick = { credTags = if (selected) credTags - tag else credTags + tag },
+                                label = { Text(com.chadgeist.frontieractivities.util.AdultCredentialTag.label(tag)) },
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = yptExp,
+                            onValueChange = { yptExp = it },
+                            label = { Text("YPT Expires") },
+                            placeholder = { Text("2028-06-30") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedTextField(
+                            value = specExp,
+                            onValueChange = { specExp = it },
+                            label = { Text("Cert Expires") },
+                            placeholder = { Text("2029-05-01") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+
                     OutlinedTextField(
                         value = phone,
                         onValueChange = { phone = it },
@@ -692,6 +763,11 @@ fun TeamTab(
                             arrivalTime = arrivalTime.trim().ifBlank { "7:45 AM" },
                             stationGearNotes = stationGearNotes.trim(),
                             notes = notes.trim(),
+                            eventsServedCount = initial?.eventsServedCount ?: 0,
+                            serviceHours = initial?.serviceHours ?: 0,
+                            credentialTags = credTags.toList(),
+                            yptExpirationDate = yptExp.trim(),
+                            specialtyCertExpirationDate = specExp.trim(),
                         )
                         val nextList = if (initial == null) {
                             state.teamMembers + saved

@@ -14,7 +14,7 @@ class ActivitiesDomainAndCodecTest {
     @Test
     fun cleanBaselineMatchesHawkMountainCouncilPdfTracksAndV400Assets() {
         val state = ActivitiesSeedAndCodec.createCleanBaselineState()
-        assertEquals(4, state.schemaVersion)
+        assertEquals(5, state.schemaVersion)
         assertEquals("Chad D. Geist", state.profile.name)
         assertEquals("14690091", state.profile.bsaId)
         assertEquals("District Activities Lead", state.profile.roleTitle)
@@ -34,13 +34,15 @@ class ActivitiesDomainAndCodecTest {
         assertEquals(1, bsaEvents.size)
         assertEquals(1, dayCampEvents.size)
 
-        // Clean baseline: zero fake dates, zero fake scores, zero fake derby cars
+        // Clean baseline: zero fake dates, zero fake scores, zero fake derby cars, zero fake incidents
         assertTrue(state.activities.all { it.targetDate.isBlank() })
         assertTrue(state.firstAidMeet.patrolScores.isEmpty())
         assertTrue(state.derbyAndCheckIn.derbyCars.isEmpty())
         assertTrue(state.derbyAndCheckIn.perfectNHeats.isEmpty())
         assertTrue(state.expenseLedger.isEmpty())
         assertTrue(state.teamMembers.isEmpty())
+        assertTrue(state.safetyIncidents.isEmpty())
+        assertFalse(state.publicEventBoard.isLive)
     }
 
     @Test
@@ -312,7 +314,7 @@ class ActivitiesDomainAndCodecTest {
         val rawJson = ActivitiesSeedAndCodec.encodeToJson(merged)
         val decoded = ActivitiesSeedAndCodec.decodeFromJson(rawJson)
 
-        assertEquals(4, decoded.schemaVersion)
+        assertEquals(5, decoded.schemaVersion)
         assertEquals(code, decoded.firstAidMeet.liveRoom.roomCode)
         assertTrue(decoded.firstAidMeet.liveRoom.isOpen)
         assertEquals(1, decoded.derbyAndCheckIn.derbyCars.size)
@@ -410,10 +412,182 @@ class ActivitiesDomainAndCodecTest {
     }
 
     @Test
+    fun unitLeaderLiveEventBoardProducesZeroPiiBulletinAndValidJoinUrl() {
+        val boardCode = V500CommandSuite.generateEventBoardCode()
+        assertTrue(boardCode.startsWith("EB"))
+        assertTrue(boardCode.matches(Regex("^[A-Z0-9]{10}$")))
+        val url = V500CommandSuite.buildEventBoardJoinUrl(
+            "https://frontier-activities-hub-160011858577.us-east1.run.app/",
+            boardCode,
+        )
+        assertEquals("https://frontier-activities-hub-160011858577.us-east1.run.app/?eventBoard=$boardCode", url)
+
+        val base = ActivitiesSeedAndCodec.createCleanBaselineState()
+        val withPrivateVolunteerContact = base.copy(
+            teamMembers = listOf(
+                SupportTeamMember(
+                    id = "tm-priv",
+                    name = "Volunteer Scouter",
+                    focusTrack = ActivityTrack.CUB_SCOUTS,
+                    roleTitle = "Archery Rangemaster",
+                    phone = "610-555-9876",
+                    email = "private-volunteer@example.org",
+                )
+            ),
+            derbyAndCheckIn = base.derbyAndCheckIn.copy(
+                derbyCars = listOf(DerbyCarEntry("c-1", "104", "Pack 307", "Wolf", 4.99, true)),
+                perfectNHeats = V400CommandSuite.generatePerfectNHeats(
+                    listOf(DerbyCarEntry("c-1", "104", "Pack 307", "Wolf", 4.99, true)),
+                    laneCount = 4,
+                ),
+            ),
+        )
+        val boardJson = V500CommandSuite.buildPublicEventBoardJson(
+            state = withPrivateVolunteerContact,
+            focusedActivity = withPrivateVolunteerContact.activities.first(),
+            activeWeatherHoldBanner = "⚡ 30m Weather Hold",
+        )
+        assertTrue(boardJson.contains("104"))
+        assertTrue(boardJson.contains("activeRotation"))
+        assertFalse(boardJson.contains("610-555-9876"))
+        assertFalse(boardJson.contains("private-volunteer@example.org"))
+    }
+
+    @Test
+    fun paVoiceScriptsHospitalityAllergyPlanAndAdultYptRadarComputeAccurately() {
+        val cars = (1..4).map { DerbyCarEntry("c-$it", "${200 + it}", "Pack 307", "Bear", 5.0, true) }
+        val heats = V400CommandSuite.generatePerfectNHeats(cars, 4)
+        val derbyPa = V500CommandSuite.buildDerbyHeatPaAnnouncement(heats)
+        assertTrue(derbyPa.contains("Heat 1 is now on track"))
+        assertTrue(derbyPa.contains("On deck at the staging table for Heat 2"))
+
+        val faStartPa = V500CommandSuite.buildFirstAidPaAnnouncement("Station 1", "1. Compound Tibia Fracture", 720)
+        val faTwoMinPa = V500CommandSuite.buildFirstAidPaAnnouncement("Station 1", "1. Compound Tibia Fracture", 120)
+        val faEndPa = V500CommandSuite.buildFirstAidPaAnnouncement("Station 1", "1. Compound Tibia Fracture", 0)
+        assertTrue(faStartPa.contains("12 minutes"))
+        assertTrue(faTwoMinPa.contains("Two-minute warning"))
+        assertTrue(faEndPa.contains("Time is up"))
+
+        val slot = V400CommandSuite.generateStationRotationGrid(RotationMatrixConfig()).first()
+        val rotPa = V500CommandSuite.buildRotationBellPaAnnouncement(slot)
+        assertTrue(rotPa.contains("Period 1"))
+        assertTrue(V500CommandSuite.buildWeatherHoldPaAnnouncement().contains("30-minute"))
+
+        val hosp = V500CommandSuite.computeHospitalityPlan(
+            youthCount = 45,
+            adultAndStaffCount = 15,
+            dietaryNotesSource = "Aggregate CSV: 2 Peanut, 3 Gluten, 1 Dairy",
+            eventHours = 4,
+        )
+        assertEquals(60, hosp.totalParticipants)
+        assertTrue(hosp.waterGallons >= 30)
+        assertTrue(hosp.fiveGalIgloosNeeded >= 6)
+        assertEquals(24, hosp.adultCoffeeCups)
+        assertEquals(6, hosp.dedicatedAllergySafePacks)
+        assertEquals(2, hosp.allergyBreakdown["Peanut"])
+        assertEquals(3, hosp.allergyBreakdown["Gluten"])
+
+        val eventDate = LocalDate.of(2027, 10, 16)
+        val expiredMember = SupportTeamMember(
+            id = "m-exp",
+            name = "Pat Scouter",
+            focusTrack = ActivityTrack.SCOUTS_BSA,
+            roleTitle = "Station 2 Judge",
+            credentialTags = listOf(AdultCredentialTag.YPT, AdultCredentialTag.EMT_WFA),
+            yptExpirationDate = "2027-09-01",
+        )
+        val validMember = expiredMember.copy(id = "m-ok", yptExpirationDate = "2028-06-30")
+        assertEquals(HorizonVerdictTone.URGENT, V500CommandSuite.evaluateMemberCredential(expiredMember, eventDate).tone)
+        assertEquals(HorizonVerdictTone.GOOD, V500CommandSuite.evaluateMemberCredential(validMember, eventDate).tone)
+    }
+
+    @Test
+    fun secondWednesdayRoundtableCountdownAarCarryForwardAndV5CodecRoundTripWork() {
+        val rt = V500CommandSuite.computeRoundtableSchedule(LocalDate.of(2026, 12, 24))
+        assertEquals(6, rt.upcomingSixDates.size)
+        rt.upcomingSixDates.forEach { d ->
+            assertEquals(java.time.DayOfWeek.WEDNESDAY, d.dayOfWeek)
+            assertTrue(d.dayOfMonth in 8..14)
+        }
+        assertEquals(LocalDate.of(2027, 1, 13), rt.nextDate)
+
+        val base = ActivitiesSeedAndCodec.createCleanBaselineState()
+        val packet = V500CommandSuite.buildTonightRoundtablePacket(base, LocalDate.of(2026, 12, 24))
+        assertTrue(packet.contains("Andrew Rimby"))
+        assertTrue(packet.contains("Elizabeth Jane Witters"))
+
+        val src = base.activities.first().copy(
+            venue = "Hawk Mountain Scout Reservation (HMSR)",
+            feePerYouth = 16.0,
+            checkedInYouth = 52,
+            aarFix = "Order 30 extra event patches\nAdd second water igloo at Archery",
+        )
+        val baseWithSrc = base.copy(
+            activities = base.activities.map { if (it.id == src.id) src else it }
+        )
+        val (carriedState, nextYrAct) = V500CommandSuite.carryForwardActivityToNextYear(baseWithSrc, src)
+        assertEquals(2028, carriedState.selectedCycleYear)
+        assertEquals(2028, nextYrAct.cycleYear)
+        assertEquals("Hawk Mountain Scout Reservation (HMSR)", nextYrAct.venue)
+        assertEquals(16.0, nextYrAct.feePerYouth, 0.01)
+        assertEquals(0, nextYrAct.checkedInYouth)
+        assertTrue(nextYrAct.checklist.any { it.title.contains("Order 30 extra event patches") })
+        assertTrue(nextYrAct.checklist.any { it.title.contains("Add second water igloo at Archery") })
+
+        val v5State = carriedState.copy(
+            publicEventBoard = PublicEventBoardState(
+                boardCode = "EBTEST2027",
+                isLive = true,
+                focusedActivityId = nextYrAct.id,
+                lastBroadcastIso = "2027-10-16T13:00:00Z",
+            ),
+            safetyIncidents = listOf(
+                SafetyIncidentEntry(
+                    id = "inc-1",
+                    caseCode = "CASE-01",
+                    activityId = src.id,
+                    timestampLabel = "10:15 AM",
+                    locationBay = "Station 1 Archery",
+                    personGroup = "YOUTH",
+                    severity = IncidentSeverity.FIRST_AID_ONLY,
+                    summary = "Minor finger blister",
+                    actionTaken = "Bandage applied",
+                    hazardResolved = true,
+                )
+            ),
+            teamMembers = listOf(
+                SupportTeamMember(
+                    id = "tm-v5",
+                    name = "Jordan Medic",
+                    focusTrack = ActivityTrack.SCOUTS_BSA,
+                    roleTitle = "Health Officer",
+                    credentialTags = listOf(AdultCredentialTag.YPT, AdultCredentialTag.EMT_WFA),
+                    yptExpirationDate = "2028-11-30",
+                    specialtyCertExpirationDate = "2029-05-01",
+                )
+            ),
+        )
+        val safetyPdf = V500CommandSuite.buildCouncilIncidentPdfBody(v5State.safetyIncidents, v5State.profile, 2027)
+        assertTrue(safetyPdf.contains("CASE-01"))
+        assertTrue(safetyPdf.contains("Abby Rose Wertman"))
+
+        val merged = CloudSyncManager.mergeWorkspaces(base, v5State.copy(updatedAtEpochMs = base.updatedAtEpochMs + 5000L))
+        val encoded = ActivitiesSeedAndCodec.encodeToJson(merged)
+        val decoded = ActivitiesSeedAndCodec.decodeFromJson(encoded)
+        assertEquals(5, decoded.schemaVersion)
+        assertEquals("EBTEST2027", decoded.publicEventBoard.boardCode)
+        assertTrue(decoded.publicEventBoard.isLive)
+        assertEquals(1, decoded.safetyIncidents.size)
+        assertEquals("CASE-01", decoded.safetyIncidents.first().caseCode)
+        assertEquals(listOf("YPT", "EMT_WFA"), decoded.teamMembers.first().credentialTags)
+        assertEquals("2028-11-30", decoded.teamMembers.first().yptExpirationDate)
+    }
+
+    @Test
     fun qrCodeAndOtaVersionChecksWork() {
         val matrix = QrCodeGenerator.encodeMatrix("https://hmc-bsa.org/frontier-first-aid-meet")
         assertTrue(matrix.size >= 21)
-        assertTrue(AppUpdater.isRemoteVersionNewer("v4.0.1", "4.0.0"))
-        assertFalse(AppUpdater.isRemoteVersionNewer("v4.0.1", "4.0.1"))
+        assertTrue(AppUpdater.isRemoteVersionNewer("v5.0.0", "4.0.1"))
+        assertFalse(AppUpdater.isRemoteVersionNewer("v5.0.0", "5.0.0"))
     }
 }

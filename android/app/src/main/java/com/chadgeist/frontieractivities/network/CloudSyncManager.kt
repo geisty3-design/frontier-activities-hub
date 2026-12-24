@@ -173,7 +173,7 @@ object CloudSyncManager {
             put("fields", JSONObject().apply {
                 put("ownerId", JSONObject().put("stringValue", uid))
                 put("payloadJson", JSONObject().put("stringValue", ActivitiesSeedAndCodec.encodeToJson(state)))
-                put("schemaVersion", JSONObject().put("integerValue", "4"))
+                put("schemaVersion", JSONObject().put("integerValue", "5"))
                 put("updatedAt", JSONObject().put("stringValue", Instant.now().toString()))
             })
         }
@@ -185,13 +185,110 @@ object CloudSyncManager {
             setRequestProperty("Authorization", "Bearer $idToken")
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
         }
-        return try {
+        val ok = try {
             conn.outputStream.use { it.write(docBody.toString().toByteArray(Charsets.UTF_8)) }
             conn.responseCode in 200..299
         } catch (_: Exception) {
             false
         } finally {
             conn.disconnect()
+        }
+        if (ok && state.publicEventBoard.isLive && state.publicEventBoard.boardCode.isNotBlank()) {
+            runCatching {
+                pushEventBoardBlocking(
+                    uid = uid,
+                    idToken = idToken,
+                    state = state,
+                    boardCode = state.publicEventBoard.boardCode,
+                    focusedActivityId = state.publicEventBoard.focusedActivityId,
+                    isLive = true,
+                )
+            }
+        }
+        return ok
+    }
+
+    private fun pushEventBoardBlocking(
+        uid: String,
+        idToken: String,
+        state: ActivitiesHubState,
+        boardCode: String,
+        focusedActivityId: String,
+        isLive: Boolean,
+    ): com.chadgeist.frontieractivities.util.PublicEventBoardState {
+        val cleanCode = boardCode.trim().uppercase()
+        val act = state.activities.firstOrNull { it.id == focusedActivityId }
+            ?: state.activities.firstOrNull { it.cycleYear == state.selectedCycleYear }
+        val activeWeatherHold = com.chadgeist.frontieractivities.model.ActivitiesDomainLogic.formatActiveWeatherHold(
+            state.derbyAndCheckIn.lastWeatherHoldEpochMs
+        )
+        val boardJson = com.chadgeist.frontieractivities.util.V500CommandSuite.buildPublicEventBoardJson(
+            state = state,
+            focusedActivity = act,
+            activeWeatherHoldBanner = activeWeatherHold,
+        )
+        val nowIso = Instant.now().toString()
+        val eventTitle = (act?.title ?: "Frontier District Live Event HQ").take(120).ifBlank { "Frontier District Event" }
+        val venueSummary = (act?.venue ?: state.profile.districtName).take(200)
+        val weatherBanner = (activeWeatherHold ?: "All Frontier Stations Operating Normally").take(200)
+
+        val boardUrl =
+            "https://firestore.googleapis.com/v1/projects/$GCP_PROJECT_ID/databases/$FIRESTORE_DB_ID/documents/publicEventBoards/$cleanCode"
+        val body = JSONObject().apply {
+            put("fields", JSONObject().apply {
+                put("ownerId", JSONObject().put("stringValue", uid))
+                put("boardCode", JSONObject().put("stringValue", cleanCode))
+                put("eventTitle", JSONObject().put("stringValue", eventTitle))
+                put("venueSummary", JSONObject().put("stringValue", venueSummary))
+                put("weatherBanner", JSONObject().put("stringValue", weatherBanner))
+                put("boardJson", JSONObject().put("stringValue", boardJson))
+                put("isLive", JSONObject().put("booleanValue", isLive))
+                put("updatedAt", JSONObject().put("stringValue", nowIso))
+            })
+        }
+        val conn = (URL(boardUrl).openConnection() as HttpURLConnection).apply {
+            requestMethod = "PATCH"
+            connectTimeout = 10_000
+            readTimeout = 10_000
+            doOutput = true
+            setRequestProperty("Authorization", "Bearer $idToken")
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        }
+        try {
+            conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            if (conn.responseCode !in 200..299) {
+                error("Event Board HTTP ${conn.responseCode}")
+            }
+            return com.chadgeist.frontieractivities.util.PublicEventBoardState(
+                boardCode = cleanCode,
+                isLive = isLive,
+                focusedActivityId = act?.id.orEmpty(),
+                lastBroadcastIso = nowIso,
+            )
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    suspend fun publishUnitLeaderEventBoard(
+        context: Context,
+        state: ActivitiesHubState,
+        boardCode: String,
+        focusedActivityId: String,
+        isLive: Boolean,
+    ): Result<com.chadgeist.frontieractivities.util.PublicEventBoardState> = withContext(Dispatchers.IO) {
+        runCatching {
+            val authPair = fetchFreshIdTokenBlocking(context)
+                ?: error("Connect your Google account in Settings first to broadcast a Live Unit Leader Board.")
+            val (uid, idToken) = authPair
+            pushEventBoardBlocking(
+                uid = uid,
+                idToken = idToken,
+                state = state,
+                boardCode = boardCode,
+                focusedActivityId = focusedActivityId,
+                isLive = isLive,
+            )
         }
     }
 
@@ -246,15 +343,21 @@ object CloudSyncManager {
         val mergedProcurement = (primary.procurementItems + secondary.procurementItems).distinctBy { it.id }
         val mergedPins = (primary.venueMapPins + secondary.venueMapPins).distinctBy { it.id }
         val mergedLedger = (primary.expenseLedger + secondary.expenseLedger).distinctBy { it.id }
+        val mergedIncidents = (primary.safetyIncidents + secondary.safetyIncidents).distinctBy { it.id }
         val mergedNotes = (primary.meetingNotes + secondary.meetingNotes).distinctBy { it.id }
         val mergedRoom = if (primary.firstAidMeet.liveRoom.roomCode.isNotBlank()) {
             primary.firstAidMeet.liveRoom
         } else {
             secondary.firstAidMeet.liveRoom
         }
+        val mergedBoard = if (primary.publicEventBoard.boardCode.isNotBlank()) {
+            primary.publicEventBoard
+        } else {
+            secondary.publicEventBoard
+        }
 
         return primary.copy(
-            schemaVersion = 4,
+            schemaVersion = 5,
             leadershipContacts = mergedContacts,
             frontierUnits = mergedUnits,
             activities = mergedActivities,
@@ -274,6 +377,8 @@ object CloudSyncManager {
             procurementItems = mergedProcurement,
             venueMapPins = mergedPins,
             expenseLedger = mergedLedger,
+            publicEventBoard = mergedBoard,
+            safetyIncidents = mergedIncidents,
             meetingNotes = mergedNotes,
         )
     }

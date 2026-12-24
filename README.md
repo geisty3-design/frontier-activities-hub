@@ -8,6 +8,19 @@ Built for **Chad D. Geist** (`BSA ID: 14690091`) • **Frontier District, Hawk M
 
 ---
 
+## What's New in v5.0.0 — Unit Leader Live Event Board QR, Bluetooth PA Voice Announcer, 2nd-Wed Roundtable Radar & Continuity Suite
+
+1. **Zero-Install, Zero-Login "Unit Leader Live Event Board" QR (`?eventBoard=<CODE>`):** Broadcast a read-only public event bulletin (`EB...`) from your Pixel or Web HQ. Cubmasters, Den Leaders, and Scoutmasters scan 1 QR at Check-In or Roundtable (zero app install, zero sign-in wall) to view the live Run-of-Show, Active Station Rotation Period, On-Track / On-Deck Pinewood Derby Car #s, Live Standings, Tactical SVG Site Map, and 30m Weather Hold alerts — strictly zero PII (`allow list: if false`).
+2. **Pixel `TextToSpeech` & Browser PA / Bullhorn Voice Announcer:** 1-tap `🔊 PA` voice callouts over your Bluetooth speaker, gym PA, or bullhorn for Pinewood Derby *"On Track / On Deck"* Car # callouts, First Aid Meet scenario start / 2-minute warnings / time-up, Station Rotation period bells, and 30-minute GTSS Severe Weather Hold shelter directives.
+3. **Hospitality, Cracker Barrel & Allergy-Safe Hydration Calculator:** Auto-scales potable water gallons (`5-gal` igloos), judge/leader hot coffee cups, cracker-barrel servings, and dedicated allergy-safe packs (`Peanut`, `Tree Nut`, `Gluten`, `Dairy`, `Vegetarian` parsed from anonymous CSV flags) with 1-tap `+ Push Hospitality to Receipt Ledger`.
+4. **Adult YPT, Hazardous Weather, BALOO, Rangemaster, EMT & 5-Yr STCA Credential Radar:** Track adult volunteer credential tags and YPT/specialty expiration dates on your Ad-Hoc Support Team, automatically flagging expirations before an event's Target Date and exporting a **1-Page YPT & Training Readiness PDF** for Training Chair **Andrew Clifford Heizmann** & DE **Abby Rose Wertman (`ext. 1233`)**.
+5. **Zero-PII Event Health Officer & Near-Miss Safety Log:** Anonymous timestamped case log (`CASE-01`, `YOUTH` / `ADULT_VOLUNTEER`, `FIRST_AID_ONLY` / `NEAR_MISS` / `PARENT_PICKUP` / `EMS_TRANSPORT`, bay, observation, action taken — zero youth names) with a **1-Page Council Safety Brief PDF** for **Abby Rose Wertman (`ext. 1233`)** & **Andrew Nam (`ext. 1225`)**.
+6. **1-Page Printable Event Flyer & Roundtable Poster PDF Generator:** Native portrait poster PDF with Frontier Ridge hero banner, large scannable Registration / Live Board QR code, When/Where/Fee summary box, "What Your Pack or Troop Should Bring", and Beaver Family Service Center `(610) 926-3406` footer.
+7. **2nd Wednesday Frontier Roundtable Auto-Countdown & Tonight's Packet Compiler:** Automatically computes every **2nd Wednesday of the month** (next Roundtable countdown + upcoming 6 dates) and compiles **Tonight's Roundtable Packet** for District Commissioner **Andrew Rimby** and Membership Chair **Elizabeth Jane Witters**.
+8. **1-Tap "Carry-Forward & Roll AAR Fixes into Next Year" (`2027 → 2028+` Continuity Engine):** Carries venue, fee baselines, and Run-of-Show forward into `cycleYear + 1` while turning every line of `What to Improve Next Year` (`aarFix`) into checkable `AAR Improvement (...)` tasks on next year's playbook.
+
+---
+
 ## What's New in v4.0.0 — Full Version Upgrade: Live Guest Judge Rooms, Perfect-N Derby Engine, Rotation Matrix & Procurement/Closeout Suite
 
 1. **Live Multi-Judge Room (`Zero-Install Guest Browser QR`):** Open a 10-character Live Room (`FM...`) on your Pixel or Web HQ and flash `Station 1..5 Guest Judge QR` links. Guest EMTs, nurses, and Scouter judges on iPhone or Android scan with their camera, sign in with Google, and score patrols (`Troop #` + `Patrol Name` + `20/40/20/20` rubric, zero youth PII) directly in Safari/Chrome — streaming scores live to the Chief Judge Pixel & **Full-Screen Gym-TV Leaderboard**.

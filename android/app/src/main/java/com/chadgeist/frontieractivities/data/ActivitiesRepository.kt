@@ -345,7 +345,7 @@ object ActivitiesSeedAndCodec {
 
     fun createCleanBaselineState(): ActivitiesHubState {
         return ActivitiesHubState(
-            schemaVersion = 4,
+            schemaVersion = 5,
             updatedAtEpochMs = System.currentTimeMillis(),
             selectedCycleYear = 2027,
             privacyShieldActive = false,
@@ -363,6 +363,8 @@ object ActivitiesSeedAndCodec {
             procurementItems = com.chadgeist.frontieractivities.util.V400CommandSuite.defaultProcurementItems(),
             venueMapPins = com.chadgeist.frontieractivities.util.V400CommandSuite.defaultVenueMapPins(),
             expenseLedger = emptyList(),
+            publicEventBoard = com.chadgeist.frontieractivities.util.PublicEventBoardState(),
+            safetyIncidents = emptyList(),
             dayCampSupport = listOf(
                 DayCampSupportItem(
                     id = "dc-sup-1",
@@ -435,7 +437,7 @@ object ActivitiesSeedAndCodec {
 
     fun encodeToJson(state: ActivitiesHubState): String {
         val root = JSONObject()
-        root.put("schemaVersion", 4)
+        root.put("schemaVersion", 5)
         root.put("updatedAtEpochMs", state.updatedAtEpochMs)
         root.put("selectedCycleYear", state.selectedCycleYear)
         root.put("privacyShieldActive", state.privacyShieldActive)
@@ -555,6 +557,9 @@ object ActivitiesSeedAndCodec {
                     put("notes", m.notes)
                     put("eventsServedCount", m.eventsServedCount)
                     put("serviceHours", m.serviceHours)
+                    put("credentialTags", JSONArray().apply { m.credentialTags.forEach { put(it) } })
+                    put("yptExpirationDate", m.yptExpirationDate)
+                    put("specialtyCertExpirationDate", m.specialtyCertExpirationDate)
                 })
             }
         })
@@ -741,6 +746,30 @@ object ActivitiesSeedAndCodec {
                     put("amount", e.amount)
                     put("receiptRef", e.receiptRef)
                     put("reimbursed", e.reimbursed)
+                })
+            }
+        })
+
+        root.put("publicEventBoard", JSONObject().apply {
+            put("boardCode", state.publicEventBoard.boardCode)
+            put("isLive", state.publicEventBoard.isLive)
+            put("focusedActivityId", state.publicEventBoard.focusedActivityId)
+            put("lastBroadcastIso", state.publicEventBoard.lastBroadcastIso)
+        })
+
+        root.put("safetyIncidents", JSONArray().apply {
+            state.safetyIncidents.forEach { inc ->
+                put(JSONObject().apply {
+                    put("id", inc.id)
+                    put("caseCode", inc.caseCode)
+                    put("activityId", inc.activityId)
+                    put("timestampLabel", inc.timestampLabel)
+                    put("locationBay", inc.locationBay)
+                    put("personGroup", inc.personGroup)
+                    put("severity", inc.severity)
+                    put("summary", inc.summary)
+                    put("actionTaken", inc.actionTaken)
+                    put("hazardResolved", inc.hazardResolved)
                 })
             }
         })
@@ -1011,6 +1040,16 @@ object ActivitiesSeedAndCodec {
                             notes = o.optString("notes", ""),
                             eventsServedCount = o.optInt("eventsServedCount", 0),
                             serviceHours = o.optInt("serviceHours", 0),
+                            credentialTags = o.optJSONArray("credentialTags")?.let { tArr ->
+                                buildList {
+                                    for (j in 0 until tArr.length()) {
+                                        val tag = tArr.optString(j, "").trim()
+                                        if (tag.isNotBlank()) add(tag)
+                                    }
+                                }
+                            } ?: emptyList(),
+                            yptExpirationDate = o.optString("yptExpirationDate", ""),
+                            specialtyCertExpirationDate = o.optString("specialtyCertExpirationDate", ""),
                         )
                     )
                 }
@@ -1333,6 +1372,40 @@ object ActivitiesSeedAndCodec {
             }
         } ?: emptyList()
 
+        val pebObj = root.optJSONObject("publicEventBoard")
+        val publicEventBoard = if (pebObj != null) {
+            com.chadgeist.frontieractivities.util.PublicEventBoardState(
+                boardCode = pebObj.optString("boardCode", ""),
+                isLive = pebObj.optBoolean("isLive", false),
+                focusedActivityId = pebObj.optString("focusedActivityId", ""),
+                lastBroadcastIso = pebObj.optString("lastBroadcastIso", ""),
+            )
+        } else {
+            com.chadgeist.frontieractivities.util.PublicEventBoardState()
+        }
+
+        val safetyIncidents = root.optJSONArray("safetyIncidents")?.let { arr ->
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    add(
+                        com.chadgeist.frontieractivities.util.SafetyIncidentEntry(
+                            id = o.optString("id", "inc-$i"),
+                            caseCode = o.optString("caseCode", "FA-0${i + 1}"),
+                            activityId = o.optString("activityId", ""),
+                            timestampLabel = o.optString("timestampLabel", ""),
+                            locationBay = o.optString("locationBay", ""),
+                            personGroup = o.optString("personGroup", "YOUTH"),
+                            severity = o.optString("severity", com.chadgeist.frontieractivities.util.IncidentSeverity.FIRST_AID_ONLY),
+                            summary = o.optString("summary", ""),
+                            actionTaken = o.optString("actionTaken", ""),
+                            hazardResolved = o.optBoolean("hazardResolved", true),
+                        )
+                    )
+                }
+            }
+        } ?: emptyList()
+
         val dayCampSupport = root.optJSONArray("dayCampSupport")?.let { arr ->
             buildList {
                 for (i in 0 until arr.length()) {
@@ -1404,7 +1477,7 @@ object ActivitiesSeedAndCodec {
         }?.takeIf { it.isNotEmpty() } ?: baseline.termChecklist
 
         return ActivitiesHubState(
-            schemaVersion = 4,
+            schemaVersion = 5,
             updatedAtEpochMs = root.optLong("updatedAtEpochMs", System.currentTimeMillis()),
             selectedCycleYear = root.optInt("selectedCycleYear", 2027),
             privacyShieldActive = root.optBoolean("privacyShieldActive", false),
@@ -1422,6 +1495,8 @@ object ActivitiesSeedAndCodec {
             procurementItems = procurementItems,
             venueMapPins = venueMapPins,
             expenseLedger = expenseLedger,
+            publicEventBoard = publicEventBoard,
+            safetyIncidents = safetyIncidents,
             dayCampSupport = dayCampSupport,
             meetingNotes = meetingNotes,
             actionItems = actionItems,

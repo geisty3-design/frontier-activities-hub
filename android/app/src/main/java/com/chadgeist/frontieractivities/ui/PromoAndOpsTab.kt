@@ -34,9 +34,11 @@ import com.chadgeist.frontieractivities.util.DerbyCarEntry
 import com.chadgeist.frontieractivities.util.EventTimerNotificationHelper
 import com.chadgeist.frontieractivities.util.FieldIntents
 import com.chadgeist.frontieractivities.util.PdfExporter
+import com.chadgeist.frontieractivities.util.PixelPaVoiceAnnouncer
 import com.chadgeist.frontieractivities.util.QrCodeGenerator
 import com.chadgeist.frontieractivities.util.V300FieldSuite
 import com.chadgeist.frontieractivities.util.V400CommandSuite
+import com.chadgeist.frontieractivities.util.V500CommandSuite
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -127,7 +129,7 @@ fun PromoAndOpsTab(
             eyebrow = "Ambassador Promo & Event-Day HQ",
             title = "Attendance Drive & Field Command",
             subtitle = activeWeatherHold
-                ?: "Ambassador promos • Multi-Judge First Aid QR • Pinewood Derby MC • Day Camp & Totes",
+                ?: "Ambassador promos • Unit Leader Live Board QR • Pixel PA Voice • Multi-Judge First Aid • Pinewood MC",
             stats = listOf(
                 "Promos Active" to "${yearActivities.count { it.promoStage != PromoStage.NOT_STARTED }}/${yearActivities.size}",
                 "Ranked Patrols" to "${multiStandings.size}",
@@ -153,6 +155,16 @@ fun PromoAndOpsTab(
                         color = MaterialTheme.colorScheme.onErrorContainer,
                         modifier = Modifier.weight(1f),
                     )
+                    TextButton(
+                        onClick = {
+                            PixelPaVoiceAnnouncer.speak(
+                                context,
+                                V500CommandSuite.buildWeatherHoldPaAnnouncement(),
+                            )
+                        },
+                    ) {
+                        Text("🔊 PA Hold")
+                    }
                     TextButton(
                         onClick = {
                             onUpdateState(
@@ -251,8 +263,125 @@ private fun AmbassadorPromoSection(
     onShowToast: (String) -> Unit,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val ambassador = state.leadershipContacts.firstOrNull { it.id == "district-ambassador" }
     var qrPreviewActivity by remember { mutableStateOf<DistrictActivity?>(null) }
+    var showBoardQrModal by remember { mutableStateOf(false) }
+    var boardBusy by remember { mutableStateOf(false) }
+
+    val board = state.publicEventBoard
+    val focusedBoardActivity = activities.firstOrNull { it.id == board.focusedActivityId }
+        ?: activities.firstOrNull()
+
+    BentoCard {
+        SectionHeaderRow(
+            title = "Unit Leader Live Event Board QR (Zero-Install, Zero-Login)",
+            subtitle = "Cubmasters, Den Leaders & Scoutmasters scan 1 QR at Check-In or Roundtable to see the live schedule, station rotations, on-track Pinewood heats, standings & tactical site map — zero youth PII.",
+            trailing = {
+                StatusPill(
+                    label = if (board.isLive && board.boardCode.isNotBlank()) "LIVE • ${board.boardCode}" else "Offline",
+                    tone = if (board.isLive && board.boardCode.isNotBlank()) HorizonVerdictTone.GOOD else HorizonVerdictTone.NEUTRAL,
+                )
+            },
+        )
+
+        if (activities.isNotEmpty()) {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                activities.forEach { act ->
+                    FilterChip(
+                        selected = focusedBoardActivity?.id == act.id,
+                        onClick = {
+                            onUpdateState(
+                                state.copy(
+                                    publicEventBoard = board.copy(focusedActivityId = act.id)
+                                )
+                            )
+                        },
+                        label = { Text(act.title) },
+                    )
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Button(
+                enabled = !boardBusy,
+                onClick = {
+                    val code = board.boardCode.ifBlank { V500CommandSuite.generateEventBoardCode() }
+                    val targetActId = focusedBoardActivity?.id.orEmpty()
+                    boardBusy = true
+                    scope.launch {
+                        val res = CloudSyncManager.publishUnitLeaderEventBoard(
+                            context = context,
+                            state = state,
+                            boardCode = code,
+                            focusedActivityId = targetActId,
+                            isLive = true,
+                        )
+                        boardBusy = false
+                        res.onSuccess { synced ->
+                            onUpdateState(state.copy(publicEventBoard = synced))
+                            showBoardQrModal = true
+                            onShowToast("Live Unit Leader Board published (${synced.boardCode})")
+                        }.onFailure { err ->
+                            onShowToast(err.message ?: "Connect Google Cloud Sync in Settings first")
+                        }
+                    }
+                },
+            ) {
+                Text(if (boardBusy) "Publishing..." else if (board.isLive) "Refresh Live Unit Board" else "Broadcast Live Unit Board")
+            }
+
+            if (board.boardCode.isNotBlank()) {
+                FilledTonalButton(onClick = { showBoardQrModal = true }) {
+                    Text("Show Check-In QR")
+                }
+                AssistChip(
+                    onClick = {
+                        val url = V500CommandSuite.buildEventBoardJoinUrl(
+                            CloudSyncManager.getWebCompanionUrl(context),
+                            board.boardCode,
+                        )
+                        FieldIntents.copyToClipboard(context, "Unit Leader Live Board URL", url)
+                        onShowToast("Copied Unit Leader Board link")
+                    },
+                    label = { Text("Copy Link") },
+                )
+            }
+
+            if (board.isLive && board.boardCode.isNotBlank()) {
+                AssistChip(
+                    onClick = {
+                        boardBusy = true
+                        scope.launch {
+                            val res = CloudSyncManager.publishUnitLeaderEventBoard(
+                                context = context,
+                                state = state,
+                                boardCode = board.boardCode,
+                                focusedActivityId = focusedBoardActivity?.id.orEmpty(),
+                                isLive = false,
+                            )
+                            boardBusy = false
+                            res.onSuccess { paused ->
+                                onUpdateState(state.copy(publicEventBoard = paused))
+                                onShowToast("Unit Leader Board paused")
+                            }.onFailure {
+                                onUpdateState(state.copy(publicEventBoard = board.copy(isLive = false)))
+                                onShowToast("Paused locally")
+                            }
+                        }
+                    },
+                    label = { Text("Pause Board") },
+                )
+            }
+        }
+    }
 
     BentoCard {
         SectionHeaderRow(
@@ -344,6 +473,26 @@ private fun AmbassadorPromoSection(
                         }
                         FilledTonalButton(
                             onClick = {
+                                val fallbackUrl = if (board.isLive && board.boardCode.isNotBlank()) {
+                                    V500CommandSuite.buildEventBoardJoinUrl(
+                                        CloudSyncManager.getWebCompanionUrl(context),
+                                        board.boardCode,
+                                    )
+                                } else act.registrationUrl
+                                PdfExporter.shareEventFlyerPosterPdf(
+                                    context = context,
+                                    activity = act,
+                                    profile = state.profile,
+                                    boardUrlOrRegUrl = fallbackUrl,
+                                ).onFailure {
+                                    onShowToast("Unable to generate Flyer PDF")
+                                }
+                            },
+                        ) {
+                            Text("1-Page Flyer PDF")
+                        }
+                        FilledTonalButton(
+                            onClick = {
                                 val nudge = ActivitiesDomainLogic.buildUnitsToNudgeBrief(act, state.frontierUnits)
                                 FieldIntents.copyToClipboard(context, "Units to Nudge", nudge)
                                 onShowToast("Copied unregistered units nudge list")
@@ -359,6 +508,58 @@ private fun AmbassadorPromoSection(
                 }
             }
         }
+    }
+
+    if (showBoardQrModal && board.boardCode.isNotBlank()) {
+        val boardUrl = V500CommandSuite.buildEventBoardJoinUrl(
+            CloudSyncManager.getWebCompanionUrl(context),
+            board.boardCode,
+        )
+        val boardQrBitmap = remember(boardUrl) { QrCodeGenerator.renderBitmap(boardUrl, 380) }
+        AlertDialog(
+            onDismissRequest = { showBoardQrModal = false },
+            title = { Text("Unit Leader Live Board • ${board.boardCode}") },
+            text = {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Image(
+                        bitmap = boardQrBitmap.asImageBitmap(),
+                        contentDescription = "Unit Leader Live Event Board QR",
+                        modifier = Modifier.size(230.dp),
+                    )
+                    Text(
+                        text = "Zero app install & zero login required. Unit leaders see live schedule, active rotation period, on-track Pinewood heats, standings & tactical site map.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = boardUrl,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = Copper400,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        FieldIntents.sharePlainText(
+                            context = context,
+                            subject = "${state.profile.districtName} • Live Unit Leader Event Board",
+                            body = "Scan or open the live Frontier District Unit Leader Event Board (${focusedBoardActivity?.title ?: "Event HQ"}): $boardUrl",
+                        )
+                    },
+                ) {
+                    Text("Share Link")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBoardQrModal = false }) { Text("Close") }
+            },
+        )
     }
 
     if (qrPreviewActivity != null) {
@@ -471,9 +672,26 @@ private fun FirstAidJudgeSection(
                     fontWeight = FontWeight.ExtraBold,
                     color = clockColor,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
                     Button(onClick = onToggleRun) {
                         Text(if (stopwatchRunning) "Pause" else "Start Problem")
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            PixelPaVoiceAnnouncer.speak(
+                                context,
+                                V500CommandSuite.buildFirstAidPaAnnouncement(
+                                    stationName = fa.stationName,
+                                    scenarioTitle = fa.activeScenarioTitle,
+                                    remainingSec = remainingSec,
+                                ),
+                            )
+                        },
+                    ) {
+                        Text("🔊 PA Clock")
                     }
                     FilledTonalButton(onClick = { onResetClock(fa.problemDurationSec) }) {
                         Text("Reset")
@@ -1411,12 +1629,27 @@ private fun DerbyAndCheckInSection(
                     modifier = Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        text = if (!nextActiveHeat.completed) "ON TRACK • HEAT #${nextActiveHeat.heatNumber}" else "ALL ${dc.perfectNHeats.size} HEATS COMPLETE",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontFamily = FontFamily.Monospace,
-                        color = EmeraldAccent,
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = if (!nextActiveHeat.completed) "ON TRACK • HEAT #${nextActiveHeat.heatNumber}" else "ALL ${dc.perfectNHeats.size} HEATS COMPLETE",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontFamily = FontFamily.Monospace,
+                            color = EmeraldAccent,
+                        )
+                        AssistChip(
+                            onClick = {
+                                PixelPaVoiceAnnouncer.speak(
+                                    context,
+                                    V500CommandSuite.buildDerbyHeatPaAnnouncement(dc.perfectNHeats),
+                                )
+                            },
+                            label = { Text("🔊 PA Callout") },
+                        )
+                    }
                     nextActiveHeat.lanes.forEach { ln ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -2309,9 +2542,22 @@ private fun StationRotationSection(
                     fontWeight = FontWeight.ExtraBold,
                     color = if (bellRemainingSec <= 120) CoralUrgent else if (bellRunning) EmeraldAccent else Copper400,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Button(onClick = { bellRunning = !bellRunning }) {
                         Text(if (bellRunning) "Pause Bell" else "Start Period Bell")
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            PixelPaVoiceAnnouncer.speak(
+                                context,
+                                V500CommandSuite.buildRotationBellPaAnnouncement(activeSlot),
+                            )
+                        },
+                    ) {
+                        Text("🔊 PA Bell")
                     }
                     FilledTonalButton(
                         onClick = {
