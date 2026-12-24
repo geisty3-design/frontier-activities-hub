@@ -1,0 +1,552 @@
+package com.chadgeist.frontieractivities.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.chadgeist.frontieractivities.R
+import com.chadgeist.frontieractivities.model.*
+import com.chadgeist.frontieractivities.ui.components.*
+import com.chadgeist.frontieractivities.ui.theme.Copper400
+import com.chadgeist.frontieractivities.ui.theme.EmeraldAccent
+import com.chadgeist.frontieractivities.util.FieldIntents
+import com.chadgeist.frontieractivities.util.PdfExporter
+import java.time.LocalDate
+
+@Composable
+fun TeamTab(
+    state: ActivitiesHubState,
+    onUpdateState: (ActivitiesHubState) -> Unit,
+    onShowToast: (String) -> Unit,
+    openAddMemberOnLaunch: Boolean = false,
+    onConsumeAddMemberLaunch: () -> Unit = {},
+) {
+    val context = LocalContext.current
+    var trackFilter by remember { mutableStateOf("ALL") }
+    var showAddMemberDialog by remember { mutableStateOf(false) }
+    var editingMember by remember { mutableStateOf<SupportTeamMember?>(null) }
+    var editingLeader by remember { mutableStateOf<LeadershipContact?>(null) }
+
+    LaunchedEffect(openAddMemberOnLaunch) {
+        if (openAddMemberOnLaunch) {
+            showAddMemberDialog = true
+            onConsumeAddMemberLaunch()
+        }
+    }
+
+    val cubCount = state.teamMembers.count { it.focusTrack == ActivityTrack.CUB_SCOUTS }
+    val bsaCount = state.teamMembers.count { it.focusTrack == ActivityTrack.SCOUTS_BSA }
+    val dcCount = state.teamMembers.count { it.focusTrack == ActivityTrack.DAY_CAMP }
+    val appointedCount = state.teamMembers.count { it.stage == TeamMemberStage.APPOINTED }
+
+    val visibleMembers = remember(state.teamMembers, trackFilter) {
+        if (trackFilter == "ALL") state.teamMembers
+        else state.teamMembers.filter { it.focusTrack == trackFilter }
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        PhotographicStageCard(
+            photoResId = R.drawable.photo_trail_bridge,
+            eyebrow = "Ad-Hoc Activities Support Team",
+            title = "Recruit, Support & Appoint Team",
+            subtitle = "3 Focus Tracks: Cub Scout Events (3) • Scouts BSA First Aid Meet • District Day Camp Support",
+            stats = listOf(
+                "Cubs Track" to "$cubCount",
+                "First Aid Track" to "$bsaCount",
+                "Day Camp" to "$dcCount",
+                "Appointed" to "$appointedCount/${state.teamMembers.size}",
+            ),
+        )
+
+        // Recruiting CTA + Official Position Description PDF Share
+        BentoCard {
+            SectionHeaderRow(
+                title = "Ad-Hoc Support Team Roster",
+                subtitle = "Appointed annually through the District Nominating Committee & District Activities Lead.",
+                trailing = {
+                    Button(onClick = { showAddMemberDialog = true }) {
+                        Text("+ Recruit")
+                    }
+                },
+            )
+
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf(
+                    "ALL" to "All (${state.teamMembers.size})",
+                    ActivityTrack.CUB_SCOUTS to "Cub Scouts ($cubCount)",
+                    ActivityTrack.SCOUTS_BSA to "First Aid Meet ($bsaCount)",
+                    ActivityTrack.DAY_CAMP to "Day Camp ($dcCount)",
+                ).forEach { (k, lbl) ->
+                    FilterChip(
+                        selected = trackFilter == k,
+                        onClick = { trackFilter = k },
+                        label = { Text(lbl) },
+                    )
+                }
+                AssistChip(
+                    onClick = {
+                        val pdBody = buildString {
+                            append("POSITION OVERVIEW\n")
+                            append("District Activities Support Team Member is part of Frontier District's ad-hoc team providing program support in youth activities across one of three focused lanes:\n\n")
+                            append("THREE FOCUS OPTIONS (PICK ONE)\n")
+                            append("• CUB SCOUTS: Promote & support one of three yearly Frontier Cub Scout events (Fall Event, Pinewood Derby, or Spring Event).\n")
+                            append("• SCOUTS BSA: Promote & support the yearly Frontier Scouts BSA First Aid Meet (held in the Fall).\n")
+                            append("• DISTRICT DAY CAMP: Promote & support supplemental activity stations or volunteer positions at Frontier District Day Camp.\n\n")
+                            append("RESPONSIBLE TO & SUPPORTED BY\n")
+                            append("• District Activities Lead (${state.profile.name})\n")
+                            append("• District Vice-Chair of Program\n")
+                            append("• Frontier District Executive\n\n")
+                            append("TERM OF SERVICE\n")
+                            append("• Appointed annually through the District Nominating Committee & District Activities Lead.\n")
+                        }
+                        PdfExporter.shareOnePageBriefPdf(
+                            context = context,
+                            fileNameStem = "frontier-activities-support-team-role",
+                            eyebrow = "Hawk Mountain Council • Frontier District",
+                            headline = "Activities Support Team Member",
+                            subhead = "1-Page Role Overview • Pick 1 Focus Track (Cubs • First Aid Meet • Day Camp)",
+                            bodyText = pdBody,
+                        ).onFailure { onShowToast("Could not export Role PDF") }
+                    },
+                    label = { Text("Share Role PDF") },
+                )
+            }
+
+            if (visibleMembers.isEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "No Support Team recruits logged in this lane yet.",
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Text(
+                            text = "Tap '+ Recruit' to add a prospect or confirmed lead for Cub Fall/Pinewood/Spring, the Fall First Aid Meet, or Day Camp Support.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            } else {
+                visibleMembers.forEach { member ->
+                    val stageTone = when (member.stage) {
+                        TeamMemberStage.APPOINTED, TeamMemberStage.CONFIRMED -> HorizonVerdictTone.GOOD
+                        TeamMemberStage.ASKED -> HorizonVerdictTone.WARN
+                        else -> HorizonVerdictTone.NEUTRAL
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { editingMember = member },
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.Top,
+                            ) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(
+                                        text = member.name,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    Text(
+                                        text = "${member.roleTitle} • ${ActivityTrack.label(member.focusTrack)}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    if (member.notes.isNotBlank() && !state.privacyShieldActive) {
+                                        Text(
+                                            text = member.notes,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = Copper400,
+                                        )
+                                    }
+                                }
+                                StatusPill(
+                                    label = TeamMemberStage.label(member.stage),
+                                    tone = stageTone,
+                                    onClick = {
+                                        val nextStage = TeamMemberStage.next(member.stage)
+                                        val appDate = if (nextStage == TeamMemberStage.APPOINTED && member.appointedDate.isBlank()) {
+                                            LocalDate.now().toString()
+                                        } else member.appointedDate
+                                        onUpdateState(
+                                            state.copy(
+                                                teamMembers = state.teamMembers.map {
+                                                    if (it.id == member.id) it.copy(stage = nextStage, appointedDate = appDate) else it
+                                                }
+                                            )
+                                        )
+                                    },
+                                )
+                            }
+
+                            // 1-Tap Native Pixel Call / SMS Recruiting Draft / Email Dock
+                            val draft = ActivitiesDomainLogic.buildRecruitingInviteDraft(
+                                focusTrack = member.focusTrack,
+                                roleTitle = member.roleTitle,
+                                chairName = state.profile.name,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (member.phone.isNotBlank()) {
+                                    FilledTonalButton(
+                                        onClick = { FieldIntents.dialPhone(context, member.phone) },
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                    ) {
+                                        Icon(Icons.Outlined.Call, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Call")
+                                    }
+                                    FilledTonalButton(
+                                        onClick = { FieldIntents.sendSms(context, member.phone, draft) },
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                    ) {
+                                        Icon(Icons.Outlined.Sms, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Text")
+                                    }
+                                }
+                                if (member.email.isNotBlank()) {
+                                    FilledTonalButton(
+                                        onClick = {
+                                            FieldIntents.sendEmail(
+                                                context = context,
+                                                email = member.email,
+                                                subject = "Frontier District Activities Support Team — ${member.roleTitle}",
+                                                draftBody = draft,
+                                            )
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                    ) {
+                                        Icon(Icons.Outlined.Email, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Email")
+                                    }
+                                }
+                                TextButton(
+                                    onClick = {
+                                        FieldIntents.copyToClipboard(context, "Recruiting Invite", draft)
+                                        onShowToast("Copied recruiting invite note")
+                                    },
+                                ) {
+                                    Text("Copy Invite")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Responsible To & Supported By + District Partners Directory
+        BentoCard {
+            SectionHeaderRow(
+                title = "Reporting Chain & Key Partners",
+                subtitle = "Hawk Mountain Council & Frontier District support contacts (tap any card to edit phone/email).",
+            )
+            state.leadershipContacts.forEach { contact ->
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { editingLeader = contact },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = contact.roleTitle,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Copper400,
+                            )
+                            Text(
+                                text = contact.personName.ifBlank { "+ Tap to assign name" },
+                                style = MaterialTheme.typography.titleSmall,
+                                color = if (contact.personName.isNotBlank()) {
+                                    MaterialTheme.colorScheme.onSurface
+                                } else {
+                                    EmeraldAccent
+                                },
+                            )
+                            Text(
+                                text = contact.notes,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (contact.phone.isNotBlank()) {
+                                IconButton(onClick = { FieldIntents.dialPhone(context, contact.phone) }) {
+                                    Icon(Icons.Outlined.Call, contentDescription = "Call")
+                                }
+                                IconButton(onClick = { FieldIntents.sendSms(context, contact.phone, "") }) {
+                                    Icon(Icons.Outlined.Sms, contentDescription = "Text")
+                                }
+                            }
+                            if (contact.email.isNotBlank()) {
+                                IconButton(
+                                    onClick = {
+                                        FieldIntents.sendEmail(
+                                            context,
+                                            contact.email,
+                                            "Frontier District Activities Update",
+                                            "",
+                                        )
+                                    },
+                                ) {
+                                    Icon(Icons.Outlined.Email, contentDescription = "Email")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Add / Edit Team Member Dialog
+    if (showAddMemberDialog || editingMember != null) {
+        val initial = editingMember
+        var name by remember(initial) { mutableStateOf(initial?.name ?: "") }
+        var focusTrack by remember(initial) { mutableStateOf(initial?.focusTrack ?: ActivityTrack.CUB_SCOUTS) }
+        var roleTitle by remember(initial) { mutableStateOf(initial?.roleTitle ?: "Pinewood Derby Support") }
+        var phone by remember(initial) { mutableStateOf(initial?.phone ?: "") }
+        var email by remember(initial) { mutableStateOf(initial?.email ?: "") }
+        var stage by remember(initial) { mutableStateOf(initial?.stage ?: TeamMemberStage.PROSPECT) }
+        var notes by remember(initial) { mutableStateOf(initial?.notes ?: "") }
+
+        AlertDialog(
+            onDismissRequest = {
+                showAddMemberDialog = false
+                editingMember = null
+            },
+            title = { Text(if (initial == null) "Recruit Support Team Member" else "Edit Support Team Member") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        label = { Text("Adult Volunteer Name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        listOf(
+                            ActivityTrack.CUB_SCOUTS to "Cub Scouts",
+                            ActivityTrack.SCOUTS_BSA to "First Aid Meet",
+                            ActivityTrack.DAY_CAMP to "Day Camp",
+                        ).forEach { (k, lbl) ->
+                            FilterChip(
+                                selected = focusTrack == k,
+                                onClick = { focusTrack = k },
+                                label = { Text(lbl) },
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = roleTitle,
+                        onValueChange = { roleTitle = it },
+                        label = { Text("Event / Activity Role") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        TeamMemberStage.ordered.forEach { st ->
+                            FilterChip(
+                                selected = stage == st,
+                                onClick = { stage = st },
+                                label = { Text(TeamMemberStage.label(st)) },
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = phone,
+                        onValueChange = { phone = it },
+                        label = { Text("Mobile Phone (optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = email,
+                        onValueChange = { email = it },
+                        label = { Text("Email (optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = notes,
+                        onValueChange = { notes = it },
+                        label = { Text("Notes / Unit Affiliation") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = name.isNotBlank(),
+                    onClick = {
+                        val saved = SupportTeamMember(
+                            id = initial?.id ?: "tm-${System.currentTimeMillis()}",
+                            name = name.trim(),
+                            focusTrack = focusTrack,
+                            roleTitle = roleTitle.trim().ifBlank { "Support Team Member" },
+                            phone = phone.trim(),
+                            email = email.trim(),
+                            stage = stage,
+                            appointedDate = if (stage == TeamMemberStage.APPOINTED) {
+                                initial?.appointedDate?.ifBlank { LocalDate.now().toString() } ?: LocalDate.now().toString()
+                            } else "",
+                            notes = notes.trim(),
+                        )
+                        val nextList = if (initial == null) {
+                            state.teamMembers + saved
+                        } else {
+                            state.teamMembers.map { if (it.id == saved.id) saved else it }
+                        }
+                        onUpdateState(state.copy(teamMembers = nextList))
+                        showAddMemberDialog = false
+                        editingMember = null
+                        onShowToast("Saved Support Team member")
+                    },
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                Row {
+                    if (initial != null) {
+                        TextButton(
+                            onClick = {
+                                onUpdateState(
+                                    state.copy(teamMembers = state.teamMembers.filterNot { it.id == initial.id })
+                                )
+                                editingMember = null
+                                onShowToast("Removed team member")
+                            },
+                        ) {
+                            Text("Remove", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                    TextButton(
+                        onClick = {
+                            showAddMemberDialog = false
+                            editingMember = null
+                        },
+                    ) {
+                        Text("Cancel")
+                    }
+                }
+            },
+        )
+    }
+
+    // Edit Leadership Contact Dialog
+    if (editingLeader != null) {
+        val target = editingLeader!!
+        var personName by remember(target) { mutableStateOf(target.personName) }
+        var phone by remember(target) { mutableStateOf(target.phone) }
+        var email by remember(target) { mutableStateOf(target.email) }
+        var notes by remember(target) { mutableStateOf(target.notes) }
+
+        AlertDialog(
+            onDismissRequest = { editingLeader = null },
+            title = { Text(target.roleTitle) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = personName,
+                        onValueChange = { personName = it },
+                        label = { Text("Name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = phone,
+                        onValueChange = { phone = it },
+                        label = { Text("Mobile Phone") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = email,
+                        onValueChange = { email = it },
+                        label = { Text("Email") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = notes,
+                        onValueChange = { notes = it },
+                        label = { Text("Coordination Notes") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val updated = target.copy(
+                            personName = personName.trim(),
+                            phone = phone.trim(),
+                            email = email.trim(),
+                            notes = notes.trim(),
+                        )
+                        onUpdateState(
+                            state.copy(
+                                leadershipContacts = state.leadershipContacts.map {
+                                    if (it.id == updated.id) updated else it
+                                }
+                            )
+                        )
+                        editingLeader = null
+                        onShowToast("Updated ${updated.roleTitle}")
+                    },
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingLeader = null }) { Text("Cancel") }
+            },
+        )
+    }
+}

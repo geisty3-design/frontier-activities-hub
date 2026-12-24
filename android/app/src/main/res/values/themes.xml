@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.FrontierActivitiesHub" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">#0A171C</item>
+        <item name="android:navigationBarColor">#0A171C</item>
+        <item name="android:windowBackground">#0A171C</item>
+    </style>
+</resources>

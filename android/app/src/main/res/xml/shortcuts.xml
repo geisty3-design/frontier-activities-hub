@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="horizon_18m"
+        android:enabled="true"
+        android:icon="@drawable/ic_launcher_foreground"
+        android:shortcutShortLabel="@string/shortcut_horizon_short"
+        android:shortcutLongLabel="@string/shortcut_horizon_long">
+        <intent
+            android:action="com.chadgeist.frontieractivities.ACTION_HORIZON_18M"
+            android:targetPackage="com.chadgeist.frontieractivities"
+            android:targetClass="com.chadgeist.frontieractivities.MainActivity" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="recruit_team"
+        android:enabled="true"
+        android:icon="@drawable/ic_launcher_foreground"
+        android:shortcutShortLabel="@string/shortcut_recruit_short"
+        android:shortcutLongLabel="@string/shortcut_recruit_long">
+        <intent
+            android:action="com.chadgeist.frontieractivities.ACTION_RECRUIT_TEAM"
+            android:targetPackage="com.chadgeist.frontieractivities"
+            android:targetClass="com.chadgeist.frontieractivities.MainActivity" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="event_day_ops"
+        android:enabled="true"
+        android:icon="@drawable/ic_launcher_foreground"
+        android:shortcutShortLabel="@string/shortcut_event_day_short"
+        android:shortcutLongLabel="@string/shortcut_event_day_long">
+        <intent
+            android:action="com.chadgeist.frontieractivities.ACTION_EVENT_DAY"
+            android:targetPackage="com.chadgeist.frontieractivities"
+            android:targetClass="com.chadgeist.frontieractivities.MainActivity" />
+    </shortcut>
+</shortcuts>

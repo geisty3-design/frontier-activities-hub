@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">Frontier Activities</string>
+    <string name="shortcut_horizon_short">18m Dates</string>
+    <string name="shortcut_horizon_long">18-Month Council Date Lock</string>
+    <string name="shortcut_recruit_short">+ Team</string>
+    <string name="shortcut_recruit_long">Recruit Support Team Member</string>
+    <string name="shortcut_event_day_short">Event Day</string>
+    <string name="shortcut_event_day_long">First Aid Meet &amp; Derby Ops</string>
+</resources>
