@@ -228,10 +228,64 @@ class ActivitiesDomainAndCodecTest {
     }
 
     @Test
+    fun beaverFamilyServiceCenterExtensionsAndFrontierRosterMigrateAndDialCleanly() {
+        assertEquals("6109263406,1233", com.chadgeist.frontieractivities.util.FieldIntents.formatDialablePhone("(610) 926-3406 ext. 1233"))
+        assertEquals("6109263406,1212", com.chadgeist.frontieractivities.util.FieldIntents.formatDialablePhone("(610) 926-3406 – ext. 1212"))
+        assertTrue(com.chadgeist.frontieractivities.util.FieldIntents.hasExtension("(610) 926-3406 ext. 1218"))
+        assertFalse(com.chadgeist.frontieractivities.util.FieldIntents.hasExtension("(610) 926-3406"))
+
+        val legacyContacts = listOf(
+            LeadershipContact(
+                id = "district-executive",
+                roleTitle = "District Executive",
+                relationship = "Frontier",
+                personName = "Abby Wertman",
+                phone = "",
+            ),
+            LeadershipContact(
+                id = "district-commissioner",
+                roleTitle = "District Commissioner",
+                relationship = "Frontier",
+                personName = "Andy Rimby",
+            ),
+            LeadershipContact(
+                id = "district-ambassador",
+                roleTitle = "District Ambassador",
+                relationship = "Frontier",
+                personName = "Custom Ambassador",
+                email = "ambassador@example.org",
+            ),
+        )
+        val enriched = ActivitiesSeedAndCodec.mergeAndEnrichLeadershipContacts(legacyContacts)
+        assertTrue(enriched.size >= 21)
+
+        val abby = enriched.first { it.id == "district-executive" }
+        assertEquals("Abby Rose Wertman", abby.personName)
+        assertEquals("(610) 926-3406 ext. 1233", abby.phone)
+
+        val chair = enriched.first { it.id == "frontier-district-chair" }
+        assertEquals("Randy Michael Harders", chair.personName)
+
+        val vc = enriched.first { it.id == "district-vc-program" }
+        assertEquals("Mandy Diana Hinkel", vc.personName)
+
+        val commish = enriched.first { it.id == "district-commissioner" }
+        assertEquals("Andrew Rimby", commish.personName)
+
+        val accounting = enriched.first { it.id == "hmc-accounting" }
+        assertEquals("Linda Preston", accounting.personName)
+        assertEquals("(610) 926-3406 ext. 1212", accounting.phone)
+
+        val ambassador = enriched.first { it.id == "district-ambassador" }
+        assertEquals("Custom Ambassador", ambassador.personName)
+        assertEquals("ambassador@example.org", ambassador.email)
+    }
+
+    @Test
     fun qrCodeAndOtaVersionChecksWork() {
         val matrix = QrCodeGenerator.encodeMatrix("https://hmc-bsa.org/frontier-first-aid-meet")
         assertTrue(matrix.size >= 21)
-        assertTrue(AppUpdater.isRemoteVersionNewer("v3.0.0", "2.0.0"))
-        assertFalse(AppUpdater.isRemoteVersionNewer("v3.0.0", "3.0.0"))
+        assertTrue(AppUpdater.isRemoteVersionNewer("v3.1.0", "3.0.0"))
+        assertFalse(AppUpdater.isRemoteVersionNewer("v3.1.0", "3.1.0"))
     }
 }

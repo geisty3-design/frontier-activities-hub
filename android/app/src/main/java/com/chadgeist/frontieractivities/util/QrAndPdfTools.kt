@@ -387,7 +387,7 @@ object PdfExporter {
             textSize = 8.5f
         }
         canvas.drawText(
-            "Hawk Mountain Council • 5027 Pottsville Pike, Reading, PA 19605 • Zero Youth PII • Generated ${LocalDate.now()}",
+            "Hawk Mountain Council • Beaver Family Service Center • 5027 Pottsville Pike, Reading, PA 19605 • (610) 926-3406 • ${LocalDate.now()}",
             40f,
             766f,
             footerPaint,
@@ -439,6 +439,32 @@ object PdfExporter {
 
 object FieldIntents {
 
+    const val BEAVER_SERVICE_CENTER_MAIN_PHONE = "(610) 926-3406"
+    private val EXT_REGEX = Regex(
+        """^(.*?)\s*(?:[-–—•,]?\s*)?(?:ext\.?|extension|x)\s*(\d+)\s*$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    fun hasExtension(phone: String): Boolean = EXT_REGEX.containsMatchIn(phone.trim())
+
+    /**
+     * Converts "(610) 926-3406 ext. 1233" into "6109263406,1233" so the Android dialer
+     * pauses 2 seconds after dialing the Beaver Family Service Center and enters the extension.
+     */
+    fun formatDialablePhone(phone: String): String {
+        val trimmed = phone.trim()
+        if (trimmed.isBlank()) return ""
+        val match = EXT_REGEX.matchEntire(trimmed)
+        if (match != null) {
+            val baseDigits = match.groupValues[1].filter { it.isDigit() || it == '+' }
+            val extDigits = match.groupValues[2].filter { it.isDigit() }
+            if (baseDigits.isNotEmpty() && extDigits.isNotEmpty()) {
+                return "$baseDigits,$extDigits"
+            }
+        }
+        return trimmed.filter { it.isDigit() || it == '+' || it == ',' || it == ';' || it == '#' || it == '*' }
+    }
+
     fun copyToClipboard(context: Context, label: String, text: String) {
         val mgr = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         mgr.setPrimaryClip(ClipData.newPlainText(label, text))
@@ -458,15 +484,19 @@ object FieldIntents {
     }
 
     fun dialPhone(context: Context, phone: String) {
-        if (phone.isBlank()) return
-        val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${phone.trim()}")).apply {
+        val dialable = formatDialablePhone(phone)
+        if (dialable.isBlank()) return
+        val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$dialable")).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         runCatching { context.startActivity(intent) }
     }
 
     fun sendSms(context: Context, phone: String, draftBody: String) {
-        val uri = Uri.parse("smsto:${phone.trim()}")
+        if (hasExtension(phone)) return
+        val clean = formatDialablePhone(phone)
+        if (clean.isBlank()) return
+        val uri = Uri.parse("smsto:$clean")
         val intent = Intent(Intent.ACTION_SENDTO, uri).apply {
             putExtra("sms_body", draftBody)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

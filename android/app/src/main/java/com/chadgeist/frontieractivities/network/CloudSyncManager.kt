@@ -200,6 +200,9 @@ object CloudSyncManager {
         val primary = if (preferRemoteScalar) remote else local
         val secondary = if (preferRemoteScalar) local else remote
 
+        val mergedContacts = ActivitiesSeedAndCodec.mergeAndEnrichLeadershipContacts(
+            (primary.leadershipContacts + secondary.leadershipContacts).distinctBy { it.id }
+        )
         val mergedActivities = (primary.activities + secondary.activities).distinctBy { it.id }
         val mergedTeam = (primary.teamMembers + secondary.teamMembers).distinctBy { it.id }
         val mergedUnits = (primary.frontierUnits + secondary.frontierUnits).distinctBy { it.unitLabel.lowercase() }
@@ -214,6 +217,7 @@ object CloudSyncManager {
         val mergedNotes = (primary.meetingNotes + secondary.meetingNotes).distinctBy { it.id }
 
         return primary.copy(
+            leadershipContacts = mergedContacts,
             frontierUnits = mergedUnits,
             activities = mergedActivities,
             teamMembers = mergedTeam,

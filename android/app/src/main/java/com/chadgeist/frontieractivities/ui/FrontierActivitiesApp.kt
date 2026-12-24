@@ -643,9 +643,18 @@ fun FrontierActivitiesScreen(
         var query by remember { mutableStateOf("") }
         val q = query.trim().lowercase()
         val matchActs = remember(state.activities, q) {
-            if (q.isBlank()) state.activities.take(5)
+            if (q.isBlank()) state.activities.take(4)
             else state.activities.filter {
                 it.title.lowercase().contains(q) || it.venue.lowercase().contains(q)
+            }
+        }
+        val matchContacts = remember(state.leadershipContacts, q) {
+            if (q.isBlank()) emptyList()
+            else state.leadershipContacts.filter {
+                it.personName.lowercase().contains(q) ||
+                    it.roleTitle.lowercase().contains(q) ||
+                    it.phone.lowercase().contains(q) ||
+                    it.notes.lowercase().contains(q)
             }
         }
         val matchTeam = remember(state.teamMembers, q) {
@@ -656,16 +665,63 @@ fun FrontierActivitiesScreen(
         }
         AlertDialog(
             onDismissRequest = { showSearchDialog = false },
-            title = { Text("Quick Jump") },
+            title = { Text("Quick Jump & Extension Lookup") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
                     OutlinedTextField(
                         value = query,
                         onValueChange = { query = it },
-                        label = { Text("Search activities, team, venues...") },
+                        label = { Text("Search events, staff, ext. 1233...") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    matchContacts.take(6).forEach { ct ->
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    activeTab = "TEAM"
+                                    showSearchDialog = false
+                                },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = ct.personName.ifBlank { ct.roleTitle },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    Text(
+                                        text = listOfNotNull(
+                                            ct.roleTitle.takeIf { ct.personName.isNotBlank() },
+                                            ct.phone.takeIf { it.isNotBlank() },
+                                        ).joinToString(" • "),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Copper400,
+                                    )
+                                }
+                                if (ct.phone.isNotBlank()) {
+                                    IconButton(
+                                        onClick = {
+                                            showSearchDialog = false
+                                            FieldIntents.dialPhone(context, ct.phone)
+                                        },
+                                    ) {
+                                        Icon(Icons.Outlined.Call, contentDescription = "Call")
+                                    }
+                                }
+                            }
+                        }
+                    }
                     matchActs.take(5).forEach { act ->
                         Surface(
                             shape = RoundedCornerShape(14.dp),

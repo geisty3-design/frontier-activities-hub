@@ -2,9 +2,16 @@
 
 **Offline-first Native Kotlin + Jetpack Compose Pixel App & Companion Gym-TV Live Leaderboard PWA for the Frontier District Activities Lead & Support Team**
 
-Built for **Chad D. Geist** (`BSA ID: 14690091`) • **Frontier District, Hawk Mountain Council** (`5027 Pottsville Pike, Reading, PA 19605`)
+Built for **Chad D. Geist** (`BSA ID: 14690091`) • **Frontier District, Hawk Mountain Council** (`Beaver Family Service Center, 5027 Pottsville Pike, Reading, PA 19605 • (610) 926-3406`)
 
 > **Official Position Blueprint & Zero-PII Guardrails:** Built directly from Hawk Mountain Council's **District Activities Lead** and **District Activities Support Team Member** position descriptions. Strictly zero youth PII — all event check-ins, CSV imports, Pinewood Derby awards, and First Aid Meet scorecards track aggregate headcounts or Unit # / Patrol Name / Car # only.
+
+---
+
+## What's New in v3.1.0 — Beaver Family Service Center Extensions & Frontier District Leadership Roster
+
+- **Beaver Family Service Center Staff Directory (`(610) 926-3406`) with 1-Tap Auto-Extension Dialing:** Pre-loaded with Andrew Nam (`ext. 1225`, CEO/Scout Executive & Interim Outdoor Program Director), Brennan Malenovitch (`ext. 1224`, Field Director & Interim Outreach Executive), Abby Rose Wertman (`ext. 1233`, Frontier DE), Linda Preston (`ext. 1212`, Accounting Manager), Cole Mitchell (`ext. 1218`, Office Manager/Camping Support), Victoria Krott (`ext. 1210`, Scout Shop Lead/Registration Support), Sarah Sechrist (`ext. 1221`, Unit Growth Executive), David McKeown (`ext. 1217`, Black Rock DE/Summer Camp Director), and Ann Brugger (`ext. 1216`, Development Director). Tapping **Call** on your Pixel automatically inserts a 2-second DTMF pause (`tel:6109263406,<ext>`) to dial the extension directly.
+- **Full Frontier District Key 3 & Committee Chairs Roster:** Pre-loaded with District Chair **Randy Michael Harders**, District Executive **Abby Rose Wertman** (`ext. 1233`), District Commissioner **Andrew Rimby**, Vice-Chair **Mandy Diana Hinkel**, Activities Chair **Chad Geist**, Camping Chair **Rudolph Clay Mayrhofer**, Advancement Chair **Dudley Edward Snyder**, Membership Chair **Elizabeth Jane Witters**, and Training Chair **Andrew Clifford Heizmann** — searchable via top-bar **Quick Jump & Extension Lookup** and pre-addressed on 1-Page DE & Program PDFs.
 
 ---
 

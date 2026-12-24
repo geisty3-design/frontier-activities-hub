@@ -308,13 +308,61 @@ fun TeamTab(
             }
         }
 
-        // Responsible To & Supported By + District Partners Directory
+        // Frontier District Leadership & Beaver Family Service Center Staff Directory
+        var directoryFilter by remember { mutableStateOf("ALL") }
+        var showAddContactDialog by remember { mutableStateOf(false) }
+        val filteredContacts = remember(state.leadershipContacts, directoryFilter) {
+            when (directoryFilter) {
+                "FRONTIER" -> state.leadershipContacts.filter {
+                    it.relationship.contains("Frontier", ignoreCase = true) ||
+                        it.roleTitle.contains("District", ignoreCase = true)
+                }
+                "COUNCIL" -> state.leadershipContacts.filter {
+                    it.relationship.contains("Beaver", ignoreCase = true) ||
+                        it.relationship.contains("Council", ignoreCase = true) ||
+                        it.phone.contains("926-3406")
+                }
+                else -> state.leadershipContacts
+            }
+        }
+
         BentoCard {
             SectionHeaderRow(
-                title = "Reporting Chain & Key Partners",
-                subtitle = "Hawk Mountain Council & Frontier District support contacts (tap any card to edit phone/email).",
+                title = "Frontier District & Beaver Family Service Center",
+                subtitle = "Main Line (610) 926-3406 • Tap Call on any ext. to auto-pause & dial the extension.",
+                trailing = {
+                    AssistChip(
+                        onClick = { showAddContactDialog = true },
+                        label = { Text("+ Contact") },
+                    )
+                },
             )
-            state.leadershipContacts.forEach { contact ->
+
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf(
+                    "ALL" to "All (${state.leadershipContacts.size})",
+                    "FRONTIER" to "Frontier District",
+                    "COUNCIL" to "Beaver Center Staff",
+                ).forEach { (key, lbl) ->
+                    FilterChip(
+                        selected = directoryFilter == key,
+                        onClick = { directoryFilter = key },
+                        label = { Text(lbl) },
+                    )
+                }
+                AssistChip(
+                    onClick = { FieldIntents.dialPhone(context, FieldIntents.BEAVER_SERVICE_CENTER_MAIN_PHONE) },
+                    leadingIcon = {
+                        Icon(Icons.Outlined.Call, contentDescription = null, modifier = Modifier.size(16.dp))
+                    },
+                    label = { Text("(610) 926-3406") },
+                )
+            }
+
+            filteredContacts.forEach { contact ->
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = MaterialTheme.colorScheme.surfaceContainer,
@@ -327,7 +375,7 @@ fun TeamTab(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(
                                 text = contact.roleTitle,
                                 style = MaterialTheme.typography.labelMedium,
@@ -336,25 +384,37 @@ fun TeamTab(
                             Text(
                                 text = contact.personName.ifBlank { "+ Tap to assign name" },
                                 style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
                                 color = if (contact.personName.isNotBlank()) {
                                     MaterialTheme.colorScheme.onSurface
                                 } else {
                                     EmeraldAccent
                                 },
                             )
-                            Text(
-                                text = contact.notes,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            if (contact.phone.isNotBlank()) {
+                                Text(
+                                    text = contact.phone,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = EmeraldAccent,
+                                )
+                            }
+                            if (contact.notes.isNotBlank()) {
+                                Text(
+                                    text = contact.notes,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             if (contact.phone.isNotBlank()) {
                                 IconButton(onClick = { FieldIntents.dialPhone(context, contact.phone) }) {
-                                    Icon(Icons.Outlined.Call, contentDescription = "Call")
+                                    Icon(Icons.Outlined.Call, contentDescription = "Call ${contact.personName}")
                                 }
-                                IconButton(onClick = { FieldIntents.sendSms(context, contact.phone, "") }) {
-                                    Icon(Icons.Outlined.Sms, contentDescription = "Text")
+                                if (!FieldIntents.hasExtension(contact.phone)) {
+                                    IconButton(onClick = { FieldIntents.sendSms(context, contact.phone, "") }) {
+                                        Icon(Icons.Outlined.Sms, contentDescription = "Text ${contact.personName}")
+                                    }
                                 }
                             }
                             if (contact.email.isNotBlank()) {
@@ -368,13 +428,69 @@ fun TeamTab(
                                         )
                                     },
                                 ) {
-                                    Icon(Icons.Outlined.Email, contentDescription = "Email")
+                                    Icon(Icons.Outlined.Email, contentDescription = "Email ${contact.personName}")
                                 }
                             }
                         }
                     }
                 }
             }
+        }
+
+        if (showAddContactDialog) {
+            var newRole by remember { mutableStateOf("") }
+            var newPerson by remember { mutableStateOf("") }
+            var newPhone by remember { mutableStateOf("") }
+            var newGroup by remember { mutableStateOf("Frontier District Leadership") }
+            var newNotes by remember { mutableStateOf("") }
+
+            AlertDialog(
+                onDismissRequest = { showAddContactDialog = false },
+                title = { Text("Add Council or District Contact") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterChip(
+                                selected = newGroup.contains("Frontier"),
+                                onClick = { newGroup = "Frontier District Leadership" },
+                                label = { Text("Frontier District") },
+                            )
+                            FilterChip(
+                                selected = newGroup.contains("Beaver"),
+                                onClick = { newGroup = "Beaver Family Service Center Staff" },
+                                label = { Text("Beaver Center") },
+                            )
+                        }
+                        OutlinedTextField(value = newRole, onValueChange = { newRole = it }, label = { Text("Role / Position Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = newPerson, onValueChange = { newPerson = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = newPhone, onValueChange = { newPhone = it }, label = { Text("Phone or (610) 926-3406 ext. ####") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = newNotes, onValueChange = { newNotes = it }, label = { Text("Notes") }, modifier = Modifier.fillMaxWidth())
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        enabled = newRole.isNotBlank() || newPerson.isNotBlank(),
+                        onClick = {
+                            val added = LeadershipContact(
+                                id = "contact-${System.currentTimeMillis()}",
+                                roleTitle = newRole.trim().ifBlank { "District / Council Partner" },
+                                relationship = newGroup,
+                                personName = newPerson.trim(),
+                                phone = newPhone.trim(),
+                                notes = newNotes.trim(),
+                            )
+                            onUpdateState(state.copy(leadershipContacts = state.leadershipContacts + added))
+                            showAddContactDialog = false
+                            onShowToast("Added ${added.personName.ifBlank { added.roleTitle }}")
+                        },
+                    ) {
+                        Text("Add")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showAddContactDialog = false }) { Text("Cancel") }
+                },
+            )
         }
     }
 

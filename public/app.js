@@ -41,11 +41,67 @@ const DEFAULT_SCENARIOS = [
 ];
 
 const DEFAULT_VENUES = [
-  { id: 'ven-hmsr', name: 'Hawk Mountain Scout Reservation (HMSR)', address: '402 Blue Mountain Rd, Schuylkill Haven, PA 17972', capacity: '500+ Outdoor / Pavilions & Dining Hall', rainBackup: 'Dining Hall, Handicraft Pavilions & Admin Buildings', coiNotes: 'Council-owned camp — reserve 12-18m ahead via Abby Wertman & Camping Dept.', nearestEr: 'Lehigh Valley Hospital–Schuylkill (Pottsville)', notes: 'Ideal for Cub Fall/Spring Events & outdoor First Aid Meet stations.' },
-  { id: 'ven-hmc', name: 'Hawk Mountain Council Service Center', address: '5027 Pottsville Pike, Reading, PA 19605', capacity: '45–80 Conference / Training Rooms', rainBackup: 'Indoor climate-controlled rooms', coiNotes: 'Council HQ — reserve room calendar through Frontier DE.', nearestEr: ' Penn State Health St. Joseph / Reading Hospital', notes: 'Great for Council Activities Committee, Ad-Hoc Team planning & judge briefings.' },
+  { id: 'ven-hmsr', name: 'Hawk Mountain Scout Reservation (HMSR)', address: '402 Blue Mountain Rd, Schuylkill Haven, PA 17972', capacity: '500+ Outdoor / Pavilions & Dining Hall', rainBackup: 'Dining Hall, Handicraft Pavilions & Admin Buildings', coiNotes: 'Council-owned camp — reserve 12-18m ahead via Abby Rose Wertman (ext. 1233) & Cole Mitchell / Camping Support (ext. 1218).', nearestEr: 'Lehigh Valley Hospital–Schuylkill (Pottsville)', notes: 'Flagship council camp for Cub Fall/Spring Events & outdoor First Aid Meet stations (Outdoor Program: Andrew Nam, ext. 1225).' },
+  { id: 'ven-hmc', name: 'Beaver Family Service Center (Hawk Mountain Council)', address: '5027 Pottsville Pike, Reading, PA 19605', capacity: '45–80 Conference / Training Rooms • Scout Shop On-Site', rainBackup: 'Indoor climate-controlled rooms', coiNotes: 'Main Line (610) 926-3406 — reserve room calendar via Abby Rose Wertman (ext. 1233) or Cole Mitchell (ext. 1218).', nearestEr: 'Penn State Health St. Joseph / Reading Hospital', notes: 'Council HQ & Scout Shop (Victoria Krott, ext. 1210; Accounting: Linda Preston, ext. 1212).' },
   { id: 'ven-oley', name: 'Oley Valley Fairgrounds / Community Hall', address: '26 Jefferson St, Oley, PA 19547', capacity: '250+ Indoor Hall & Fairground Pavilions', rainBackup: 'Main Exhibition Hall & Covered Pavilions', coiNotes: 'Request HMC Certificate of Insurance (COI) 60 days prior naming host association.', nearestEr: 'Tower Health Reading Hospital (West Reading)', notes: 'Central Frontier District hub with ample flat parking for Pinewood Derby track trailer.' },
   { id: 'ven-gym', name: 'Frontier School Gymnasium / Fire Company Hall (Template)', address: 'Frontier District, Berks County, PA', capacity: '200+ Gym Floor w/ Bleachers & PA', rainBackup: '100% Indoor Gymnasium', coiNotes: 'Submit School District / Fire Co. facility form + HMC COI at -90 days.', nearestEr: 'Tower Health Reading Hospital', notes: 'Confirm 120V power near finish line for electronic Pinewood timer + pit table outlets.' }
 ];
+
+const DEFAULT_CONTACTS = [
+  { id: 'frontier-district-chair', roleTitle: 'Frontier District Chair', relationship: 'Frontier District Key 3', personName: 'Randy Michael Harders', phone: '', email: '', notes: 'Frontier District Key 3 • District Committee & Nominating alignment' },
+  { id: 'district-executive', roleTitle: 'Frontier District Executive', relationship: 'Frontier District & Beaver Family Service Center', personName: 'Abby Rose Wertman', phone: '(610) 926-3406 ext. 1233', email: '', notes: 'Frontier Key 3 & DE • Registration setup, facility reservations, COI & accounting codes' },
+  { id: 'district-commissioner', roleTitle: 'Frontier District Commissioner', relationship: 'Frontier District Key 3', personName: 'Andrew Rimby', phone: '', email: '', notes: 'Frontier Key 3 • 2nd Wednesday Roundtable announcements & Commissioner unit word-of-mouth' },
+  { id: 'district-vc-program', roleTitle: 'Frontier District Vice-Chair', relationship: 'Frontier District Leadership', personName: 'Mandy Diana Hinkel', phone: '', email: '', notes: 'Responsible To & Supported By • Frontier District program & committee alignment' },
+  { id: 'frontier-activities-chair', roleTitle: 'Activities Committee Chair', relationship: 'Frontier District Committee Chair', personName: 'Chad Geist', phone: '', email: '', notes: 'Frontier District Activities Lead (BSA ID 14690091) • Cubs, First Aid Meet & Day Camp' },
+  { id: 'frontier-camping-chair', roleTitle: 'Camping Committee Chair', relationship: 'Frontier District Committee Chair', personName: 'Rudolph Clay Mayrhofer', phone: '', email: '', notes: 'Frontier outdoor camping partner, camporee & HMSR coordination' },
+  { id: 'frontier-advancement-chair', roleTitle: 'Advancement Committee Chair', relationship: 'Frontier District Committee Chair', personName: 'Dudley Edward Snyder', phone: '', email: '', notes: 'Rank & First Aid merit badge tie-ins for district activities' },
+  { id: 'frontier-membership-chair', roleTitle: 'Membership Committee Chair', relationship: 'Frontier District Committee Chair', personName: 'Elizabeth Jane Witters', phone: '', email: '', notes: 'Pack & Troop recruiting tie-ins and unit attendance outreach' },
+  { id: 'frontier-training-chair', roleTitle: 'Training Committee Chair', relationship: 'Frontier District Committee Chair', personName: 'Andrew Clifford Heizmann', phone: '', email: '', notes: 'YPT, SAFE, BALOO, IOLS & Short-Term Camp Administrator training readiness' },
+  { id: 'district-ambassador', roleTitle: 'District Ambassador', relationship: 'Frontier District Promotion Partner', personName: '', phone: '', email: '', notes: 'Co-promotes flyers, social/email pushes & unit attendance drives' },
+  { id: 'day-camp-lead', roleTitle: 'District Day Camp Lead', relationship: 'Frontier District Day Camp Partner', personName: '', phone: '', email: '', notes: 'Coordinates supplemental Day Camp operations, stations & volunteer asks' },
+  { id: 'council-activities-chair', roleTitle: 'Council Activities Chair', relationship: 'Hawk Mountain Council Committee', personName: '', phone: '', email: '', notes: '18-month activity date approvals & Council Activities Committee alignment' },
+  { id: 'hmc-ceo', roleTitle: 'CEO / Scout Executive', relationship: 'Beaver Family Service Center Staff', personName: 'Andrew Nam', phone: '(610) 926-3406 ext. 1225', email: '', notes: 'Hawk Mountain Council Scout Executive; also Interim Outdoor Program Director (ext. 1225)' },
+  { id: 'hmc-outdoor-program', roleTitle: 'Outdoor Program Director (Interim)', relationship: 'Beaver Family Service Center Staff', personName: 'Andrew Nam (interim)', phone: '(610) 926-3406 ext. 1225', email: '', notes: 'Council outdoor program, camp properties & Council Activities support' },
+  { id: 'hmc-field-director', roleTitle: 'Field Director', relationship: 'Beaver Family Service Center Staff', personName: 'Brennan Malenovitch', phone: '(610) 926-3406 ext. 1224', email: '', notes: 'Field service leadership; also Interim Outreach Executive (ext. 1224)' },
+  { id: 'hmc-accounting', roleTitle: 'Accounting Manager', relationship: 'Beaver Family Service Center Staff', personName: 'Linda Preston', phone: '(610) 926-3406 ext. 1212', email: '', notes: 'Event budget accounting codes, receipts, reimbursements & no-deficit closeout' },
+  { id: 'hmc-camping-support', roleTitle: 'Office Manager / Camping Support', relationship: 'Beaver Family Service Center Staff', personName: 'Cole Mitchell', phone: '(610) 926-3406 ext. 1218', email: '', notes: 'HMSR & camp facility reservations, COI certificates & Beaver Family Service Center rooms' },
+  { id: 'hmc-scout-shop-reg', roleTitle: 'Scout Shop Lead / Registration Support', relationship: 'Beaver Family Service Center Staff', personName: 'Victoria Krott', phone: '(610) 926-3406 ext. 1210', email: '', notes: 'Black Pug / online registration setup, patches, ribbons, Pinewood kits & trophies' },
+  { id: 'hmc-unit-growth', roleTitle: 'Unit Growth Executive', relationship: 'Beaver Family Service Center Staff', personName: 'Sarah Sechrist', phone: '(610) 926-3406 ext. 1221', email: '', notes: 'Unit growth & membership support across Hawk Mountain Council' },
+  { id: 'hmc-summer-camp', roleTitle: 'Black Rock DE / Summer Camp Director', relationship: 'Beaver Family Service Center Staff', personName: 'David McKeown', phone: '(610) 926-3406 ext. 1217', email: '', notes: 'HMSR Summer Camp Director & Black Rock District Executive' },
+  { id: 'hmc-development', roleTitle: 'Development Director', relationship: 'Beaver Family Service Center Staff', personName: 'Ann Brugger', phone: '(610) 926-3406 ext. 1216', email: '', notes: 'Council development, sponsorships & community donor relations' },
+  { id: 'hmc-outreach', roleTitle: 'Outreach Executive (Interim)', relationship: 'Beaver Family Service Center Staff', personName: 'Brennan Malenovitch (interim)', phone: '(610) 926-3406 ext. 1224', email: '', notes: 'Council outreach initiatives & community partnerships' }
+];
+
+function mergeLeadershipContacts(savedList = []) {
+  if (!Array.isArray(savedList) || savedList.length === 0) return DEFAULT_CONTACTS;
+  const byId = new Map(savedList.map((c) => [c.id, c]));
+  const legacyNames = new Set(['Abby Wertman', 'Andy Rimby']);
+  const merged = DEFAULT_CONTACTS.map((def) => {
+    const saved = byId.get(def.id);
+    if (!saved) return def;
+    const upgradedName = (!saved.personName || legacyNames.has(saved.personName)) ? def.personName : saved.personName;
+    return {
+      ...def,
+      personName: upgradedName,
+      phone: saved.phone || def.phone,
+      email: saved.email || def.email,
+      notes: saved.notes || def.notes,
+    };
+  });
+  const defaultIds = new Set(DEFAULT_CONTACTS.map((c) => c.id));
+  const extras = savedList.filter((c) => c?.id && !defaultIds.has(c.id));
+  return [...merged, ...extras];
+}
+
+function formatDialTelHref(phone = '') {
+  const m = String(phone).trim().match(/^(.*?)\s*(?:[-–—•,]?\s*)?(?:ext\.?|extension|x)\s*(\d+)\s*$/i);
+  if (m) {
+    const base = m[1].replace(/[^\d+]/g, '');
+    const ext = m[2].replace(/\D/g, '');
+    if (base && ext) return `tel:${base},${ext}`;
+  }
+  return `tel:${String(phone).replace(/[^\d+,;#*]/g, '')}`;
+}
 
 function buildDefaultState() {
   const year = 2027;
@@ -60,10 +116,11 @@ function buildDefaultState() {
       roleTitle: 'District Activities Lead',
       districtName: 'Frontier District',
       councilName: 'Hawk Mountain Council',
-      councilAddress: '5027 Pottsville Pike, Reading, PA 19605',
+      councilAddress: 'Beaver Family Service Center, 5027 Pottsville Pike, Reading, PA 19605',
       termYear: '2027',
       nominatingAppointedDate: ''
     },
+    leadershipContacts: DEFAULT_CONTACTS,
     frontierUnits: [
       { id: 'pack-307', unitLabel: 'Pack 307', unitType: 'PACK' },
       { id: 'pack-333', unitLabel: 'Pack 333', unitType: 'PACK' },
@@ -224,11 +281,15 @@ async function initFirebase() {
           if (data?.payloadJson) {
             try {
               const parsed = JSON.parse(data.payloadJson);
+              const venuesRaw = parsed.venueDirectory?.length ? parsed.venueDirectory : DEFAULT_VENUES;
               appState = {
                 ...buildDefaultState(),
                 ...parsed,
+                leadershipContacts: mergeLeadershipContacts(parsed.leadershipContacts),
                 medicalScenarios: parsed.medicalScenarios?.length ? parsed.medicalScenarios : DEFAULT_SCENARIOS,
-                venueDirectory: parsed.venueDirectory?.length ? parsed.venueDirectory : DEFAULT_VENUES,
+                venueDirectory: venuesRaw.map((v) =>
+                  v.id === 'ven-hmc' && v.name === 'Hawk Mountain Council Service Center' ? DEFAULT_VENUES[1] : v
+                ),
               };
               render();
             } catch (err) {
@@ -523,40 +584,84 @@ function render() {
     });
   } else if (activeTab === 'TEAM') {
     const members = appState.teamMembers || [];
+    const contacts = mergeLeadershipContacts(appState.leadershipContacts);
+    const dirFilter = window.__fahDirFilter || 'ALL';
+    const shownContacts = contacts.filter((c) => {
+      if (dirFilter === 'FRONTIER') return /Frontier|District/i.test(`${c.relationship} ${c.roleTitle}`);
+      if (dirFilter === 'COUNCIL') return /Beaver|Council/i.test(c.relationship) || String(c.phone || '').includes('926-3406');
+      return true;
+    });
+
     canvas.innerHTML = `
-      <div class="card">
-        <h3>Recruit Ad-Hoc Support Team Member (Cubs • First Aid Meet • Day Camp)</h3>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;">
-          <input id="tmName" placeholder="Volunteer Name" />
-          <select id="tmTrack">
-            <option value="CUB_SCOUTS">Cub Scouts (3 Events)</option>
-            <option value="SCOUTS_BSA">Scouts BSA (First Aid Meet)</option>
-            <option value="DAY_CAMP">District Day Camp Support</option>
-          </select>
-          <input id="tmRole" placeholder="Station / Event Role" />
-          <select id="tmRadio">
-            <option>Ch 1 HQ</option>
-            <option>Ch 3 Medical</option>
-            <option>Ch 5 Reg/Parking</option>
-            <option>Ch 7 Stations</option>
-          </select>
-        </div>
-        <div><button type="button" class="primary" id="addTmBtn">+ Save Team Member</button></div>
-        <div style="display:grid;gap:10px;">
-          ${members.length === 0 ? `<div class="muted">No Support Team recruits yet — add prospects above; syncs live to your Pixel.</div>` : members.map((m) => `
-            <div class="subtile">
-              <div class="row-between">
-                <div>
-                  <strong>${escapeHtml(m.name)}</strong> — ${escapeHtml(m.roleTitle)}
-                  <div class="muted">${escapeHtml(m.focusTrack)} • Radio ${escapeHtml(m.radioChannel || 'Ch 1 HQ')} • Arrival ${escapeHtml(m.arrivalTime || '7:45 AM')}</div>
+      <div style="display:grid;gap:16px;">
+        <div class="card">
+          <h3>Recruit Ad-Hoc Support Team Member (Cubs • First Aid Meet • Day Camp)</h3>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;">
+            <input id="tmName" placeholder="Volunteer Name" />
+            <select id="tmTrack">
+              <option value="CUB_SCOUTS">Cub Scouts (3 Events)</option>
+              <option value="SCOUTS_BSA">Scouts BSA (First Aid Meet)</option>
+              <option value="DAY_CAMP">District Day Camp Support</option>
+            </select>
+            <input id="tmRole" placeholder="Station / Event Role" />
+            <select id="tmRadio">
+              <option>Ch 1 HQ</option>
+              <option>Ch 3 Medical</option>
+              <option>Ch 5 Reg/Parking</option>
+              <option>Ch 7 Stations</option>
+            </select>
+          </div>
+          <div><button type="button" class="primary" id="addTmBtn">+ Save Team Member</button></div>
+          <div style="display:grid;gap:10px;">
+            ${members.length === 0 ? `<div class="muted">No Support Team recruits yet — add prospects above; syncs live to your Pixel.</div>` : members.map((m) => `
+              <div class="subtile">
+                <div class="row-between">
+                  <div>
+                    <strong>${escapeHtml(m.name)}</strong> — ${escapeHtml(m.roleTitle)}
+                    <div class="muted">${escapeHtml(m.focusTrack)} • Radio ${escapeHtml(m.radioChannel || 'Ch 1 HQ')} • Arrival ${escapeHtml(m.arrivalTime || '7:45 AM')}</div>
+                  </div>
+                  <button type="button" class="pill good" data-stage-tm="${escapeHtml(m.id)}">${escapeHtml(m.stage)} ↻</button>
                 </div>
-                <button type="button" class="pill good" data-stage-tm="${escapeHtml(m.id)}">${escapeHtml(m.stage)} ↻</button>
               </div>
+            `).join('')}
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="row-between">
+            <div>
+              <h3 style="margin:0;">Frontier District &amp; Beaver Family Service Center Directory</h3>
+              <div class="muted">Beaver Family Service Center • 5027 Pottsville Pike, Reading, PA 19605 • <a href="tel:6109263406" style="color:var(--emerald);">(610) 926-3406</a></div>
             </div>
-          `).join('')}
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="${dirFilter === 'ALL' ? 'primary' : ''}" data-dir-filter="ALL">All (${contacts.length})</button>
+              <button type="button" class="${dirFilter === 'FRONTIER' ? 'primary' : ''}" data-dir-filter="FRONTIER">Frontier District</button>
+              <button type="button" class="${dirFilter === 'COUNCIL' ? 'primary' : ''}" data-dir-filter="COUNCIL">Beaver Center Staff</button>
+            </div>
+          </div>
+          <div class="grid-2">
+            ${shownContacts.map((c) => `
+              <div class="subtile">
+                <div class="row-between">
+                  <div>
+                    <div class="eyebrow">${escapeHtml(c.roleTitle)}</div>
+                    <strong>${escapeHtml(c.personName || 'Open / Unassigned')}</strong>
+                  </div>
+                  ${c.phone ? `<a class="btn-link" href="${escapeHtml(formatDialTelHref(c.phone))}">${escapeHtml(c.phone)}</a>` : ''}
+                </div>
+                ${c.notes ? `<div class="muted" style="margin-top:4px;">${escapeHtml(c.notes)}</div>` : ''}
+              </div>
+            `).join('')}
+          </div>
         </div>
       </div>
     `;
+    canvas.querySelectorAll('[data-dir-filter]').forEach((btn) => {
+      btn.onclick = () => {
+        window.__fahDirFilter = btn.dataset.dirFilter;
+        render();
+      };
+    });
     document.getElementById('addTmBtn').onclick = () => {
       const name = document.getElementById('tmName').value.trim();
       if (!name) return;

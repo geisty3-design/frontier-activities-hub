@@ -141,7 +141,7 @@ data class ChairProfile(
     val roleTitle: String = "District Activities Lead",
     val districtName: String = "Frontier District",
     val councilName: String = "Hawk Mountain Council",
-    val councilAddress: String = "5027 Pottsville Pike, Reading, PA 19605",
+    val councilAddress: String = "Beaver Family Service Center, 5027 Pottsville Pike, Reading, PA 19605",
     val termYear: String = "2027",
     val nominatingAppointedDate: String = "",
 )
@@ -621,8 +621,10 @@ object ActivitiesDomainLogic {
 
         return buildString {
             append("HAWK MOUNTAIN COUNCIL • EVENT REGISTRATION & BUDGET SETUP SHEET\n")
+            append("Beaver Family Service Center • 5027 Pottsville Pike, Reading, PA 19605 • (610) 926-3406\n")
             append("District: ${profile.districtName} • Submitted by: ${profile.name} (${profile.roleTitle})\n")
-            append("To: Frontier District Executive & Council Program/Accounting\n")
+            append("To: Abby Rose Wertman (Frontier DE, ext. 1233) • Linda Preston (Accounting, ext. 1212)\n")
+            append("CC: Victoria Krott (Registration/Scout Shop, ext. 1210) • Cole Mitchell (Camping Support, ext. 1218)\n")
             append("────────────────────────────────────────────\n\n")
             append("1. EVENT & CALENDAR DETAILS\n")
             append("• Event Title: ${profile.districtName} ${activity.title} (${activity.cycleYear})\n")
@@ -950,7 +952,8 @@ object ActivitiesDomainLogic {
         return buildString {
             append("FRONTIER DISTRICT PROGRAM & DE ACTIVITIES UPDATE (${state.selectedCycleYear})\n")
             append("From: ${state.profile.name}, ${state.profile.roleTitle}\n")
-            append("To: District Vice-Chair of Program & Frontier District Executive\n")
+            append("To: District Vice-Chair (Mandy Diana Hinkel) & Frontier DE (Abby Rose Wertman, ext. 1233)\n")
+            append("CC: District Chair (Randy Michael Harders) & District Commissioner (Andrew Rimby)\n")
             append("Date: $today\n")
             append("────────────────────────────────────────────\n\n")
             append("YEARLY ACTIVITIES READINESS (${state.selectedCycleYear})\n")

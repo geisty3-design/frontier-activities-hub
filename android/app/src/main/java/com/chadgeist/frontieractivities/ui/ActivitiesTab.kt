@@ -1674,9 +1674,9 @@ private fun ActivityPlaybookSheetContent(
                                     PdfExporter.shareOnePageBriefPdf(
                                         context = context,
                                         fileNameStem = "hmc-de-setup-${activity.id}",
-                                        eyebrow = "Hawk Mountain Council • DE Registration Setup",
+                                        eyebrow = "Beaver Family Service Center • (610) 926-3406",
                                         headline = "${activity.title} (${activity.cycleYear})",
-                                        subhead = "No-Deficit Budget & Registration Windows for Abby Wertman",
+                                        subhead = "Abby Rose Wertman (DE, ext. 1233) • Linda Preston (Acct, ext. 1212) • Victoria Krott (ext. 1210)",
                                         bodyText = brief,
                                     ).onFailure { onShowToast("Could not export DE Setup PDF") }
                                 },

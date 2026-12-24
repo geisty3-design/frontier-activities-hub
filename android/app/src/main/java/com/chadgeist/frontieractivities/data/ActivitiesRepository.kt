@@ -147,6 +147,202 @@ object ActivitiesSeedAndCodec {
         ),
     )
 
+    fun defaultLeadershipContacts(): List<LeadershipContact> = listOf(
+        // Frontier District Key 3 & Operating Committee Chairs
+        LeadershipContact(
+            id = "frontier-district-chair",
+            roleTitle = "Frontier District Chair",
+            relationship = "Frontier District Key 3",
+            personName = "Randy Michael Harders",
+            notes = "Frontier District Key 3 • District Committee & Nominating alignment",
+        ),
+        LeadershipContact(
+            id = "district-executive",
+            roleTitle = "Frontier District Executive",
+            relationship = "Frontier District & Beaver Family Service Center",
+            personName = "Abby Rose Wertman",
+            phone = "(610) 926-3406 ext. 1233",
+            notes = "Frontier Key 3 & DE • Registration setup, facility reservations, COI & accounting codes",
+        ),
+        LeadershipContact(
+            id = "district-commissioner",
+            roleTitle = "Frontier District Commissioner",
+            relationship = "Frontier District Key 3",
+            personName = "Andrew Rimby",
+            notes = "Frontier Key 3 • 2nd Wednesday Roundtable announcements & Commissioner unit word-of-mouth",
+        ),
+        LeadershipContact(
+            id = "district-vc-program",
+            roleTitle = "Frontier District Vice-Chair",
+            relationship = "Frontier District Leadership",
+            personName = "Mandy Diana Hinkel",
+            notes = "Responsible To & Supported By • Frontier District program & committee alignment",
+        ),
+        LeadershipContact(
+            id = "frontier-activities-chair",
+            roleTitle = "Activities Committee Chair",
+            relationship = "Frontier District Committee Chair",
+            personName = "Chad Geist",
+            notes = "Frontier District Activities Lead (BSA ID 14690091) • Cubs, First Aid Meet & Day Camp",
+        ),
+        LeadershipContact(
+            id = "frontier-camping-chair",
+            roleTitle = "Camping Committee Chair",
+            relationship = "Frontier District Committee Chair",
+            personName = "Rudolph Clay Mayrhofer",
+            notes = "Frontier outdoor camping partner, camporee & HMSR coordination",
+        ),
+        LeadershipContact(
+            id = "frontier-advancement-chair",
+            roleTitle = "Advancement Committee Chair",
+            relationship = "Frontier District Committee Chair",
+            personName = "Dudley Edward Snyder",
+            notes = "Rank & First Aid merit badge tie-ins for district activities",
+        ),
+        LeadershipContact(
+            id = "frontier-membership-chair",
+            roleTitle = "Membership Committee Chair",
+            relationship = "Frontier District Committee Chair",
+            personName = "Elizabeth Jane Witters",
+            notes = "Pack & Troop recruiting tie-ins and unit attendance outreach",
+        ),
+        LeadershipContact(
+            id = "frontier-training-chair",
+            roleTitle = "Training Committee Chair",
+            relationship = "Frontier District Committee Chair",
+            personName = "Andrew Clifford Heizmann",
+            notes = "YPT, SAFE, BALOO, IOLS & Short-Term Camp Administrator training readiness",
+        ),
+        LeadershipContact(
+            id = "district-ambassador",
+            roleTitle = "District Ambassador",
+            relationship = "Frontier District Promotion Partner",
+            notes = "Co-promotes flyers, social/email pushes & unit attendance drives",
+        ),
+        LeadershipContact(
+            id = "day-camp-lead",
+            roleTitle = "District Day Camp Lead",
+            relationship = "Frontier District Day Camp Partner",
+            notes = "Coordinates supplemental Day Camp operations, stations & volunteer asks",
+        ),
+
+        // Hawk Mountain Council — Beaver Family Service Center @ (610) 926-3406
+        LeadershipContact(
+            id = "council-activities-chair",
+            roleTitle = "Council Activities Chair",
+            relationship = "Hawk Mountain Council Committee",
+            notes = "18-month activity date approvals & Council Activities Committee alignment",
+        ),
+        LeadershipContact(
+            id = "hmc-ceo",
+            roleTitle = "CEO / Scout Executive",
+            relationship = "Beaver Family Service Center Staff",
+            personName = "Andrew Nam",
+            phone = "(610) 926-3406 ext. 1225",
+            notes = "Hawk Mountain Council Scout Executive; also Interim Outdoor Program Director (ext. 1225)",
+        ),
+        LeadershipContact(
+            id = "hmc-outdoor-program",
+            roleTitle = "Outdoor Program Director (Interim)",
+            relationship = "Beaver Family Service Center Staff",
+            personName = "Andrew Nam (interim)",
+            phone = "(610) 926-3406 ext. 1225",
+            notes = "Council outdoor program, camp properties & Council Activities support",
+        ),
+        LeadershipContact(
+            id = "hmc-field-director",
+            roleTitle = "Field Director",
+            relationship = "Beaver Family Service Center Staff",
+            personName = "Brennan Malenovitch",
+            phone = "(610) 926-3406 ext. 1224",
+            notes = "Field service leadership; also Interim Outreach Executive (ext. 1224)",
+        ),
+        LeadershipContact(
+            id = "hmc-accounting",
+            roleTitle = "Accounting Manager",
+            relationship = "Beaver Family Service Center Staff",
+            personName = "Linda Preston",
+            phone = "(610) 926-3406 ext. 1212",
+            notes = "Event budget accounting codes, receipts, reimbursements & no-deficit closeout",
+        ),
+        LeadershipContact(
+            id = "hmc-camping-support",
+            roleTitle = "Office Manager / Camping Support",
+            relationship = "Beaver Family Service Center Staff",
+            personName = "Cole Mitchell",
+            phone = "(610) 926-3406 ext. 1218",
+            notes = "HMSR & camp facility reservations, COI certificates & Beaver Family Service Center rooms",
+        ),
+        LeadershipContact(
+            id = "hmc-scout-shop-reg",
+            roleTitle = "Scout Shop Lead / Registration Support",
+            relationship = "Beaver Family Service Center Staff",
+            personName = "Victoria Krott",
+            phone = "(610) 926-3406 ext. 1210",
+            notes = "Black Pug / online registration setup, patches, ribbons, Pinewood kits & trophies",
+        ),
+        LeadershipContact(
+            id = "hmc-unit-growth",
+            roleTitle = "Unit Growth Executive",
+            relationship = "Beaver Family Service Center Staff",
+            personName = "Sarah Sechrist",
+            phone = "(610) 926-3406 ext. 1221",
+            notes = "Unit growth & membership support across Hawk Mountain Council",
+        ),
+        LeadershipContact(
+            id = "hmc-summer-camp",
+            roleTitle = "Black Rock DE / Summer Camp Director",
+            relationship = "Beaver Family Service Center Staff",
+            personName = "David McKeown",
+            phone = "(610) 926-3406 ext. 1217",
+            notes = "HMSR Summer Camp Director & Black Rock District Executive",
+        ),
+        LeadershipContact(
+            id = "hmc-development",
+            roleTitle = "Development Director",
+            relationship = "Beaver Family Service Center Staff",
+            personName = "Ann Brugger",
+            phone = "(610) 926-3406 ext. 1216",
+            notes = "Council development, sponsorships & community donor relations",
+        ),
+        LeadershipContact(
+            id = "hmc-outreach",
+            roleTitle = "Outreach Executive (Interim)",
+            relationship = "Beaver Family Service Center Staff",
+            personName = "Brennan Malenovitch (interim)",
+            phone = "(610) 926-3406 ext. 1224",
+            notes = "Council outreach initiatives & community partnerships",
+        ),
+    )
+
+    fun mergeAndEnrichLeadershipContacts(savedList: List<LeadershipContact>): List<LeadershipContact> {
+        val defaults = defaultLeadershipContacts()
+        if (savedList.isEmpty()) return defaults
+        val savedById = savedList.associateBy { it.id }
+        val legacyNames = setOf("Abby Wertman", "Andy Rimby")
+        val mergedDefaults = defaults.map { def ->
+            val saved = savedById[def.id]
+            if (saved == null) {
+                def
+            } else {
+                val upgradedName = if (saved.personName.isBlank() || saved.personName in legacyNames) {
+                    def.personName
+                } else {
+                    saved.personName
+                }
+                def.copy(
+                    personName = upgradedName,
+                    phone = saved.phone.ifBlank { def.phone },
+                    email = saved.email.ifBlank { def.email },
+                    notes = saved.notes.ifBlank { def.notes },
+                )
+            }
+        }
+        val defaultIds = defaults.map { it.id }.toSet()
+        val customExtras = savedList.filter { it.id !in defaultIds }
+        return mergedDefaults + customExtras
+    }
+
     fun createCleanBaselineState(): ActivitiesHubState {
         return ActivitiesHubState(
             schemaVersion = 3,
@@ -154,46 +350,7 @@ object ActivitiesSeedAndCodec {
             selectedCycleYear = 2027,
             privacyShieldActive = false,
             profile = ChairProfile(),
-            leadershipContacts = listOf(
-                LeadershipContact(
-                    id = "council-activities-chair",
-                    roleTitle = "Council Activities Chair",
-                    relationship = "Responsible To & Supported By (HMC)",
-                    notes = "18-month activity date approvals & Council Activities Committee alignment",
-                ),
-                LeadershipContact(
-                    id = "district-vc-program",
-                    roleTitle = "District Vice-Chair of Program",
-                    relationship = "Responsible To & Supported By (Frontier)",
-                    notes = "Frontier District program alignment & District Committee updates",
-                ),
-                LeadershipContact(
-                    id = "district-executive",
-                    roleTitle = "District Executive",
-                    relationship = "Responsible To & Supported By (Frontier)",
-                    personName = "Abby Wertman",
-                    notes = "Council registration setup, facility reservations, COI & accounting codes",
-                ),
-                LeadershipContact(
-                    id = "district-ambassador",
-                    roleTitle = "District Ambassador",
-                    relationship = "Promotion & Attendance Partner",
-                    notes = "Co-promotes flyers, social/email pushes & unit attendance drives",
-                ),
-                LeadershipContact(
-                    id = "day-camp-lead",
-                    roleTitle = "District Day Camp Lead",
-                    relationship = "Day Camp Operations & Activities Partner",
-                    notes = "Coordinates supplemental Day Camp operations, stations & volunteer asks",
-                ),
-                LeadershipContact(
-                    id = "district-commissioner",
-                    roleTitle = "District / Roundtable Commissioner",
-                    relationship = "Roundtable Announcements Ally",
-                    personName = "Andy Rimby",
-                    notes = "2nd Wednesday Frontier Roundtable promo & Commissioner unit word-of-mouth",
-                ),
-            ),
+            leadershipContacts = defaultLeadershipContacts(),
             frontierUnits = defaultFrontierUnits(),
             activities = buildActivitiesForYear(2027),
             teamMembers = emptyList(),
@@ -597,7 +754,9 @@ object ActivitiesSeedAndCodec {
                 roleTitle = pObj.optString("roleTitle", baseline.profile.roleTitle),
                 districtName = pObj.optString("districtName", baseline.profile.districtName),
                 councilName = pObj.optString("councilName", baseline.profile.councilName),
-                councilAddress = pObj.optString("councilAddress", baseline.profile.councilAddress),
+                councilAddress = pObj.optString("councilAddress", baseline.profile.councilAddress).let { addr ->
+                    if (addr == "5027 Pottsville Pike, Reading, PA 19605") baseline.profile.councilAddress else addr
+                },
                 termYear = pObj.optString("termYear", baseline.profile.termYear),
                 nominatingAppointedDate = pObj.optString("nominatingAppointedDate", ""),
             )
@@ -605,7 +764,7 @@ object ActivitiesSeedAndCodec {
             baseline.profile
         }
 
-        val contacts = root.optJSONArray("leadershipContacts")?.let { arr ->
+        val rawContacts = root.optJSONArray("leadershipContacts")?.let { arr ->
             buildList {
                 for (i in 0 until arr.length()) {
                     val o = arr.optJSONObject(i) ?: continue
@@ -622,7 +781,8 @@ object ActivitiesSeedAndCodec {
                     )
                 }
             }
-        }?.takeIf { it.isNotEmpty() } ?: baseline.leadershipContacts
+        }.orEmpty()
+        val contacts = mergeAndEnrichLeadershipContacts(rawContacts)
 
         val frontierUnits = root.optJSONArray("frontierUnits")?.let { arr ->
             buildList {
@@ -897,18 +1057,25 @@ object ActivitiesSeedAndCodec {
             buildList {
                 for (i in 0 until arr.length()) {
                     val o = arr.optJSONObject(i) ?: continue
-                    add(
-                        com.chadgeist.frontieractivities.util.VenuePlaybook(
-                            id = o.optString("id", "ven-$i"),
-                            name = o.optString("name", ""),
-                            address = o.optString("address", ""),
-                            capacity = o.optString("capacity", ""),
-                            rainBackup = o.optString("rainBackup", ""),
-                            coiNotes = o.optString("coiNotes", ""),
-                            nearestEr = o.optString("nearestEr", ""),
-                            notes = o.optString("notes", ""),
+                    val id = o.optString("id", "ven-$i")
+                    val rawName = o.optString("name", "")
+                    val defaultHmc = baseline.venueDirectory.firstOrNull { it.id == "ven-hmc" }
+                    if (id == "ven-hmc" && rawName == "Hawk Mountain Council Service Center" && defaultHmc != null) {
+                        add(defaultHmc)
+                    } else {
+                        add(
+                            com.chadgeist.frontieractivities.util.VenuePlaybook(
+                                id = id,
+                                name = rawName,
+                                address = o.optString("address", ""),
+                                capacity = o.optString("capacity", ""),
+                                rainBackup = o.optString("rainBackup", ""),
+                                coiNotes = o.optString("coiNotes", ""),
+                                nearestEr = o.optString("nearestEr", ""),
+                                notes = o.optString("notes", ""),
+                            )
                         )
-                    )
+                    }
                 }
             }
         }?.takeIf { it.isNotEmpty() } ?: baseline.venueDirectory
