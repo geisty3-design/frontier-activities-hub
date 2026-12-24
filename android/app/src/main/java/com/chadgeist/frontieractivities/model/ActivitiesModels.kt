@@ -5,6 +5,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import kotlin.math.ceil
 
 object ActivityTrack {
     const val CUB_SCOUTS = "CUB_SCOUTS"
@@ -62,6 +63,27 @@ object PromoStage {
     }
 }
 
+object UnitParticipationStage {
+    const val NONE = "NONE"
+    const val VERBAL_RT = "VERBAL_RT"
+    const val REGISTERED = "REGISTERED"
+    const val CHECKED_IN = "CHECKED_IN"
+
+    val ordered = listOf(NONE, VERBAL_RT, REGISTERED, CHECKED_IN)
+
+    fun label(stage: String): String = when (stage) {
+        VERBAL_RT -> "Verbal Yes (RT)"
+        REGISTERED -> "Registered ✓"
+        CHECKED_IN -> "On-Site ✓"
+        else -> "Not Signed Up"
+    }
+
+    fun next(stage: String): String {
+        val idx = ordered.indexOf(stage)
+        return if (idx < 0) VERBAL_RT else ordered[(idx + 1) % ordered.size]
+    }
+}
+
 object TeamMemberStage {
     const val PROSPECT = "PROSPECT"
     const val ASKED = "ASKED"
@@ -80,6 +102,20 @@ object TeamMemberStage {
     fun next(stage: String): String {
         val idx = ordered.indexOf(stage)
         return if (idx < 0) ASKED else ordered[(idx + 1) % ordered.size]
+    }
+}
+
+object GearToteStatus {
+    const val STORED_READY = "Stored Ready"
+    const val STAGED = "Staged / Packed"
+    const val ON_SITE = "On-Site Active"
+    const val NEEDS_RESTOCK = "Needs Restock / Repair"
+
+    val ordered = listOf(STORED_READY, STAGED, ON_SITE, NEEDS_RESTOCK)
+
+    fun next(current: String): String {
+        val idx = ordered.indexOf(current)
+        return if (idx < 0) STAGED else ordered[(idx + 1) % ordered.size]
     }
 }
 
@@ -120,6 +156,12 @@ data class LeadershipContact(
     val notes: String = "",
 )
 
+data class DistrictUnitEntry(
+    val id: String,
+    val unitLabel: String,
+    val unitType: String, // "PACK" or "TROOP"
+)
+
 data class ChecklistTask(
     val id: String,
     val title: String,
@@ -142,11 +184,15 @@ data class DistrictActivity(
     val cycleYear: Int,
     val seasonLabel: String,
     val targetDate: String = "",
+    val isOvernightEvent: Boolean = false,
     val dateLockStatus: String = DateLockStatus.NEEDS_DATE,
     val councilSubmittedDate: String = "",
     val venue: String = "",
     val registrationUrl: String = "",
     val feePerYouth: Double = 0.0,
+    val fixedCostEstimate: Double = 0.0,
+    val perScoutVariableCost: Double = 0.0,
+    val expectedYouthForBudget: Int = 40,
     val leadMemberId: String = "",
     val promoStage: String = PromoStage.NOT_STARTED,
     val promoNotes: String = "",
@@ -157,6 +203,8 @@ data class DistrictActivity(
     val budgetIncome: Double = 0.0,
     val budgetExpenses: Double = 0.0,
     val budgetNotes: String = "",
+    val unitParticipation: Map<String, String> = emptyMap(),
+    val safePreflightChecks: List<String> = emptyList(),
     val checklist: List<ChecklistTask> = emptyList(),
     val runOfShow: List<RunOfShowBlock> = emptyList(),
     val aarKeep: String = "",
@@ -174,6 +222,9 @@ data class SupportTeamMember(
     val email: String = "",
     val stage: String = TeamMemberStage.PROSPECT,
     val appointedDate: String = "",
+    val radioChannel: String = "Ch 1 HQ",
+    val arrivalTime: String = "7:45 AM",
+    val stationGearNotes: String = "",
     val notes: String = "",
 )
 
@@ -193,7 +244,17 @@ data class FirstAidPatrolScore(
         get() = (sceneSafety20 + primarySkill40 + teamwork20 + emsTransport20).coerceIn(0, 100)
 }
 
+data class MultiStationPatrolStanding(
+    val unitLabel: String,
+    val patrolName: String,
+    val stationsCompleted: Int,
+    val cumulativePoints: Int,
+    val averageScore: Double,
+    val tieBreakerClinicalPoints: Int,
+)
+
 data class FirstAidMeetState(
+    val stationName: String = "Station 1",
     val problemDurationSec: Int = 720,
     val activeScenarioTitle: String = "Scenario 1: Trail Trauma & Splinting",
     val scenarios: List<String> = listOf(
@@ -204,6 +265,7 @@ data class FirstAidMeetState(
         "Scenario 5: Anaphylaxis & Airway Triage",
     ),
     val patrolScores: List<FirstAidPatrolScore> = emptyList(),
+    val importedStationScores: Map<String, List<FirstAidPatrolScore>> = emptyMap(),
 )
 
 data class UnitEventCheckIn(
@@ -216,13 +278,56 @@ data class UnitEventCheckIn(
     val twoDeepVerified: Boolean = true,
 )
 
+data class DerbyRankHeat(
+    val id: String,
+    val rankLabel: String,
+    val timeLabel: String,
+    val status: String = "QUEUED", // QUEUED, ON_TRACK, DONE
+)
+
+data class DerbyAwardEntry(
+    val id: String,
+    val awardTitle: String,
+    val carNumber: String = "",
+    val unitLabel: String = "",
+)
+
 data class DerbyAndCheckInState(
     val carsPassedInspection: Int = 0,
     val carsInPitRepair: Int = 0,
     val heatsCompleted: Int = 0,
     val currentHeatLabel: String = "Scale & Inspection Open",
     val unitCheckIns: List<UnitEventCheckIn> = emptyList(),
+    val rankHeats: List<DerbyRankHeat> = defaultDerbyRankHeats(),
+    val awards: List<DerbyAwardEntry> = defaultDerbyAwards(),
     val lastWeatherHoldEpochMs: Long = 0L,
+)
+
+fun defaultDerbyRankHeats(): List<DerbyRankHeat> = listOf(
+    DerbyRankHeat("dh-lions", "Lions Rank Heats", "9:30 AM"),
+    DerbyRankHeat("dh-tigers", "Tigers Rank Heats", "9:55 AM"),
+    DerbyRankHeat("dh-wolves", "Wolves Rank Heats", "10:20 AM"),
+    DerbyRankHeat("dh-bears", "Bears Rank Heats", "10:45 AM"),
+    DerbyRankHeat("dh-webelos", "Webelos Rank Heats", "11:10 AM"),
+    DerbyRankHeat("dh-aol", "Arrow of Light Heats", "11:35 AM"),
+    DerbyRankHeat("dh-finals", "Frontier Grand Championship Finals", "12:00 PM"),
+)
+
+fun defaultDerbyAwards(): List<DerbyAwardEntry> = listOf(
+    DerbyAwardEntry("aw-1", "1st Place District Speed Champion"),
+    DerbyAwardEntry("aw-2", "2nd Place District Speed"),
+    DerbyAwardEntry("aw-3", "3rd Place District Speed"),
+    DerbyAwardEntry("aw-4", "Best Scout Craftsmanship"),
+    DerbyAwardEntry("aw-5", "Best Paint & Finish"),
+    DerbyAwardEntry("aw-6", "Most Creative / Original Design"),
+)
+
+data class EventGearTote(
+    val id: String,
+    val label: String,
+    val category: String,
+    val status: String = GearToteStatus.STORED_READY,
+    val holderOrLocation: String = "",
 )
 
 data class DayCampSupportItem(
@@ -260,16 +365,18 @@ data class TermChecklistItem(
 )
 
 data class ActivitiesHubState(
-    val schemaVersion: Int = 1,
+    val schemaVersion: Int = 2,
     val updatedAtEpochMs: Long = 0L,
     val selectedCycleYear: Int = 2027,
     val privacyShieldActive: Boolean = false,
     val profile: ChairProfile = ChairProfile(),
     val leadershipContacts: List<LeadershipContact> = emptyList(),
+    val frontierUnits: List<DistrictUnitEntry> = emptyList(),
     val activities: List<DistrictActivity> = emptyList(),
     val teamMembers: List<SupportTeamMember> = emptyList(),
     val firstAidMeet: FirstAidMeetState = FirstAidMeetState(),
     val derbyAndCheckIn: DerbyAndCheckInState = DerbyAndCheckInState(),
+    val gearTotes: List<EventGearTote> = emptyList(),
     val dayCampSupport: List<DayCampSupportItem> = emptyList(),
     val meetingNotes: List<MeetingNote> = emptyList(),
     val actionItems: List<CommitteeActionItem> = emptyList(),
@@ -292,10 +399,39 @@ data class HorizonAssessment(
     val meetsEighteenMonthRule: Boolean,
 )
 
+data class AutoMilestoneGate(
+    val offsetDays: Long,
+    val label: String,
+    val dueDate: LocalDate,
+    val daysFromToday: Long,
+    val isPastDue: Boolean,
+    val isSatisfied: Boolean,
+)
+
+data class BreakEvenAnalysis(
+    val exactBreakEvenPerScout: Double,
+    val recommendedFeeWithBuffer: Double,
+    val earlyBirdFee: Double,
+    val walkInLateFee: Double,
+    val totalEstimatedCost: Double,
+    val projectedNetAtRecommended: Double,
+)
+
 object ActivitiesDomainLogic {
 
     const val EIGHTEEN_MONTH_MIN_DAYS = 540L
     const val WEATHER_HOLD_DURATION_MS = 30L * 60L * 1000L
+
+    val SAFE_AND_PERMIT_ITEMS = listOf(
+        "safe-supervision" to "S • Supervision: Qualified 21+ two-deep leadership & ratio verified",
+        "safe-assessment" to "A • Assessment: Hazards, weather backup & site boundaries reviewed",
+        "safe-fitness" to "F • Fitness & Skill: Age-appropriate stations & AHMR health screening",
+        "safe-equipment" to "E • Equipment & Env: Safe gear, hydration, shade/shelter & LNT plan",
+        "permit-coi" to "Facility Reservation & Council Certificate of Insurance (COI) confirmed",
+        "permit-emt" to "Qualified Event Health Officer / EMT & First-Aid HQ designated",
+        "permit-radio" to "FRS/GMRS Radio Net & Emergency Hospital Escalation Card posted",
+        "permit-stca" to "Overnight Only: 5-Year Short-Term Camp Administrator (STCA) & NCAP compliance",
+    )
 
     fun parseIsoDate(raw: String): LocalDate? {
         val clean = raw.trim()
@@ -401,6 +537,294 @@ object ActivitiesDomainLogic {
         }
     }
 
+    /**
+     * Automatically computes backdated planning countdown gates once an event has a targetDate.
+     */
+    fun computeAutoMilestones(
+        activity: DistrictActivity,
+        today: LocalDate = LocalDate.now(),
+    ): List<AutoMilestoneGate> {
+        val target = parseIsoDate(activity.targetDate) ?: return emptyList()
+        val hasVenue = activity.venue.isNotBlank()
+        val hasRegLink = activity.registrationUrl.isNotBlank()
+        val hasPromo = activity.promoStage != PromoStage.NOT_STARTED
+        val checklistPct = if (activity.checklist.isEmpty()) 0.0
+        else activity.checklist.count { it.done }.toDouble() / activity.checklist.size.toDouble()
+        val safeReady = activity.safePreflightChecks.size >= 4
+
+        val specs = listOf(
+            Triple(540L, "-18m: Council Activities Committee Date Lock", activity.dateLockStatus == DateLockStatus.COUNCIL_LOCKED || activity.track == ActivityTrack.DAY_CAMP),
+            Triple(90L, "-90d: Venue Reservation & COI Request", hasVenue),
+            Triple(60L, "-60d: DE Council Registration Link Live", hasRegLink),
+            Triple(45L, "-45d: District Ambassador Flyer & Roundtable Push", hasPromo),
+            Triple(30L, "-30d: Patch, Ribbon & Trophy Order Cutoff", checklistPct >= 0.5),
+            Triple(14L, "-14d: Unit Headcount & Station Supply Tote Check", checklistPct >= 0.75),
+            Triple(7L, "-7d: SAFE Pre-Flight & Medical Officer Confirmed", safeReady),
+        )
+
+        return specs.map { (offset, label, satisfied) ->
+            val due = target.minusDays(offset)
+            val daysFromToday = ChronoUnit.DAYS.between(today, due)
+            AutoMilestoneGate(
+                offsetDays = offset,
+                label = label,
+                dueDate = due,
+                daysFromToday = daysFromToday,
+                isPastDue = daysFromToday < 0L && !satisfied,
+                isSatisfied = satisfied,
+            )
+        }
+    }
+
+    /**
+     * Calculates no-deficit Scouting event pricing with a 10% contingency cushion.
+     */
+    fun computeBreakEvenFee(
+        fixedCost: Double,
+        variablePerScout: Double,
+        expectedYouth: Int,
+    ): BreakEvenAnalysis {
+        val safeYouth = expectedYouth.coerceAtLeast(1)
+        val safeFixed = fixedCost.coerceAtLeast(0.0)
+        val safeVar = variablePerScout.coerceAtLeast(0.0)
+        val totalCost = safeFixed + safeVar * safeYouth
+        val exactBreakEven = totalCost / safeYouth.toDouble()
+        val buffered = ceil(exactBreakEven * 1.10)
+        val earlyBird = ceil(exactBreakEven).coerceAtLeast(buffered - 2.0).coerceAtLeast(0.0)
+        val walkIn = (buffered + 5.0)
+        val projectedNet = (buffered * safeYouth) - totalCost
+        return BreakEvenAnalysis(
+            exactBreakEvenPerScout = exactBreakEven,
+            recommendedFeeWithBuffer = buffered,
+            earlyBirdFee = earlyBird,
+            walkInLateFee = walkIn,
+            totalEstimatedCost = totalCost,
+            projectedNetAtRecommended = projectedNet,
+        )
+    }
+
+    fun buildDeRegistrationSetupBrief(
+        activity: DistrictActivity,
+        profile: ChairProfile,
+    ): String {
+        val analysis = computeBreakEvenFee(
+            fixedCost = activity.fixedCostEstimate,
+            variablePerScout = activity.perScoutVariableCost,
+            expectedYouth = activity.expectedYouthForBudget,
+        )
+        val target = parseIsoDate(activity.targetDate)
+        val regOpen = target?.minusDays(60)?.toString() ?: "60 days prior"
+        val earlyCutoff = target?.minusDays(21)?.toString() ?: "21 days prior"
+        val closeDate = target?.minusDays(5)?.toString() ?: "5 days prior"
+
+        return buildString {
+            append("HAWK MOUNTAIN COUNCIL • EVENT REGISTRATION & BUDGET SETUP SHEET\n")
+            append("District: ${profile.districtName} • Submitted by: ${profile.name} (${profile.roleTitle})\n")
+            append("To: Frontier District Executive & Council Program/Accounting\n")
+            append("────────────────────────────────────────────\n\n")
+            append("1. EVENT & CALENDAR DETAILS\n")
+            append("• Event Title: ${profile.districtName} ${activity.title} (${activity.cycleYear})\n")
+            append("• Program Track: ${ActivityTrack.label(activity.track)}\n")
+            append("• Target Date: ${activity.targetDate.ifBlank { "TBD" }} (${DateLockStatus.label(activity.dateLockStatus)})\n")
+            append("• Venue / Facility: ${activity.venue.ifBlank { "TBD" }}\n")
+            append("• Format: ${if (activity.isOvernightEvent) "Overnight Short-Term Camp (STCA Required)" else "Single-Day District Activity"}\n\n")
+            append("2. REGISTRATION WINDOWS\n")
+            append("• Registration Live Date (-60d): $regOpen\n")
+            append("• Early-Bird Cutoff (-21d): $earlyCutoff\n")
+            append("• Online Registration Close (-5d): $closeDate\n\n")
+            append("3. NO-DEFICIT BUDGET & RECOMMENDED FEE TIERS\n")
+            append("• Conservative Youth Basis: ${activity.expectedYouthForBudget} Scouts\n")
+            append("• Fixed Costs (Venue/Track/EMT/Facilities): $%.2f\n".format(activity.fixedCostEstimate))
+            append("• Variable Cost per Youth (Patch/Ribbons/Supplies): $%.2f\n".format(activity.perScoutVariableCost))
+            append("• Total Estimated Expense: $%.2f (Exact Break-Even: $%.2f / Scout)\n".format(analysis.totalEstimatedCost, analysis.exactBreakEvenPerScout))
+            append("• Recommended Regular Scout Fee (10%% cushion): $%.2f\n".format(analysis.recommendedFeeWithBuffer))
+            append("• Early-Bird Fee: $%.2f • Late / Walk-In Fee: $%.2f\n".format(analysis.earlyBirdFee, analysis.walkInLateFee))
+            append("• Projected Contingency Surplus at Basis: +$%.2f\n".format(analysis.projectedNetAtRecommended))
+            if (activity.budgetNotes.isNotBlank()) {
+                append("• Accounting / Patch Notes: ${activity.budgetNotes}\n")
+            }
+        }
+    }
+
+    fun buildUnitsToNudgeBrief(
+        activity: DistrictActivity,
+        frontierUnits: List<DistrictUnitEntry>,
+    ): String {
+        val relevantUnits = frontierUnits.filter { u ->
+            when (activity.track) {
+                ActivityTrack.CUB_SCOUTS, ActivityTrack.DAY_CAMP -> u.unitType == "PACK"
+                ActivityTrack.SCOUTS_BSA -> u.unitType == "TROOP"
+                else -> true
+            }
+        }
+        val registered = relevantUnits.filter {
+            val st = activity.unitParticipation[it.id] ?: UnitParticipationStage.NONE
+            st == UnitParticipationStage.REGISTERED || st == UnitParticipationStage.CHECKED_IN
+        }
+        val verbal = relevantUnits.filter {
+            (activity.unitParticipation[it.id] ?: UnitParticipationStage.NONE) == UnitParticipationStage.VERBAL_RT
+        }
+        val missing = relevantUnits.filter {
+            (activity.unitParticipation[it.id] ?: UnitParticipationStage.NONE) == UnitParticipationStage.NONE
+        }
+
+        return buildString {
+            append("📣 ${activity.title} (${activity.targetDate.ifBlank { "Date TBD" }}) — Frontier Attendance Pulse\n")
+            append("Registered (${registered.size}/${relevantUnits.size}): ${registered.joinToString(", ") { it.unitLabel }.ifBlank { "None yet" }}\n")
+            if (verbal.isNotEmpty()) {
+                append("Verbal Yes at RT — Need Online Reg (${verbal.size}): ${verbal.joinToString(", ") { it.unitLabel }}\n")
+            }
+            append("Units Still Needing Ambassador / Commissioner Invite (${missing.size}): ${missing.joinToString(", ") { it.unitLabel }.ifBlank { "100% of Frontier units signed up!" }}")
+        }
+    }
+
+    /**
+     * Multi-Judge First Aid Meet Offline QR Encoder & Decoder:
+     * Format: FAH1|FA|<StationName>|<Unit>~<Patrol>~<S>~<P>~<T>~<E>;...
+     */
+    fun encodeFirstAidStationQr(
+        stationName: String,
+        scores: List<FirstAidPatrolScore>,
+    ): String {
+        val cleanStation = stationName.replace(Regex("[|~;\\n]"), " ").trim().ifBlank { "Station 1" }.take(28)
+        val rows = scores.joinToString(";") { s ->
+            val u = s.unitLabel.replace(Regex("[|~;\\n]"), " ").trim().take(18)
+            val p = s.patrolName.replace(Regex("[|~;\\n]"), " ").trim().take(20)
+            "$u~$p~${s.sceneSafety20}~${s.primarySkill40}~${s.teamwork20}~${s.emsTransport20}"
+        }
+        return "FAH1|FA|$cleanStation|$rows"
+    }
+
+    fun parseFirstAidStationQr(raw: String): Pair<String, List<FirstAidPatrolScore>>? {
+        val trimmed = raw.trim()
+        if (!trimmed.startsWith("FAH1|FA|")) return null
+        val parts = trimmed.split("|")
+        if (parts.size < 4) return null
+        val stationName = parts[2].trim().ifBlank { "Imported Station" }
+        val rowsRaw = parts[3].trim()
+        if (rowsRaw.isBlank()) return stationName to emptyList()
+
+        val parsed = rowsRaw.split(";").mapNotNull { entry ->
+            val fields = entry.split("~")
+            if (fields.size < 6) return@mapNotNull null
+            val unit = fields[0].trim()
+            val patrol = fields[1].trim()
+            if (patrol.isBlank()) return@mapNotNull null
+            FirstAidPatrolScore(
+                id = "imp-${stationName.hashCode()}-$unit-$patrol",
+                unitLabel = unit.ifBlank { "Troop" },
+                patrolName = patrol,
+                scenarioTitle = stationName,
+                sceneSafety20 = fields[2].toIntOrNull()?.coerceIn(0, 20) ?: 0,
+                primarySkill40 = fields[3].toIntOrNull()?.coerceIn(0, 40) ?: 0,
+                teamwork20 = fields[4].toIntOrNull()?.coerceIn(0, 20) ?: 0,
+                emsTransport20 = fields[5].toIntOrNull()?.coerceIn(0, 20) ?: 0,
+            )
+        }
+        return stationName to parsed
+    }
+
+    fun computeMultiStationStandings(
+        firstAidState: FirstAidMeetState,
+    ): List<MultiStationPatrolStanding> {
+        val mergedByStation = linkedMapOf<String, List<FirstAidPatrolScore>>()
+        if (firstAidState.patrolScores.isNotEmpty()) {
+            mergedByStation[firstAidState.stationName.ifBlank { "My Station" }] = firstAidState.patrolScores
+        }
+        firstAidState.importedStationScores.forEach { (st, list) ->
+            if (list.isNotEmpty()) mergedByStation[st] = list
+        }
+
+        data class Acc(
+            val unitLabel: String,
+            val patrolName: String,
+            var stations: Int = 0,
+            var totalPts: Int = 0,
+            var clinicalTieBreak: Int = 0,
+        )
+
+        val buckets = linkedMapOf<String, Acc>()
+        mergedByStation.values.forEach { scoreList ->
+            scoreList.forEach { sc ->
+                val key = "${sc.unitLabel.trim().lowercase()}::${sc.patrolName.trim().lowercase()}"
+                val acc = buckets.getOrPut(key) { Acc(sc.unitLabel.trim(), sc.patrolName.trim()) }
+                acc.stations += 1
+                acc.totalPts += sc.totalScore
+                acc.clinicalTieBreak += (sc.primarySkill40 + sc.sceneSafety20)
+            }
+        }
+
+        return buckets.values
+            .map { acc ->
+                MultiStationPatrolStanding(
+                    unitLabel = acc.unitLabel,
+                    patrolName = acc.patrolName,
+                    stationsCompleted = acc.stations,
+                    cumulativePoints = acc.totalPts,
+                    averageScore = if (acc.stations > 0) acc.totalPts.toDouble() / acc.stations.toDouble() else 0.0,
+                    tieBreakerClinicalPoints = acc.clinicalTieBreak,
+                )
+            }
+            .sortedWith(
+                compareByDescending<MultiStationPatrolStanding> { it.cumulativePoints }
+                    .thenByDescending { it.tieBreakerClinicalPoints }
+                    .thenBy { it.unitLabel }
+            )
+    }
+
+    fun buildDerbyAwardsMcScript(
+        districtName: String,
+        year: Int,
+        carsInspected: Int,
+        heatsCompleted: Int,
+        awards: List<DerbyAwardEntry>,
+    ): String = buildString {
+        append("🏁 ${districtName.uppercase()} PINEWOOD DERBY ($year) — CLOSING AWARDS MC SCRIPT\n")
+        append("Zero Youth PII • Announce by Car # & Pack # Only\n")
+        append("────────────────────────────────────────────\n\n")
+        append("OPENING THANK-YOU:\n")
+        append("\"Thank you Cub Scouts, families, Den Leaders, and our Frontier Ad-Hoc Activities Support Team! Today we inspected $carsInspected cars and raced $heatsCompleted heats of great sportsmanship.\"\n\n")
+        append("OFFICIAL TROPHY & RIBBON CALLOUTS:\n")
+        awards.forEach { aw ->
+            val winner = if (aw.carNumber.isNotBlank() || aw.unitLabel.isNotBlank()) {
+                "Car #${aw.carNumber.ifBlank { "—" }} (${aw.unitLabel.ifBlank { "Pack —" }})"
+            } else {
+                "[Pending Entry]"
+            }
+            append("• ${aw.awardTitle}: $winner\n")
+        }
+        append("\nSAFE HOME CLOSING:\n")
+        append("\"Please pick up impounded cars by Pack table and help us leave our host hall cleaner than we found it!\"")
+    }
+
+    fun buildVolunteerStationBriefing(
+        member: SupportTeamMember,
+        activity: DistrictActivity?,
+        profile: ChairProfile,
+    ): String = buildString {
+        append("FRONTIER DISTRICT • VOLUNTEER STATION BRIEFING CARD\n")
+        append("${profile.councilName} • ${profile.districtName}\n")
+        append("────────────────────────────────────────────\n\n")
+        append("VOLUNTEER & ASSIGNMENT\n")
+        append("• Name: ${member.name}\n")
+        append("• Focus Track: ${ActivityTrack.label(member.focusTrack)}\n")
+        append("• Event Role: ${member.roleTitle}\n")
+        if (activity != null) {
+            append("• Assigned Event: ${activity.title} (${activity.targetDate.ifBlank { "Date TBD" }})\n")
+            append("• Venue: ${activity.venue.ifBlank { "Location TBD" }}\n")
+        }
+        append("\nEVENT-DAY LOGISTICS & COMMS\n")
+        append("• Staff Arrival & Check-In: ${member.arrivalTime.ifBlank { "7:45 AM" }} at Event HQ\n")
+        append("• Walkie-Talkie FRS Channel: ${member.radioChannel.ifBlank { "Ch 1 HQ" }} (Ch 3 = Medical / EMT)\n")
+        append("• District Activities Lead: ${profile.name}\n")
+        if (member.stationGearNotes.isNotBlank()) {
+            append("\nSTATION SUPPLIES & NOTES\n")
+            append("• ${member.stationGearNotes}\n")
+        }
+        append("\nSAFETY REMINDER\n")
+        append("• Maintain Scouting America two-deep leadership & no 1-on-1 youth contact at all stations. Report any injury or thunder immediately to Ch 1 HQ / Ch 3 Medical.")
+    }
+
     fun shiftClockLabel(rawTime: String, shiftMinutes: Int): String {
         val regex = Regex("""^(\d{1,2}):(\d{2})\s*([AaPp][Mm])?$""")
         val match = regex.matchEntire(rawTime.trim()) ?: return rawTime
@@ -493,9 +917,12 @@ object ActivitiesDomainLogic {
             val openDayCamp = state.dayCampSupport.count { it.status != "COVERED" }
             append("• District Day Camp Support Requests: ${state.dayCampSupport.size - openDayCamp}/${state.dayCampSupport.size} covered\n")
 
-            append("\n3. DISTRICT AMBASSADOR PROMOTION PIPELINE\n")
+            append("\n3. DISTRICT AMBASSADOR PROMOTION & UNIT SIGN-UPS\n")
             cycleEvents.filter { it.cycleYear == state.selectedCycleYear }.forEach { act ->
-                append("• ${act.title}: ${PromoStage.label(act.promoStage)}\n")
+                val regUnits = act.unitParticipation.values.count {
+                    it == UnitParticipationStage.REGISTERED || it == UnitParticipationStage.CHECKED_IN
+                }
+                append("• ${act.title}: ${PromoStage.label(act.promoStage)} • $regUnits Frontier unit(s) registered\n")
             }
 
             val openActions = state.actionItems.filter { !it.done }
@@ -528,8 +955,11 @@ object ActivitiesDomainLogic {
             yearEvents.forEach { act ->
                 val doneTasks = act.checklist.count { it.done }
                 val totalTasks = act.checklist.size
+                val regUnits = act.unitParticipation.values.count {
+                    it == UnitParticipationStage.REGISTERED || it == UnitParticipationStage.CHECKED_IN
+                }
                 val dateLabel = act.targetDate.ifBlank { "Date TBD" }
-                append("• ${act.title} [$dateLabel]: $doneTasks/$totalTasks checklist items • Promo: ${PromoStage.label(act.promoStage)}\n")
+                append("• ${act.title} [$dateLabel]: $doneTasks/$totalTasks playbook • $regUnits units reg • ${PromoStage.label(act.promoStage)}\n")
             }
             append("\nAD-HOC SUPPORT TEAM BY FOCUS TRACK\n")
             append("• Cub Scouts (Fall / Pinewood Derby / Spring): ${cubTeam.size} member(s)\n")
@@ -574,6 +1004,36 @@ object ActivitiesDomainLogic {
             append("LOCATION:$cleanVenue\r\n")
             append("DESCRIPTION:${ActivityTrack.label(activity.track)} • ${DateLockStatus.label(activity.dateLockStatus)}\r\n")
             append("END:VEVENT\r\n")
+            append("END:VCALENDAR\r\n")
+        }
+    }
+
+    fun buildMultiEventDistrictIcs(
+        activities: List<DistrictActivity>,
+        districtName: String,
+    ): String {
+        val scheduled = activities.mapNotNull { act ->
+            parseIsoDate(act.targetDate)?.let { act to it }
+        }.sortedBy { it.second }
+
+        return buildString {
+            append("BEGIN:VCALENDAR\r\n")
+            append("VERSION:2.0\r\n")
+            append("PRODID:-//Frontier Activities Hub//Hawk Mountain Council//EN\r\n")
+            scheduled.forEach { (act, date) ->
+                val dtStart = date.format(DateTimeFormatter.BASIC_ISO_DATE)
+                val dtEnd = date.plusDays(1).format(DateTimeFormatter.BASIC_ISO_DATE)
+                val cleanTitle = act.title.replace("\n", " ")
+                val cleanVenue = act.venue.ifBlank { "$districtName • Hawk Mountain Council" }.replace("\n", " ")
+                append("BEGIN:VEVENT\r\n")
+                append("UID:${act.id}@frontieractivities.chadgeist.com\r\n")
+                append("DTSTART;VALUE=DATE:$dtStart\r\n")
+                append("DTEND;VALUE=DATE:$dtEnd\r\n")
+                append("SUMMARY:$districtName: $cleanTitle\r\n")
+                append("LOCATION:$cleanVenue\r\n")
+                append("DESCRIPTION:${ActivityTrack.label(act.track)} • ${DateLockStatus.label(act.dateLockStatus)}\r\n")
+                append("END:VEVENT\r\n")
+            }
             append("END:VCALENDAR\r\n")
         }
     }

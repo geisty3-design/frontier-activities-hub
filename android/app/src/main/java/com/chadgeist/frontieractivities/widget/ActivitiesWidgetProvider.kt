@@ -28,14 +28,19 @@ class ActivitiesWidgetProvider : AppWidgetProvider() {
         super.onReceive(context, intent)
         if (intent.action == ACTION_WIDGET_WEATHER_HOLD) {
             runCatching {
+                val now = System.currentTimeMillis()
                 val repo = ActivitiesRepository(context)
                 val cur = repo.loadState()
                 repo.saveState(
                     cur.copy(
                         derbyAndCheckIn = cur.derbyAndCheckIn.copy(
-                            lastWeatherHoldEpochMs = System.currentTimeMillis()
+                            lastWeatherHoldEpochMs = now
                         )
                     )
+                )
+                com.chadgeist.frontieractivities.util.EventTimerNotificationHelper.syncWeatherHoldNotification(
+                    context,
+                    now,
                 )
             }
             refreshAllWidgets(context)

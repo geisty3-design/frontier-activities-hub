@@ -7,6 +7,25 @@ import org.json.JSONObject
 
 object ActivitiesSeedAndCodec {
 
+    fun defaultFrontierUnits(): List<DistrictUnitEntry> = listOf(
+        DistrictUnitEntry("pack-307", "Pack 307", "PACK"),
+        DistrictUnitEntry("pack-333", "Pack 333", "PACK"),
+        DistrictUnitEntry("pack-358", "Pack 358", "PACK"),
+        DistrictUnitEntry("pack-585", "Pack 585", "PACK"),
+        DistrictUnitEntry("troop-358", "Troop 358", "TROOP"),
+        DistrictUnitEntry("troop-585", "Troop 585", "TROOP"),
+        DistrictUnitEntry("troop-377", "Troop 377", "TROOP"),
+    )
+
+    fun defaultGearTotes(): List<EventGearTote> = listOf(
+        EventGearTote("tote-track", "District Pinewood Derby Track & Electronic Timer", "Pinewood Derby"),
+        EventGearTote("tote-scale", "Calibrated 5.00 oz Digital Scale & Official Size Box", "Pinewood Derby"),
+        EventGearTote("tote-fa-1", "First Aid Meet Scenario Packets, Splints & Moulage Totes", "First Aid Meet"),
+        EventGearTote("tote-hq", "Frontier HQ Registration Canopy, Tablecloth & Banner", "All Events"),
+        EventGearTote("tote-radios", "FRS/GMRS Walkie-Talkie 6-Pack & Chargers", "Safety & Comms"),
+        EventGearTote("tote-awards", "Blank Ribbons, Clipboards & Patch Distribution Box", "Awards"),
+    )
+
     fun buildActivitiesForYear(year: Int): List<DistrictActivity> = listOf(
         DistrictActivity(
             id = "cub-fall-$year",
@@ -18,11 +37,12 @@ object ActivitiesSeedAndCodec {
             dateLockStatus = DateLockStatus.NEEDS_DATE,
             checklist = listOf(
                 ChecklistTask("cf-1-$year", "Select date ≥18 months ahead via Council Activities Committee"),
-                ChecklistTask("cf-2-$year", "Confirm outdoor site / camp facility reservation"),
+                ChecklistTask("cf-2-$year", "Confirm outdoor site / camp facility reservation & COI"),
                 ChecklistTask("cf-3-$year", "Recruit Cub Scout Fall Event Lead & station volunteers"),
-                ChecklistTask("cf-4-$year", "Send flyer & registration link to District Ambassador"),
-                ChecklistTask("cf-5-$year", "Verify Scouting America SAFE pre-flight & medical officer"),
-                ChecklistTask("cf-6-$year", "Log attendance & After-Action notes for Council report"),
+                ChecklistTask("cf-4-$year", "Submit DE registration & no-deficit budget sheet to Abby"),
+                ChecklistTask("cf-5-$year", "Send flyer & registration link to District Ambassador"),
+                ChecklistTask("cf-6-$year", "Verify Scouting America SAFE pre-flight & medical officer"),
+                ChecklistTask("cf-7-$year", "Log attendance & After-Action notes for Council report"),
             ),
             runOfShow = listOf(
                 RunOfShowBlock("cf-ros-1-$year", "8:00 AM", "Staff Arrival & Station Setup", "Activities Team"),
@@ -42,17 +62,17 @@ object ActivitiesSeedAndCodec {
             dateLockStatus = DateLockStatus.NEEDS_DATE,
             checklist = listOf(
                 ChecklistTask("pw-1-$year", "Lock date ≥18 months out with Council Activities Committee"),
-                ChecklistTask("pw-2-$year", "Reserve gymnasium / hall with PA sound & pit tables"),
-                ChecklistTask("pw-3-$year", "Confirm track, electronic timer & calibrated 5.0 oz scale"),
+                ChecklistTask("pw-2-$year", "Reserve gymnasium / hall with PA sound, pit tables & COI"),
+                ChecklistTask("pw-3-$year", "Confirm track, electronic timer & calibrated 5.00 oz scale"),
                 ChecklistTask("pw-4-$year", "Publish official Frontier Pinewood rules to Packs & Ambassador"),
-                ChecklistTask("pw-5-$year", "Order trophies, ribbons & patches within event budget"),
+                ChecklistTask("pw-5-$year", "Order trophies, ribbons & patches within break-even budget"),
                 ChecklistTask("pw-6-$year", "Staff inspection table, pit repair crew & race control"),
             ),
             runOfShow = listOf(
                 RunOfShowBlock("pw-ros-1-$year", "7:30 AM", "Track Assembly & Timer Calibration", "Track Crew"),
                 RunOfShowBlock("pw-ros-2-$year", "8:30 AM", "Weigh-In, Inspection & Car Impound", "Inspection Lead"),
                 RunOfShowBlock("pw-ros-3-$year", "9:30 AM", "Opening Ceremony & Rank Heats Begin", "Race MC"),
-                RunOfShowBlock("pw-ros-4-$year", "11:30 AM", "District Championship Finals & Design Awards", "Activities Lead"),
+                RunOfShowBlock("pw-ros-4-$year", "11:45 AM", "District Championship Finals & Design Judging", "Activities Lead"),
                 RunOfShowBlock("pw-ros-5-$year", "12:15 PM", "Trophy Presentation & Track Breakdown", "All Staff"),
             ),
         ),
@@ -93,14 +113,14 @@ object ActivitiesSeedAndCodec {
                 ChecklistTask("fa-3-$year", "Draft 4–5 sealed medical scenarios & 100-pt judge rubrics"),
                 ChecklistTask("fa-4-$year", "Recruit EMT / nurse / medical Scouter station judges"),
                 ChecklistTask("fa-5-$year", "Drive Troop patrol sign-ups with District Ambassador & Roundtable"),
-                ChecklistTask("fa-6-$year", "Prepare patrol ribbons/plaques & digital/printed score sheets"),
+                ChecklistTask("fa-6-$year", "Prepare patrol ribbons/plaques & QR multi-station tabulation"),
             ),
             runOfShow = listOf(
                 RunOfShowBlock("fa-ros-1-$year", "7:45 AM", "Judge Briefing & Rubric Calibration", "Chief Judge"),
                 RunOfShowBlock("fa-ros-2-$year", "8:30 AM", "Troop & Patrol Check-In + First-Aid Kit Check", "HQ Desk"),
                 RunOfShowBlock("fa-ros-3-$year", "9:00 AM", "Opening & Scenario #1–#3 Timed Problems", "Floor Marshal"),
-                RunOfShowBlock("fa-ros-4-$year", "11:00 AM", "Scenario #4–#5 & Mass-Casualty Tie-Breaker", "Judges"),
-                RunOfShowBlock("fa-ros-5-$year", "12:00 PM", "Score Audit, Top Patrol Awards & Debrief", "Activities Lead"),
+                RunOfShowBlock("fa-ros-4-$year", "11:00 AM", "Scenario #4–#5 & QR Multi-Station Score Merge", "Judges"),
+                RunOfShowBlock("fa-ros-5-$year", "12:00 PM", "Top Patrol Awards & Scenario Debrief", "Activities Lead"),
             ),
         ),
         DistrictActivity(
@@ -129,7 +149,7 @@ object ActivitiesSeedAndCodec {
 
     fun createCleanBaselineState(): ActivitiesHubState {
         return ActivitiesHubState(
-            schemaVersion = 1,
+            schemaVersion = 2,
             updatedAtEpochMs = System.currentTimeMillis(),
             selectedCycleYear = 2027,
             privacyShieldActive = false,
@@ -139,14 +159,12 @@ object ActivitiesSeedAndCodec {
                     id = "council-activities-chair",
                     roleTitle = "Council Activities Chair",
                     relationship = "Responsible To & Supported By (HMC)",
-                    personName = "",
                     notes = "18-month activity date approvals & Council Activities Committee alignment",
                 ),
                 LeadershipContact(
                     id = "district-vc-program",
                     roleTitle = "District Vice-Chair of Program",
                     relationship = "Responsible To & Supported By (Frontier)",
-                    personName = "",
                     notes = "Frontier District program alignment & District Committee updates",
                 ),
                 LeadershipContact(
@@ -154,20 +172,18 @@ object ActivitiesSeedAndCodec {
                     roleTitle = "District Executive",
                     relationship = "Responsible To & Supported By (Frontier)",
                     personName = "Abby Wertman",
-                    notes = "Council registration setup, facility reservations & accounting codes",
+                    notes = "Council registration setup, facility reservations, COI & accounting codes",
                 ),
                 LeadershipContact(
                     id = "district-ambassador",
                     roleTitle = "District Ambassador",
                     relationship = "Promotion & Attendance Partner",
-                    personName = "",
                     notes = "Co-promotes flyers, social/email pushes & unit attendance drives",
                 ),
                 LeadershipContact(
                     id = "day-camp-lead",
                     roleTitle = "District Day Camp Lead",
                     relationship = "Day Camp Operations & Activities Partner",
-                    personName = "",
                     notes = "Coordinates supplemental Day Camp operations, stations & volunteer asks",
                 ),
                 LeadershipContact(
@@ -178,10 +194,12 @@ object ActivitiesSeedAndCodec {
                     notes = "2nd Wednesday Frontier Roundtable promo & Commissioner unit word-of-mouth",
                 ),
             ),
+            frontierUnits = defaultFrontierUnits(),
             activities = buildActivitiesForYear(2027),
             teamMembers = emptyList(),
             firstAidMeet = FirstAidMeetState(),
             derbyAndCheckIn = DerbyAndCheckInState(),
+            gearTotes = defaultGearTotes(),
             dayCampSupport = listOf(
                 DayCampSupportItem(
                     id = "dc-sup-1",
@@ -239,6 +257,7 @@ object ActivitiesSeedAndCodec {
         val clean = createCleanBaselineState()
         return clean.copy(
             selectedCycleYear = source.selectedCycleYear,
+            frontierUnits = source.frontierUnits,
             profile = ChairProfile(
                 name = "",
                 bsaId = "",
@@ -253,7 +272,7 @@ object ActivitiesSeedAndCodec {
 
     fun encodeToJson(state: ActivitiesHubState): String {
         val root = JSONObject()
-        root.put("schemaVersion", state.schemaVersion)
+        root.put("schemaVersion", 2)
         root.put("updatedAtEpochMs", state.updatedAtEpochMs)
         root.put("selectedCycleYear", state.selectedCycleYear)
         root.put("privacyShieldActive", state.privacyShieldActive)
@@ -283,6 +302,16 @@ object ActivitiesSeedAndCodec {
             }
         })
 
+        root.put("frontierUnits", JSONArray().apply {
+            state.frontierUnits.forEach { u ->
+                put(JSONObject().apply {
+                    put("id", u.id)
+                    put("unitLabel", u.unitLabel)
+                    put("unitType", u.unitType)
+                })
+            }
+        })
+
         root.put("activities", JSONArray().apply {
             state.activities.forEach { a ->
                 put(JSONObject().apply {
@@ -293,11 +322,15 @@ object ActivitiesSeedAndCodec {
                     put("cycleYear", a.cycleYear)
                     put("seasonLabel", a.seasonLabel)
                     put("targetDate", a.targetDate)
+                    put("isOvernightEvent", a.isOvernightEvent)
                     put("dateLockStatus", a.dateLockStatus)
                     put("councilSubmittedDate", a.councilSubmittedDate)
                     put("venue", a.venue)
                     put("registrationUrl", a.registrationUrl)
                     put("feePerYouth", a.feePerYouth)
+                    put("fixedCostEstimate", a.fixedCostEstimate)
+                    put("perScoutVariableCost", a.perScoutVariableCost)
+                    put("expectedYouthForBudget", a.expectedYouthForBudget)
                     put("leadMemberId", a.leadMemberId)
                     put("promoStage", a.promoStage)
                     put("promoNotes", a.promoNotes)
@@ -311,6 +344,12 @@ object ActivitiesSeedAndCodec {
                     put("aarKeep", a.aarKeep)
                     put("aarFix", a.aarFix)
                     put("aarNotes", a.aarNotes)
+                    put("unitParticipation", JSONObject().apply {
+                        a.unitParticipation.forEach { (k, v) -> put(k, v) }
+                    })
+                    put("safePreflightChecks", JSONArray().apply {
+                        a.safePreflightChecks.forEach { put(it) }
+                    })
                     put("checklist", JSONArray().apply {
                         a.checklist.forEach { t ->
                             put(JSONObject().apply {
@@ -347,31 +386,25 @@ object ActivitiesSeedAndCodec {
                     put("email", m.email)
                     put("stage", m.stage)
                     put("appointedDate", m.appointedDate)
+                    put("radioChannel", m.radioChannel)
+                    put("arrivalTime", m.arrivalTime)
+                    put("stationGearNotes", m.stationGearNotes)
                     put("notes", m.notes)
                 })
             }
         })
 
         root.put("firstAidMeet", JSONObject().apply {
+            put("stationName", state.firstAidMeet.stationName)
             put("problemDurationSec", state.firstAidMeet.problemDurationSec)
             put("activeScenarioTitle", state.firstAidMeet.activeScenarioTitle)
             put("scenarios", JSONArray().apply {
                 state.firstAidMeet.scenarios.forEach { put(it) }
             })
-            put("patrolScores", JSONArray().apply {
-                state.firstAidMeet.patrolScores.forEach { s ->
-                    put(JSONObject().apply {
-                        put("id", s.id)
-                        put("unitLabel", s.unitLabel)
-                        put("patrolName", s.patrolName)
-                        put("scenarioTitle", s.scenarioTitle)
-                        put("sceneSafety20", s.sceneSafety20)
-                        put("primarySkill40", s.primarySkill40)
-                        put("teamwork20", s.teamwork20)
-                        put("emsTransport20", s.emsTransport20)
-                        put("judgeNotes", s.judgeNotes)
-                        put("scoredAtDate", s.scoredAtDate)
-                    })
+            put("patrolScores", encodeScoreArray(state.firstAidMeet.patrolScores))
+            put("importedStationScores", JSONObject().apply {
+                state.firstAidMeet.importedStationScores.forEach { (st, list) ->
+                    put(st, encodeScoreArray(list))
                 }
             })
         })
@@ -395,6 +428,38 @@ object ActivitiesSeedAndCodec {
                     })
                 }
             })
+            put("rankHeats", JSONArray().apply {
+                state.derbyAndCheckIn.rankHeats.forEach { h ->
+                    put(JSONObject().apply {
+                        put("id", h.id)
+                        put("rankLabel", h.rankLabel)
+                        put("timeLabel", h.timeLabel)
+                        put("status", h.status)
+                    })
+                }
+            })
+            put("awards", JSONArray().apply {
+                state.derbyAndCheckIn.awards.forEach { aw ->
+                    put(JSONObject().apply {
+                        put("id", aw.id)
+                        put("awardTitle", aw.awardTitle)
+                        put("carNumber", aw.carNumber)
+                        put("unitLabel", aw.unitLabel)
+                    })
+                }
+            })
+        })
+
+        root.put("gearTotes", JSONArray().apply {
+            state.gearTotes.forEach { g ->
+                put(JSONObject().apply {
+                    put("id", g.id)
+                    put("label", g.label)
+                    put("category", g.category)
+                    put("status", g.status)
+                    put("holderOrLocation", g.holderOrLocation)
+                })
+            }
         })
 
         root.put("dayCampSupport", JSONArray().apply {
@@ -450,6 +515,46 @@ object ActivitiesSeedAndCodec {
         return root.toString(2)
     }
 
+    private fun encodeScoreArray(scores: List<FirstAidPatrolScore>): JSONArray = JSONArray().apply {
+        scores.forEach { s ->
+            put(JSONObject().apply {
+                put("id", s.id)
+                put("unitLabel", s.unitLabel)
+                put("patrolName", s.patrolName)
+                put("scenarioTitle", s.scenarioTitle)
+                put("sceneSafety20", s.sceneSafety20)
+                put("primarySkill40", s.primarySkill40)
+                put("teamwork20", s.teamwork20)
+                put("emsTransport20", s.emsTransport20)
+                put("judgeNotes", s.judgeNotes)
+                put("scoredAtDate", s.scoredAtDate)
+            })
+        }
+    }
+
+    private fun decodeScoreArray(pArr: JSONArray?): List<FirstAidPatrolScore> {
+        if (pArr == null) return emptyList()
+        return buildList {
+            for (i in 0 until pArr.length()) {
+                val o = pArr.optJSONObject(i) ?: continue
+                add(
+                    FirstAidPatrolScore(
+                        id = o.optString("id", "fa-score-$i"),
+                        unitLabel = o.optString("unitLabel", ""),
+                        patrolName = o.optString("patrolName", ""),
+                        scenarioTitle = o.optString("scenarioTitle", ""),
+                        sceneSafety20 = o.optInt("sceneSafety20", 0),
+                        primarySkill40 = o.optInt("primarySkill40", 0),
+                        teamwork20 = o.optInt("teamwork20", 0),
+                        emsTransport20 = o.optInt("emsTransport20", 0),
+                        judgeNotes = o.optString("judgeNotes", ""),
+                        scoredAtDate = o.optString("scoredAtDate", ""),
+                    )
+                )
+            }
+        }
+    }
+
     fun decodeFromJson(raw: String): ActivitiesHubState {
         val baseline = createCleanBaselineState()
         val root = JSONObject(raw)
@@ -489,6 +594,21 @@ object ActivitiesSeedAndCodec {
             }
         }?.takeIf { it.isNotEmpty() } ?: baseline.leadershipContacts
 
+        val frontierUnits = root.optJSONArray("frontierUnits")?.let { arr ->
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    add(
+                        DistrictUnitEntry(
+                            id = o.optString("id", "unit-$i"),
+                            unitLabel = o.optString("unitLabel", ""),
+                            unitType = o.optString("unitType", "PACK"),
+                        )
+                    )
+                }
+            }
+        }?.takeIf { it.isNotEmpty() } ?: baseline.frontierUnits
+
         val activities = root.optJSONArray("activities")?.let { arr ->
             buildList {
                 for (i in 0 until arr.length()) {
@@ -525,6 +645,24 @@ object ActivitiesSeedAndCodec {
                         }
                     } ?: emptyList()
 
+                    val participation = mutableMapOf<String, String>()
+                    o.optJSONObject("unitParticipation")?.let { uObj ->
+                        val keys = uObj.keys()
+                        while (keys.hasNext()) {
+                            val k = keys.next()
+                            participation[k] = uObj.optString(k, UnitParticipationStage.NONE)
+                        }
+                    }
+
+                    val safeChecks = o.optJSONArray("safePreflightChecks")?.let { sArr ->
+                        buildList {
+                            for (j in 0 until sArr.length()) {
+                                val v = sArr.optString(j, "")
+                                if (v.isNotBlank()) add(v)
+                            }
+                        }
+                    } ?: emptyList()
+
                     add(
                         DistrictActivity(
                             id = o.optString("id", "act-$i"),
@@ -534,11 +672,15 @@ object ActivitiesSeedAndCodec {
                             cycleYear = o.optInt("cycleYear", 2027),
                             seasonLabel = o.optString("seasonLabel", "Fall"),
                             targetDate = o.optString("targetDate", ""),
+                            isOvernightEvent = o.optBoolean("isOvernightEvent", false),
                             dateLockStatus = o.optString("dateLockStatus", DateLockStatus.NEEDS_DATE),
                             councilSubmittedDate = o.optString("councilSubmittedDate", ""),
                             venue = o.optString("venue", ""),
                             registrationUrl = o.optString("registrationUrl", ""),
                             feePerYouth = o.optDouble("feePerYouth", 0.0),
+                            fixedCostEstimate = o.optDouble("fixedCostEstimate", 0.0),
+                            perScoutVariableCost = o.optDouble("perScoutVariableCost", 0.0),
+                            expectedYouthForBudget = o.optInt("expectedYouthForBudget", 40),
                             leadMemberId = o.optString("leadMemberId", ""),
                             promoStage = o.optString("promoStage", PromoStage.NOT_STARTED),
                             promoNotes = o.optString("promoNotes", ""),
@@ -549,6 +691,8 @@ object ActivitiesSeedAndCodec {
                             budgetIncome = o.optDouble("budgetIncome", 0.0),
                             budgetExpenses = o.optDouble("budgetExpenses", 0.0),
                             budgetNotes = o.optString("budgetNotes", ""),
+                            unitParticipation = participation,
+                            safePreflightChecks = safeChecks,
                             checklist = checklist,
                             runOfShow = runOfShow,
                             aarKeep = o.optString("aarKeep", ""),
@@ -575,6 +719,9 @@ object ActivitiesSeedAndCodec {
                             email = o.optString("email", ""),
                             stage = o.optString("stage", TeamMemberStage.PROSPECT),
                             appointedDate = o.optString("appointedDate", ""),
+                            radioChannel = o.optString("radioChannel", "Ch 1 HQ"),
+                            arrivalTime = o.optString("arrivalTime", "7:45 AM"),
+                            stationGearNotes = o.optString("stationGearNotes", ""),
                             notes = o.optString("notes", ""),
                         )
                     )
@@ -593,33 +740,22 @@ object ActivitiesSeedAndCodec {
                 }
             }?.takeIf { it.isNotEmpty() } ?: baseline.firstAidMeet.scenarios
 
-            val scores = faObj.optJSONArray("patrolScores")?.let { pArr ->
-                buildList {
-                    for (i in 0 until pArr.length()) {
-                        val o = pArr.optJSONObject(i) ?: continue
-                        add(
-                            FirstAidPatrolScore(
-                                id = o.optString("id", "fa-score-$i"),
-                                unitLabel = o.optString("unitLabel", ""),
-                                patrolName = o.optString("patrolName", ""),
-                                scenarioTitle = o.optString("scenarioTitle", ""),
-                                sceneSafety20 = o.optInt("sceneSafety20", 0),
-                                primarySkill40 = o.optInt("primarySkill40", 0),
-                                teamwork20 = o.optInt("teamwork20", 0),
-                                emsTransport20 = o.optInt("emsTransport20", 0),
-                                judgeNotes = o.optString("judgeNotes", ""),
-                                scoredAtDate = o.optString("scoredAtDate", ""),
-                            )
-                        )
-                    }
+            val importedMap = linkedMapOf<String, List<FirstAidPatrolScore>>()
+            faObj.optJSONObject("importedStationScores")?.let { impObj ->
+                val keys = impObj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    importedMap[k] = decodeScoreArray(impObj.optJSONArray(k))
                 }
-            } ?: emptyList()
+            }
 
             FirstAidMeetState(
+                stationName = faObj.optString("stationName", "Station 1"),
                 problemDurationSec = faObj.optInt("problemDurationSec", 720),
                 activeScenarioTitle = faObj.optString("activeScenarioTitle", scenarios.first()),
                 scenarios = scenarios,
-                patrolScores = scores,
+                patrolScores = decodeScoreArray(faObj.optJSONArray("patrolScores")),
+                importedStationScores = importedMap,
             )
         } else {
             baseline.firstAidMeet
@@ -646,17 +782,68 @@ object ActivitiesSeedAndCodec {
                 }
             } ?: emptyList()
 
+            val rankHeats = dcObj.optJSONArray("rankHeats")?.let { hArr ->
+                buildList {
+                    for (i in 0 until hArr.length()) {
+                        val o = hArr.optJSONObject(i) ?: continue
+                        add(
+                            DerbyRankHeat(
+                                id = o.optString("id", "dh-$i"),
+                                rankLabel = o.optString("rankLabel", ""),
+                                timeLabel = o.optString("timeLabel", ""),
+                                status = o.optString("status", "QUEUED"),
+                            )
+                        )
+                    }
+                }
+            }?.takeIf { it.isNotEmpty() } ?: defaultDerbyRankHeats()
+
+            val awards = dcObj.optJSONArray("awards")?.let { aArr ->
+                buildList {
+                    for (i in 0 until aArr.length()) {
+                        val o = aArr.optJSONObject(i) ?: continue
+                        add(
+                            DerbyAwardEntry(
+                                id = o.optString("id", "aw-$i"),
+                                awardTitle = o.optString("awardTitle", ""),
+                                carNumber = o.optString("carNumber", ""),
+                                unitLabel = o.optString("unitLabel", ""),
+                            )
+                        )
+                    }
+                }
+            }?.takeIf { it.isNotEmpty() } ?: defaultDerbyAwards()
+
             DerbyAndCheckInState(
                 carsPassedInspection = dcObj.optInt("carsPassedInspection", 0),
                 carsInPitRepair = dcObj.optInt("carsInPitRepair", 0),
                 heatsCompleted = dcObj.optInt("heatsCompleted", 0),
                 currentHeatLabel = dcObj.optString("currentHeatLabel", "Scale & Inspection Open"),
                 unitCheckIns = checkIns,
+                rankHeats = rankHeats,
+                awards = awards,
                 lastWeatherHoldEpochMs = dcObj.optLong("lastWeatherHoldEpochMs", 0L),
             )
         } else {
             baseline.derbyAndCheckIn
         }
+
+        val gearTotes = root.optJSONArray("gearTotes")?.let { arr ->
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    add(
+                        EventGearTote(
+                            id = o.optString("id", "tote-$i"),
+                            label = o.optString("label", ""),
+                            category = o.optString("category", "Gear"),
+                            status = o.optString("status", GearToteStatus.STORED_READY),
+                            holderOrLocation = o.optString("holderOrLocation", ""),
+                        )
+                    )
+                }
+            }
+        }?.takeIf { it.isNotEmpty() } ?: baseline.gearTotes
 
         val dayCampSupport = root.optJSONArray("dayCampSupport")?.let { arr ->
             buildList {
@@ -729,16 +916,18 @@ object ActivitiesSeedAndCodec {
         }?.takeIf { it.isNotEmpty() } ?: baseline.termChecklist
 
         return ActivitiesHubState(
-            schemaVersion = root.optInt("schemaVersion", 1),
+            schemaVersion = 2,
             updatedAtEpochMs = root.optLong("updatedAtEpochMs", System.currentTimeMillis()),
             selectedCycleYear = root.optInt("selectedCycleYear", 2027),
             privacyShieldActive = root.optBoolean("privacyShieldActive", false),
             profile = profile,
             leadershipContacts = contacts,
+            frontierUnits = frontierUnits,
             activities = activities,
             teamMembers = teamMembers,
             firstAidMeet = firstAidMeet,
             derbyAndCheckIn = derbyAndCheckIn,
+            gearTotes = gearTotes,
             dayCampSupport = dayCampSupport,
             meetingNotes = meetingNotes,
             actionItems = actionItems,

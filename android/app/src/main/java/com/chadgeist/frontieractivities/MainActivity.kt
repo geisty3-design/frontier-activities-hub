@@ -45,10 +45,20 @@ class MainActivity : ComponentActivity() {
             applicationContext,
             AppUpdater.isAutoCheckEnabled(applicationContext),
         )
+        com.chadgeist.frontieractivities.util.ActivitiesDeadlineScheduler.syncSchedule(
+            applicationContext,
+            com.chadgeist.frontieractivities.util.ActivitiesDeadlineScheduler.isEnabled(applicationContext),
+        )
         ActivitiesWidgetProvider.refreshAllWidgets(applicationContext)
 
         setContent {
             var appState by mutableStateOf(repository.loadState())
+            androidx.compose.runtime.LaunchedEffect(appState.derbyAndCheckIn.lastWeatherHoldEpochMs) {
+                com.chadgeist.frontieractivities.util.EventTimerNotificationHelper.syncWeatherHoldNotification(
+                    applicationContext,
+                    appState.derbyAndCheckIn.lastWeatherHoldEpochMs,
+                )
+            }
             var snapshots by mutableStateOf(repository.listSnapshots())
             var statusBanner by mutableStateOf<String?>(null)
             var themeMode by mutableStateOf(uiPrefs.getString("theme_mode", "ridge") ?: "ridge")

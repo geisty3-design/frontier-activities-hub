@@ -506,6 +506,32 @@ object FieldIntents {
         )
     }
 
+    fun shareMultiEventDistrictIcs(
+        context: Context,
+        activities: List<DistrictActivity>,
+        districtName: String,
+    ): Result<Unit> = runCatching {
+        val exportsDir = File(context.cacheDir, "exports").apply { mkdirs() }
+        val icsFile = File(exportsDir, "frontier-district-activities-${LocalDate.now()}.ics")
+        icsFile.writeText(ActivitiesDomainLogic.buildMultiEventDistrictIcs(activities, districtName))
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            icsFile,
+        )
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/calendar"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, "$districtName Yearly Activities Calendar (.ics)")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(
+            Intent.createChooser(intent, "Sync Frontier Activities (.ics)").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        )
+    }
+
     fun launchFrontierFieldhouse(context: Context): Boolean {
         val launch = context.packageManager.getLaunchIntentForPackage("com.chadgeist.frontierfieldhouse")
             ?: return false

@@ -4,43 +4,22 @@
 
 Built for **Chad D. Geist** (`BSA ID: 14690091`) • **Frontier District, Hawk Mountain Council** (`5027 Pottsville Pike, Reading, PA 19605`)
 
-> **Official Position Blueprint & Zero-PII Guardrails:** Built directly from Hawk Mountain Council's **District Activities Lead** and **District Activities Support Team Member** position descriptions. Strictly zero youth PII — all event check-ins, Pinewood Derby counts, and First Aid Meet scorecards track aggregate headcounts or Unit # & Patrol Name only.
+> **Official Position Blueprint & Zero-PII Guardrails:** Built directly from Hawk Mountain Council's **District Activities Lead** and **District Activities Support Team Member** position descriptions. Strictly zero youth PII — all event check-ins, Pinewood Derby awards, and First Aid Meet scorecards track aggregate headcounts or Unit # / Patrol Name / Car # only.
 
 ---
 
-## Core Modules (4 Mobile-First Tabs)
+## What's New in v2.0.0 — Full District Event Command Suite
 
-### 1. `Activities` — Yearly Portfolio & 18-Month Council Date-Lock Radar
-- **3 Official Program Tracks (5 Yearly Activities):**
-  - **Cub Scouts (3 Yearly Events):** `Cub Scout Fall Event` · `District Pinewood Derby` · `Cub Scout Spring Event`
-  - **Scouts BSA:** `Scouts BSA First Aid Meet` (held in the Fall)
-  - **District Day Camp:** `District Day Camp Operations & Support`
-- **18-Month Council Date-Lock Engine:** Evaluates every event against Hawk Mountain Council's **18-month advance date-selection rule** through the Council Activities Committee (`Date Needed` → `Proposed to Council` → `Council Locked ✓`), plus 1-tap **`+ Plan Next Cycle (18m+)`** and **`Copy 18-Month Date Sheet`**.
-- **4-Tab Activity Playbook Sheet:**
-  - `18m & Details`: Target date, venue, council registration link, Scout fee, assigned Support Team Lead, `.ics` Pixel Calendar export, and **1-Page Activity Playbook PDF**.
-  - `Checklist & Schedule`: Step-by-step event checklist + time-blocked **Event-Day Run of Show** with **`+30m / -15m` live weather/schedule shift**.
-  - `Turnout & Budget`: Aggregate unit/youth/adult attendance counters + receipts vs. expenses ledger.
-  - `After-Action`: *Keep / Fix / Council Report* notes for next year's cycle.
-
-### 2. `Ad-Hoc Team` — Support Team Recruiting, 3 Focus Lanes & Nominating Tracker
-- **3 Support Team Member Focus Lanes:**
-  - `Cub Scouts` (promote & support one of the three yearly Cub events)
-  - `Scouts BSA` (promote & support the yearly Fall First Aid Meet)
-  - `District Day Camp` (promote & support supplemental activity stations & volunteer roles)
-- **Pipeline & Annual Nominating Committee Appointment:** Track recruits from `Prospect` → `Asked / Invited` → `Confirmed` → `Nominating Appointed`.
-- **1-Tap Outreach Dock & Role PDF:** Launch Pixel `tel:`, `sms:`, or `mailto:` pre-filled with an editable single-track recruiting note, or share a **1-Page Support Team Role Overview PDF**.
-- **Reporting Chain & Key Partners Directory:** Quick-dial directory for **Council Activities Chair**, **District Vice-Chair of Program**, **District Executive (Abby Wertman)**, **District Ambassador**, **District Day Camp Lead**, and **District/Roundtable Commissioner (Andy Rimby)**.
-
-### 3. `Promo & Ops` — District Ambassador Engine & Live Event-Day Command
-- **`Ambassador Promo`:** Track promotion status (`Not Started` → `Flyer / Blurb Ready` → `Sent to Ambassador` → `Announced at RT` → `Final Unit Push`), generate 1-tap promo blurbs, and display scannable **100% offline ISO/IEC 18004 QR codes** at Roundtable.
-- **`First Aid Judge`:** Live **Fall First Aid Meet** countdown clock (`10m / 12m / 15m / 20m` with 2-minute haptic warning), medical scenario switcher, **100-point patrol rubric** (`Scene Safety /20`, `Primary Assessment & Skill /40`, `Teamwork /20`, `EMS Handoff & Kit /20`), auto-ranked standings, and **1-Page Official Standings PDF**.
-- **`Derby & Check-In`:** Aggregate Pack/Troop HQ check-in board (with 2-deep verification), Pinewood Derby `≤ 5.0 oz` weigh-in / pit repair / heat counters, and **30-Minute GTSS Severe Weather Hold** timer.
-- **`Day Camp Ops`:** Track supplemental activity stations and volunteer positions requested by the **District Day Camp Lead**.
-
-### 4. `Meetings` — Committee Cadence, 1-Tap Reports & Annual Term
-- **4 Official Meeting Logs (with Pixel Voice Dictation):** `Council Activities Committee`, `District Committee & Roundtable`, `Program Kickoff`, and `Ad-Hoc Event Planning`.
-- **1-Tap Executive Reports & 1-Page PDFs:** Instant status briefs for the **Council Activities Chair**, **District Vice-Chair of Program & DE**, and a **2-Minute Frontier Roundtable Pitch**.
-- **Annual Term Checklist & Continuity:** Nominating Committee annual appointment checklist, 8-step Undo, 5-slot offline Snapshot Vault, JSON Backup/Restore, and sanitized **Chair Starter Template** export.
+1. **Frontier Unit Participation & Retention Matrix (`Activities` & `Units Board`):** Pre-loaded with Frontier's Packs & Troops (`Pack 307`, `333`, `358`, `585` & `Troop 358`, `585`, `377` + `+ Unit` builder). Track `Not Signed Up → Verbal Yes (RT) → Registered ✓ → On-Site ✓` per event and generate a 1-tap **"Units to Nudge Tonight"** brief for your **District Ambassador** and **Roundtable**.
+2. **Auto-Backdated `-18m` / `-90d` / `-60d` / `-45d` / `-30d` / `-14d` / `-7d` Deadlines + Offline Pixel Reminders:** Automatically generates backdated milestone gates whenever you set a Target Date, paired with a 12-hour offline `WorkManager` reminder engine for upcoming deadlines and 2nd Wednesday Roundtable prep.
+3. **No-Deficit Break-Even Fee Calculator & 1-Page "Abby's DE Registration Setup Sheet" PDF (`Activities` → `Fee Calc & Abby PDF`):** Enter fixed costs (venue, EMT, track), per-Scout costs (patches, ribbons, supplies), and conservative youth headcount to compute exact break-even pricing, 10%-buffered regular fee, early-bird/walk-in tiers, and a **1-Page DE Registration & Accounting Setup PDF** ready for **Abby Wertman**.
+4. **Multi-Judge Offline QR Score Merging for the Fall First Aid Meet (`Promo & Ops` → `First Aid Judge`):** Every judge can score patrols at `Station 1..5` and flash an offline `FAH1|FA|...` QR code; the Chief Judge merges all bays offline into **District Overall Multi-Station Standings** (with automatic clinical tie-breaker on `Primary First Aid Skill + Scene Safety`) and exports a **1-Page Multi-Station Awards PDF**.
+5. **Pinewood Derby 6-Point Inspection Gauge, Rank Heat Schedule & Awards MC Teleprompter (`Promo & Ops` → `Pinewood & Check-In`):** Tap-tile car inspection checklist (`≤ 5.00 oz`, `≤ 7.00"`, `≤ 2.75"`, `≥ 3/8"` clearance, official BSA wheels, dry lube), Lion→AOL rank heat schedule with `+15m` shift, zero-PII Speed & Design trophy slate (Car # & Pack # only), and Closing Ceremony MC Script + Results PDF.
+6. **1-Page Volunteer Station Briefing Cards & FRS Radio Net (`Ad-Hoc Team`):** Assign arrival times, walkie-talkie channels (`Ch 1 HQ`, `Ch 3 Medical`, `Ch 5 Reg/Parking`, `Ch 7 Stations`), and station supply notes, then send each volunteer a **1-Page Station Card PDF** or SMS.
+7. **Live NWS Weather, Wind-Chill & Offline NOAA Astronomical Sunset Strip (`Activities`):** Live `api.weather.gov` forecast & active weather alerts plus 100% offline sunset times for **Frontier · Oley**, **HMSR Camp**, and **HMC Reading**.
+8. **Pixel Lock-Screen Live Countdown Chronometer (`EventTimerNotificationHelper`):** Pins active First Aid Meet scenario timers and 30-minute GTSS Severe Weather Holds directly to your Pixel lock screen & status bar with zero battery drain.
+9. **Scouting America `S · A · F · E` + COI / EMT / 5-Year STCA Pre-Flight & District Gear Totes (`SAFE & AAR` + `Gear & Totes`):** Interactive compliance pre-flight plus a physical inventory & QR tagger for the District Pinewood track, calibrated scale, First Aid totes, radios, and banners.
+10. **1-Tap Multi-Event `.ics` District Calendar Sync:** Exports all scheduled Frontier activities in one `.ics` feed for Pixel Google Calendar, **Frontier Fieldhouse**, and unit calendars.
 
 ---
 
@@ -49,7 +28,7 @@ Built for **Chad D. Geist** (`BSA ID: 14690091`) • **Frontier District, Hawk M
 - **4×2 Resizable Pixel Home-Screen Widget:** Shows `18m Date-Lock` progress, confirmed team count, next upcoming activity countdown (or active 30m Weather Hold), and 1-tap `+ Team`, `Event Day`, and `⚡ 30m` launchers.
 - **2 Android Quick Settings Shade Tiles:** `Activities Event Day` and `30m Weather Hold`.
 - **Cross-App Bridge:** 1-tap launcher into **Frontier Fieldhouse** (`com.chadgeist.frontierfieldhouse`) when installed on the same Pixel.
-- **Zero-Tap OTA Auto-Update & 12-Hour Wi-Fi Autopilot:** Configurable **`Auto-check on launch, resume & 12h Wi-Fi`** and **`Auto-download & prompt install when found`** switches (accessible from both **Field Tools → OTA Auto-Update** and **Settings**), background Wi-Fi APK pre-staging via `WorkManager`, and a live top-of-screen install banner so new releases from `geisty3-design/frontier-activities-hub` install in-place without losing any local data.
+- **Zero-Tap OTA Auto-Update & 12-Hour Wi-Fi Autopilot:** Configurable **`Auto-check on launch, resume & 12h Wi-Fi`** and **`Auto-download & prompt install when found`** switches, background Wi-Fi APK pre-staging via `WorkManager`, and a live top-of-screen install banner.
 
 ## Build Locally (JDK 21 + Gradle 8.8)
 

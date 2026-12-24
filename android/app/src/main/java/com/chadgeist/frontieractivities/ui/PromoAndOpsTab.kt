@@ -1,5 +1,7 @@
 package com.chadgeist.frontieractivities.ui
 
+import android.content.ClipboardManager
+import android.content.Context
 import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -7,6 +9,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -25,6 +28,7 @@ import com.chadgeist.frontieractivities.ui.components.*
 import com.chadgeist.frontieractivities.ui.theme.Copper400
 import com.chadgeist.frontieractivities.ui.theme.CoralUrgent
 import com.chadgeist.frontieractivities.ui.theme.EmeraldAccent
+import com.chadgeist.frontieractivities.util.EventTimerNotificationHelper
 import com.chadgeist.frontieractivities.util.FieldIntents
 import com.chadgeist.frontieractivities.util.PdfExporter
 import com.chadgeist.frontieractivities.util.QrCodeGenerator
@@ -57,6 +61,20 @@ fun PromoAndOpsTab(
     }
     var nowTickMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
+    // Sync Pixel Lock-Screen Live Chronometer Notification for First Aid Meet
+    LaunchedEffect(stopwatchRunning, state.firstAidMeet.stationName, state.firstAidMeet.activeScenarioTitle) {
+        if (stopwatchRunning && remainingSec > 0) {
+            EventTimerNotificationHelper.postFirstAidProblemCountdown(
+                context = context,
+                stationName = state.firstAidMeet.stationName,
+                scenarioTitle = state.firstAidMeet.activeScenarioTitle,
+                remainingSec = remainingSec,
+            )
+        } else {
+            EventTimerNotificationHelper.cancelFirstAidProblemCountdown(context)
+        }
+    }
+
     LaunchedEffect(stopwatchRunning) {
         while (stopwatchRunning && remainingSec > 0) {
             delay(1000L)
@@ -66,11 +84,16 @@ fun PromoAndOpsTab(
             }
             if (remainingSec <= 0) {
                 stopwatchRunning = false
+                EventTimerNotificationHelper.cancelFirstAidProblemCountdown(context)
             }
         }
     }
 
     LaunchedEffect(state.derbyAndCheckIn.lastWeatherHoldEpochMs) {
+        EventTimerNotificationHelper.syncWeatherHoldNotification(
+            context,
+            state.derbyAndCheckIn.lastWeatherHoldEpochMs,
+        )
         while (state.derbyAndCheckIn.lastWeatherHoldEpochMs > 0L) {
             nowTickMs = System.currentTimeMillis()
             delay(1000L)
@@ -85,6 +108,9 @@ fun PromoAndOpsTab(
     val yearActivities = remember(state.activities, state.selectedCycleYear) {
         state.activities.filter { it.cycleYear == state.selectedCycleYear }
     }
+    val multiStandings = remember(state.firstAidMeet) {
+        ActivitiesDomainLogic.computeMultiStationStandings(state.firstAidMeet)
+    }
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -95,12 +121,12 @@ fun PromoAndOpsTab(
             eyebrow = "Ambassador Promo & Event-Day HQ",
             title = "Attendance Drive & Field Command",
             subtitle = activeWeatherHold
-                ?: "District Ambassador flyers • First Aid Meet Judge • Pinewood Derby & Day Camp Ops",
+                ?: "Ambassador promos • Multi-Judge First Aid QR • Pinewood Derby MC • Day Camp & Totes",
             stats = listOf(
                 "Promos Active" to "${yearActivities.count { it.promoStage != PromoStage.NOT_STARTED }}/${yearActivities.size}",
-                "Patrols Scored" to "${state.firstAidMeet.patrolScores.size}",
-                "Units On-Site" to "${state.derbyAndCheckIn.unitCheckIns.size}",
-                "Day Camp Tasks" to "${state.dayCampSupport.count { it.status == "COVERED" }}/${state.dayCampSupport.size}",
+                "Ranked Patrols" to "${multiStandings.size}",
+                "Cars Passed" to "${state.derbyAndCheckIn.carsPassedInspection}",
+                "Gear Totes" to "${state.gearTotes.size}",
             ),
         )
 
@@ -128,6 +154,7 @@ fun PromoAndOpsTab(
                                     derbyAndCheckIn = state.derbyAndCheckIn.copy(lastWeatherHoldEpochMs = 0L)
                                 )
                             )
+                            EventTimerNotificationHelper.syncWeatherHoldNotification(context, 0L)
                             onShowToast("Cleared 30m Weather Hold")
                         },
                     ) {
@@ -137,7 +164,7 @@ fun PromoAndOpsTab(
             }
         }
 
-        // 4-mode segmented sub-navigation
+        // 5-mode segmented sub-navigation
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -147,8 +174,9 @@ fun PromoAndOpsTab(
             listOf(
                 "PROMO" to "Ambassador Promo",
                 "FIRST_AID" to "First Aid Judge",
-                "DERBY" to "Derby & Check-In",
+                "DERBY" to "Pinewood & Check-In",
                 "DAY_CAMP" to "Day Camp Ops",
+                "TOTES" to "Gear & Totes",
             ).forEach { (k, lbl) ->
                 FilterChip(
                     selected = section == k,
@@ -170,10 +198,12 @@ fun PromoAndOpsTab(
                 state = state,
                 stopwatchRunning = stopwatchRunning,
                 remainingSec = remainingSec,
+                multiStandings = multiStandings,
                 onToggleRun = { stopwatchRunning = !stopwatchRunning },
                 onResetClock = { newDur ->
                     stopwatchRunning = false
                     remainingSec = newDur
+                    EventTimerNotificationHelper.cancelFirstAidProblemCountdown(context)
                 },
                 onUpdateState = onUpdateState,
                 onShowToast = onShowToast,
@@ -186,6 +216,12 @@ fun PromoAndOpsTab(
             )
 
             "DAY_CAMP" -> DayCampOpsSection(
+                state = state,
+                onUpdateState = onUpdateState,
+                onShowToast = onShowToast,
+            )
+
+            "TOTES" -> GearTotesSection(
                 state = state,
                 onUpdateState = onUpdateState,
                 onShowToast = onShowToast,
@@ -209,8 +245,8 @@ private fun AmbassadorPromoSection(
         SectionHeaderRow(
             title = "District Ambassador Attendance Pipeline",
             subtitle = ambassador?.personName?.takeIf { it.isNotBlank() }
-                ?.let { "Partnering with District Ambassador $it to promote & drive attendance." }
-                ?: "Tap any stage badge to advance promo status; share ready-to-post blurbs in 1 tap.",
+                ?.let { "Partnering with District Ambassador $it to promote & drive unit attendance." }
+                ?: "Advance promo stages, share ready-to-post blurbs & export unregistered unit nudge lists.",
         )
 
         activities.forEach { act ->
@@ -220,6 +256,9 @@ private fun AmbassadorPromoSection(
                 else -> HorizonVerdictTone.NEUTRAL
             }
             val blurb = ActivitiesDomainLogic.buildAmbassadorPromoBlurb(act, state.profile.districtName)
+            val regCount = act.unitParticipation.values.count {
+                it == UnitParticipationStage.REGISTERED || it == UnitParticipationStage.CHECKED_IN
+            }
 
             Surface(
                 shape = RoundedCornerShape(20.dp),
@@ -238,7 +277,7 @@ private fun AmbassadorPromoSection(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(act.title, style = MaterialTheme.typography.titleMedium)
                             Text(
-                                text = "${act.targetDate.ifBlank { "Date TBD" }} • ${act.venue.ifBlank { "Venue TBD" }}",
+                                text = "${act.targetDate.ifBlank { "Date TBD" }} • $regCount Frontier unit(s) reg",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -292,11 +331,12 @@ private fun AmbassadorPromoSection(
                         }
                         FilledTonalButton(
                             onClick = {
-                                FieldIntents.copyToClipboard(context, "Promo Blurb", blurb)
-                                onShowToast("Copied ${act.title} promo blurb")
+                                val nudge = ActivitiesDomainLogic.buildUnitsToNudgeBrief(act, state.frontierUnits)
+                                FieldIntents.copyToClipboard(context, "Units to Nudge", nudge)
+                                onShowToast("Copied unregistered units nudge list")
                             },
                         ) {
-                            Text("Copy Blurb")
+                            Text("Copy Nudge List")
                         }
                         AssistChip(
                             onClick = { qrPreviewActivity = act },
@@ -347,6 +387,7 @@ private fun FirstAidJudgeSection(
     state: ActivitiesHubState,
     stopwatchRunning: Boolean,
     remainingSec: Int,
+    multiStandings: List<MultiStationPatrolStanding>,
     onToggleRun: () -> Unit,
     onResetClock: (Int) -> Unit,
     onUpdateState: (ActivitiesHubState) -> Unit,
@@ -362,6 +403,8 @@ private fun FirstAidJudgeSection(
     var teamScore by remember { mutableFloatStateOf(16f) }
     var emsScore by remember { mutableFloatStateOf(16f) }
     var judgeNotes by remember { mutableStateOf("") }
+    var showStationQrDialog by remember { mutableStateOf(false) }
+    var showImportQrDialog by remember { mutableStateOf(false) }
 
     val mins = remainingSec / 60
     val secs = remainingSec % 60
@@ -373,9 +416,22 @@ private fun FirstAidJudgeSection(
 
     BentoCard {
         SectionHeaderRow(
-            title = "Scouts BSA Fall First Aid Meet Clock",
-            subtitle = "Haptic pulse fires at 2:00 warning and 0:00 time-up.",
+            title = "Scouts BSA First Aid Meet Clock (${fa.stationName})",
+            subtitle = "Pins live countdown to Pixel lock screen; haptic pulse at 2:00 & 0:00.",
         )
+
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            listOf("Station 1", "Station 2", "Station 3", "Station 4", "Station 5").forEach { st ->
+                FilterChip(
+                    selected = fa.stationName == st,
+                    onClick = { onUpdateState(state.copy(firstAidMeet = fa.copy(stationName = st))) },
+                    label = { Text(st) },
+                )
+            }
+        }
 
         Surface(
             shape = RoundedCornerShape(22.dp),
@@ -420,7 +476,6 @@ private fun FirstAidJudgeSection(
             }
         }
 
-        // Scenario selector
         Row(
             modifier = Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -441,9 +496,21 @@ private fun FirstAidJudgeSection(
     BentoCard {
         val draftTotal = (safetyScore.toInt() + skillScore.toInt() + teamScore.toInt() + emsScore.toInt())
         SectionHeaderRow(
-            title = "100-Pt Patrol Rubric (Zero Youth PII)",
+            title = "100-Pt Patrol Rubric (${fa.stationName})",
             subtitle = "${fa.activeScenarioTitle} • Draft Total: $draftTotal / 100",
         )
+
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            state.frontierUnits.filter { it.unitType == "TROOP" }.forEach { tr ->
+                AssistChip(
+                    onClick = { unitInput = tr.unitLabel },
+                    label = { Text(tr.unitLabel) },
+                )
+            }
+        }
 
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedTextField(
@@ -505,50 +572,82 @@ private fun FirstAidJudgeSection(
         }
     }
 
-    // Live Ranked Standings + PDF Export
+    // Multi-Judge Offline QR Merge + Overall District Standings
     BentoCard {
-        val ranked = remember(fa.patrolScores) {
-            fa.patrolScores.sortedByDescending { it.totalScore }
-        }
+        val totalStationsMerged = (if (fa.patrolScores.isNotEmpty()) 1 else 0) + fa.importedStationScores.size
         SectionHeaderRow(
-            title = "First Aid Meet Live Standings (${ranked.size})",
-            trailing = {
-                if (ranked.isNotEmpty()) {
-                    FilledTonalButton(
-                        onClick = {
-                            val body = buildString {
-                                append("OFFICIAL PATROL STANDINGS (ZERO YOUTH PII)\n\n")
-                                ranked.forEachIndexed { idx, s ->
-                                    append("${idx + 1}. ${s.unitLabel} — ${s.patrolName}: ${s.totalScore}/100 ")
-                                    append("(Safety ${s.sceneSafety20}/20, Skill ${s.primarySkill40}/40, Team ${s.teamwork20}/20, EMS ${s.emsTransport20}/20)")
-                                    if (s.scenarioTitle.isNotBlank()) append(" • ${s.scenarioTitle}")
-                                    append("\n")
-                                }
-                            }
-                            PdfExporter.shareOnePageBriefPdf(
-                                context = context,
-                                fileNameStem = "frontier-first-aid-meet-standings",
-                                eyebrow = "${state.profile.districtName} • Scouts BSA First Aid Meet",
-                                headline = "Official Patrol Standings",
-                                subhead = "Ranked 100-Point Medical Scenario Rubric • ${LocalDate.now()}",
-                                bodyText = body,
-                            ).onFailure { onShowToast("Could not export PDF") }
-                        },
-                    ) {
-                        Text("1-Page PDF")
-                    }
-                }
-            },
+            title = "Multi-Judge QR Merge & Overall Standings",
+            subtitle = "$totalStationsMerged station bay(s) merged • Tie-breaker: Clinical Skill + Scene Safety.",
         )
 
-        if (ranked.isEmpty()) {
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Button(
+                enabled = fa.patrolScores.isNotEmpty(),
+                onClick = { showStationQrDialog = true },
+            ) {
+                Text("Show ${fa.stationName} QR")
+            }
+            FilledTonalButton(
+                onClick = { showImportQrDialog = true },
+            ) {
+                Text("+ Merge Judge QR")
+            }
+            if (multiStandings.isNotEmpty()) {
+                FilledTonalButton(
+                    onClick = {
+                        val body = buildString {
+                            append("OVERALL MULTI-STATION STANDINGS ($totalStationsMerged BAYS MERGED)\n")
+                            append("Zero Youth PII • Tie-Breaker: Primary Clinical Skill + Scene Safety\n\n")
+                            multiStandings.forEachIndexed { idx, s ->
+                                append("${idx + 1}. ${s.unitLabel} — ${s.patrolName}: ${s.cumulativePoints} pts ")
+                                append("(${s.stationsCompleted} station(s), Avg %.1f/100, Clinical Tie-Break ${s.tieBreakerClinicalPoints})\n".format(s.averageScore))
+                            }
+                        }
+                        PdfExporter.shareOnePageBriefPdf(
+                            context = context,
+                            fileNameStem = "frontier-first-aid-meet-overall-standings",
+                            eyebrow = "${state.profile.districtName} • Scouts BSA First Aid Meet",
+                            headline = "Official District Standings",
+                            subhead = "$totalStationsMerged Station Bay(s) Tabulated • ${LocalDate.now()}",
+                            bodyText = body,
+                        ).onFailure { onShowToast("Could not export PDF") }
+                    },
+                ) {
+                    Text("1-Page Awards PDF")
+                }
+            }
+        }
+
+        if (fa.importedStationScores.isNotEmpty()) {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                fa.importedStationScores.forEach { (stName, scores) ->
+                    InputChip(
+                        selected = true,
+                        onClick = {
+                            val nextMap = fa.importedStationScores.toMutableMap().apply { remove(stName) }
+                            onUpdateState(state.copy(firstAidMeet = fa.copy(importedStationScores = nextMap)))
+                            onShowToast("Removed imported station: $stName")
+                        },
+                        label = { Text("$stName (${scores.size}) ✕") },
+                    )
+                }
+            }
+        }
+
+        if (multiStandings.isEmpty()) {
             Text(
-                text = "No patrol scores recorded yet — score patrols above during the Fall First Aid Meet.",
+                text = "Score patrols above or merge another judge's station QR payload to tabulate overall standings.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
-            ranked.forEachIndexed { index, sc ->
+            multiStandings.forEachIndexed { index, st ->
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.surfaceContainer,
@@ -561,42 +660,164 @@ private fun FirstAidJudgeSection(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "#${index + 1} ${sc.unitLabel} • ${sc.patrolName}",
+                                text = "#${index + 1} ${st.unitLabel} • ${st.patrolName}",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                             )
                             Text(
-                                text = "${sc.scenarioTitle} • S:${sc.sceneSafety20} P:${sc.primarySkill40} T:${sc.teamwork20} E:${sc.emsTransport20}",
+                                text = "${st.stationsCompleted} station(s) • Avg %.1f • Clinical ${st.tieBreakerClinicalPoints}".format(st.averageScore),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "${sc.totalScore}/100",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = EmeraldAccent,
-                            )
-                            IconButton(
-                                onClick = {
-                                    onUpdateState(
-                                        state.copy(
-                                            firstAidMeet = fa.copy(
-                                                patrolScores = fa.patrolScores.filterNot { it.id == sc.id }
-                                            )
-                                        )
-                                    )
-                                },
-                            ) {
-                                Icon(Icons.Outlined.Delete, contentDescription = "Remove")
-                            }
-                        }
+                        Text(
+                            text = "${st.cumulativePoints} pts",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = EmeraldAccent,
+                        )
                     }
                 }
             }
         }
+
+        // Local station individual entries (with delete)
+        if (fa.patrolScores.isNotEmpty()) {
+            Text(
+                text = "Local ${fa.stationName} Entries (${fa.patrolScores.size})",
+                style = MaterialTheme.typography.labelMedium,
+                color = Copper400,
+            )
+            fa.patrolScores.forEach { sc ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "${sc.unitLabel} • ${sc.patrolName} (${sc.totalScore}/100)",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    IconButton(
+                        onClick = {
+                            onUpdateState(
+                                state.copy(
+                                    firstAidMeet = fa.copy(
+                                        patrolScores = fa.patrolScores.filterNot { it.id == sc.id }
+                                    )
+                                )
+                            )
+                        },
+                    ) {
+                        Icon(Icons.Outlined.Delete, contentDescription = "Delete", modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
+    }
+
+    // Show Station Judge QR Dialog
+    if (showStationQrDialog) {
+        val qrPayload = remember(fa.stationName, fa.patrolScores) {
+            ActivitiesDomainLogic.encodeFirstAidStationQr(fa.stationName, fa.patrolScores)
+        }
+        val qrBmp = remember(qrPayload) { QrCodeGenerator.renderBitmap(qrPayload, 380) }
+        AlertDialog(
+            onDismissRequest = { showStationQrDialog = false },
+            title = { Text("${fa.stationName} Score Sheet QR") },
+            text = {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Image(
+                        bitmap = qrBmp.asImageBitmap(),
+                        contentDescription = "Station Judge QR",
+                        modifier = Modifier.size(230.dp),
+                    )
+                    Text(
+                        text = "Scan with Pixel Camera / Lens on the Chief Judge's phone, or copy/share the code below to merge ${fa.patrolScores.size} patrol(s).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        FieldIntents.copyToClipboard(context, "Station QR Payload", qrPayload)
+                        onShowToast("Copied ${fa.stationName} score payload")
+                        showStationQrDialog = false
+                    },
+                ) {
+                    Text("Copy Payload")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showStationQrDialog = false }) { Text("Close") }
+            },
+        )
+    }
+
+    // Import / Merge Other Judge QR Payload Dialog
+    if (showImportQrDialog) {
+        var rawInput by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showImportQrDialog = false },
+            title = { Text("Merge Station Judge QR") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Scan another judge's QR with Pixel Camera / Google Lens -> Copy Text, then tap 'Paste Clipboard' below to merge their bay scores offline.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FilledTonalButton(
+                        onClick = {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            val clip = cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                            if (clip.isNotBlank()) rawInput = clip
+                        },
+                    ) {
+                        Text("Paste Clipboard")
+                    }
+                    OutlinedTextField(
+                        value = rawInput,
+                        onValueChange = { rawInput = it },
+                        label = { Text("FAH1|FA|... Station Payload") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = rawInput.isNotBlank(),
+                    onClick = {
+                        val parsed = ActivitiesDomainLogic.parseFirstAidStationQr(rawInput)
+                        if (parsed == null) {
+                            onShowToast("Invalid Station QR payload (expected FAH1|FA|...)")
+                        } else {
+                            val (stName, list) = parsed
+                            val nextMap = fa.importedStationScores.toMutableMap().apply {
+                                put(stName, list)
+                            }
+                            onUpdateState(
+                                state.copy(firstAidMeet = fa.copy(importedStationScores = nextMap))
+                            )
+                            showImportQrDialog = false
+                            onShowToast("Merged ${list.size} patrol score(s) from $stName")
+                        }
+                    },
+                ) {
+                    Text("Merge Station")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showImportQrDialog = false }) { Text("Cancel") }
+            },
+        )
     }
 }
 
@@ -635,23 +856,38 @@ private fun DerbyAndCheckInSection(
     onUpdateState: (ActivitiesHubState) -> Unit,
     onShowToast: (String) -> Unit,
 ) {
+    val context = LocalContext.current
     val dc = state.derbyAndCheckIn
     var unitLabel by remember { mutableStateOf("") }
     var youthCount by remember { mutableIntStateOf(0) }
     var adultCount by remember { mutableIntStateOf(2) }
+    var showMcScriptDialog by remember { mutableStateOf(false) }
+
+    // Ephemeral 6-Point Official Pinewood Inspection Tap-Checklist for the Weigh-In Volunteer
+    val inspectionSpecs = remember {
+        listOf(
+            "≤ 5.00 oz Scale",
+            "≤ 7.00\" Length",
+            "≤ 2.75\" Width",
+            "≥ 3/8\" Clearance",
+            "Official BSA Wheels",
+            "Dry Lube Only",
+        )
+    }
+    var checkedSpecs by remember { mutableStateOf(setOf<String>()) }
 
     BentoCard {
         SectionHeaderRow(
-            title = "Pinewood Derby & Outdoor Safety Desk",
-            subtitle = "Weigh-in (≤ 5.0 oz), pit repair counter & 30-minute GTSS severe weather hold.",
+            title = "6-Point Official Pinewood Inspection Gauge",
+            subtitle = "Tap all 6 specs as each car hits the scale, then tap Pass Car or Send to Pit.",
             trailing = {
                 FilledTonalButton(
                     onClick = {
+                        val now = System.currentTimeMillis()
                         onUpdateState(
-                            state.copy(
-                                derbyAndCheckIn = dc.copy(lastWeatherHoldEpochMs = System.currentTimeMillis())
-                            )
+                            state.copy(derbyAndCheckIn = dc.copy(lastWeatherHoldEpochMs = now))
                         )
+                        EventTimerNotificationHelper.syncWeatherHoldNotification(context, now)
                         onShowToast("Started 30-minute GTSS Weather Hold countdown")
                     },
                 ) {
@@ -660,38 +896,229 @@ private fun DerbyAndCheckInSection(
             },
         )
 
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            inspectionSpecs.forEach { spec ->
+                val active = checkedSpecs.contains(spec)
+                FilterChip(
+                    selected = active,
+                    onClick = {
+                        checkedSpecs = if (active) checkedSpecs - spec else checkedSpecs + spec
+                    },
+                    label = { Text(spec) },
+                )
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(
+                onClick = {
+                    onUpdateState(
+                        state.copy(
+                            derbyAndCheckIn = dc.copy(carsPassedInspection = dc.carsPassedInspection + 1)
+                        )
+                    )
+                    checkedSpecs = emptySet()
+                    onShowToast("Car impounded! (${dc.carsPassedInspection + 1} passed)")
+                },
+                modifier = Modifier.weight(1f),
+            ) {
+                Text("✓ Pass Car (${dc.carsPassedInspection})")
+            }
+            FilledTonalButton(
+                onClick = {
+                    onUpdateState(
+                        state.copy(
+                            derbyAndCheckIn = dc.copy(carsInPitRepair = dc.carsInPitRepair + 1)
+                        )
+                    )
+                    checkedSpecs = emptySet()
+                },
+                modifier = Modifier.weight(1f),
+            ) {
+                Text("Pit Table (${dc.carsInPitRepair})")
+            }
+        }
+
         CounterRow(
-            label = "Cars Passed Weigh-In & Gauge (≤ 5.0 oz)",
+            label = "Cars Passed Weigh-In & Impounded",
             value = dc.carsPassedInspection,
-            onChange = {
-                onUpdateState(state.copy(derbyAndCheckIn = dc.copy(carsPassedInspection = it)))
-            },
+            onChange = { onUpdateState(state.copy(derbyAndCheckIn = dc.copy(carsPassedInspection = it))) },
         )
         CounterRow(
-            label = "Cars in Pit Repair Table",
+            label = "Cars Currently at Pit Repair Table",
             value = dc.carsInPitRepair,
-            onChange = {
-                onUpdateState(state.copy(derbyAndCheckIn = dc.copy(carsInPitRepair = it)))
-            },
+            onChange = { onUpdateState(state.copy(derbyAndCheckIn = dc.copy(carsInPitRepair = it))) },
         )
         CounterRow(
             label = "Rank / Finals Heats Completed",
             value = dc.heatsCompleted,
-            onChange = {
-                onUpdateState(state.copy(derbyAndCheckIn = dc.copy(heatsCompleted = it)))
-            },
-        )
-        OutlinedTextField(
-            value = dc.currentHeatLabel,
-            onValueChange = {
-                onUpdateState(state.copy(derbyAndCheckIn = dc.copy(currentHeatLabel = it)))
-            },
-            label = { Text("Current Track / Arena Status") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
+            onChange = { onUpdateState(state.copy(derbyAndCheckIn = dc.copy(heatsCompleted = it))) },
         )
     }
 
+    // Lion -> Arrow of Light Rank Heat Schedule Board
+    BentoCard {
+        SectionHeaderRow(
+            title = "Rank Heat Schedule Board",
+            subtitle = "Tap any rank pill to cycle Queued → On Track → Complete.",
+            trailing = {
+                AssistChip(
+                    onClick = {
+                        onUpdateState(
+                            state.copy(
+                                derbyAndCheckIn = dc.copy(
+                                    rankHeats = dc.rankHeats.map {
+                                        it.copy(timeLabel = ActivitiesDomainLogic.shiftClockLabel(it.timeLabel, 15))
+                                    }
+                                )
+                            )
+                        )
+                        onShowToast("Shifted rank heats +15m")
+                    },
+                    label = { Text("+15m Shift") },
+                )
+            },
+        )
+
+        dc.rankHeats.forEach { heat ->
+            val tone = when (heat.status) {
+                "DONE" -> HorizonVerdictTone.GOOD
+                "ON_TRACK" -> HorizonVerdictTone.WARN
+                else -> HorizonVerdictTone.NEUTRAL
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(heat.rankLabel, style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        text = heat.timeLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = Copper400,
+                    )
+                }
+                StatusPill(
+                    label = when (heat.status) {
+                        "ON_TRACK" -> "On Track 🏁"
+                        "DONE" -> "Complete ✓"
+                        else -> "Queued"
+                    },
+                    tone = tone,
+                    onClick = {
+                        val next = when (heat.status) {
+                            "QUEUED" -> "ON_TRACK"
+                            "ON_TRACK" -> "DONE"
+                            else -> "QUEUED"
+                        }
+                        onUpdateState(
+                            state.copy(
+                                derbyAndCheckIn = dc.copy(
+                                    currentHeatLabel = if (next == "ON_TRACK") heat.rankLabel else dc.currentHeatLabel,
+                                    rankHeats = dc.rankHeats.map {
+                                        if (it.id == heat.id) it.copy(status = next) else it
+                                    },
+                                )
+                            )
+                        )
+                    },
+                )
+            }
+        }
+    }
+
+    // Zero-PII Speed & Design Awards Slate + Full-Screen MC Closing Ceremony Script
+    BentoCard {
+        SectionHeaderRow(
+            title = "Speed & Design Trophy Slate (Zero PII)",
+            subtitle = "Log Car # & Pack # only — generates your Closing Ceremony MC Script & PDF.",
+        )
+
+        dc.awards.forEach { aw ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = aw.awardTitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1.3f),
+                )
+                OutlinedTextField(
+                    value = aw.carNumber,
+                    onValueChange = { car ->
+                        onUpdateState(
+                            state.copy(
+                                derbyAndCheckIn = dc.copy(
+                                    awards = dc.awards.map { if (it.id == aw.id) it.copy(carNumber = car) else it }
+                                )
+                            )
+                        )
+                    },
+                    label = { Text("Car #") },
+                    singleLine = true,
+                    modifier = Modifier.weight(0.7f),
+                )
+                OutlinedTextField(
+                    value = aw.unitLabel,
+                    onValueChange = { pk ->
+                        onUpdateState(
+                            state.copy(
+                                derbyAndCheckIn = dc.copy(
+                                    awards = dc.awards.map { if (it.id == aw.id) it.copy(unitLabel = pk) else it }
+                                )
+                            )
+                        )
+                    },
+                    label = { Text("Pack #") },
+                    singleLine = true,
+                    modifier = Modifier.weight(0.9f),
+                )
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = { showMcScriptDialog = true },
+                modifier = Modifier.weight(1f),
+            ) {
+                Text("MC Awards Script")
+            }
+            FilledTonalButton(
+                onClick = {
+                    val script = ActivitiesDomainLogic.buildDerbyAwardsMcScript(
+                        districtName = state.profile.districtName,
+                        year = state.selectedCycleYear,
+                        carsInspected = dc.carsPassedInspection,
+                        heatsCompleted = dc.heatsCompleted,
+                        awards = dc.awards,
+                    )
+                    PdfExporter.shareOnePageBriefPdf(
+                        context = context,
+                        fileNameStem = "frontier-pinewood-derby-results",
+                        eyebrow = "${state.profile.districtName} • Pinewood Derby",
+                        headline = "Official Speed & Design Awards",
+                        subhead = "${dc.carsPassedInspection} Cars Inspected • Zero Youth PII (Car # & Pack #)",
+                        bodyText = script,
+                    ).onFailure { onShowToast("Could not export Results PDF") }
+                },
+                modifier = Modifier.weight(1f),
+            ) {
+                Text("1-Page Results PDF")
+            }
+        }
+    }
+
+    // Event-Day Unit Check-In
     BentoCard {
         val totalYouth = dc.unitCheckIns.sumOf { it.youthCount }
         val totalAdults = dc.unitCheckIns.sumOf { it.adultCount }
@@ -704,10 +1131,10 @@ private fun DerbyAndCheckInSection(
             modifier = Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            listOf("Pack 307", "Pack 333", "Pack 358", "Pack 585", "Troop 358", "Troop 585", "Troop 377").forEach { preset ->
+            state.frontierUnits.forEach { preset ->
                 AssistChip(
-                    onClick = { unitLabel = preset },
-                    label = { Text(preset) },
+                    onClick = { unitLabel = preset.unitLabel },
+                    label = { Text(preset.unitLabel) },
                 )
             }
         }
@@ -782,6 +1209,39 @@ private fun DerbyAndCheckInSection(
                 }
             }
         }
+    }
+
+    if (showMcScriptDialog) {
+        val script = ActivitiesDomainLogic.buildDerbyAwardsMcScript(
+            districtName = state.profile.districtName,
+            year = state.selectedCycleYear,
+            carsInspected = dc.carsPassedInspection,
+            heatsCompleted = dc.heatsCompleted,
+            awards = dc.awards,
+        )
+        AlertDialog(
+            onDismissRequest = { showMcScriptDialog = false },
+            title = { Text("Closing Awards MC Teleprompter") },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Text(script, style = MaterialTheme.typography.bodyMedium)
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        FieldIntents.copyToClipboard(context, "Derby MC Script", script)
+                        onShowToast("Copied MC Awards Script")
+                        showMcScriptDialog = false
+                    },
+                ) {
+                    Text("Copy Script")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showMcScriptDialog = false }) { Text("Done") }
+            },
+        )
     }
 }
 
@@ -908,5 +1368,158 @@ private fun DayCampOpsSection(
         ) {
             Text("+ Add Day Camp Support Request")
         }
+    }
+}
+
+@Composable
+private fun GearTotesSection(
+    state: ActivitiesHubState,
+    onUpdateState: (ActivitiesHubState) -> Unit,
+    onShowToast: (String) -> Unit,
+) {
+    var newLabel by remember { mutableStateOf("") }
+    var newHolder by remember { mutableStateOf("") }
+    var qrTote by remember { mutableStateOf<EventGearTote?>(null) }
+
+    BentoCard {
+        SectionHeaderRow(
+            title = "District Activities Equipment & Supply Totes",
+            subtitle = "Track who holds the Pinewood track, 5.00 oz scale, First Aid totes, radios & banners.",
+        )
+
+        state.gearTotes.forEach { tote ->
+            val tone = when (tote.status) {
+                GearToteStatus.STORED_READY, GearToteStatus.ON_SITE -> HorizonVerdictTone.GOOD
+                GearToteStatus.STAGED -> HorizonVerdictTone.WARN
+                else -> HorizonVerdictTone.URGENT
+            }
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(tote.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = tote.category,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Copper400,
+                            )
+                        }
+                        StatusPill(
+                            label = tote.status,
+                            tone = tone,
+                            onClick = {
+                                val next = GearToteStatus.next(tote.status)
+                                onUpdateState(
+                                    state.copy(
+                                        gearTotes = state.gearTotes.map {
+                                            if (it.id == tote.id) it.copy(status = next) else it
+                                        }
+                                    )
+                                )
+                            },
+                        )
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value = tote.holderOrLocation,
+                            onValueChange = { holder ->
+                                onUpdateState(
+                                    state.copy(
+                                        gearTotes = state.gearTotes.map {
+                                            if (it.id == tote.id) it.copy(holderOrLocation = holder) else it
+                                        }
+                                    )
+                                )
+                            },
+                            label = { Text("Custodian / Storage Location") },
+                            placeholder = { Text("HMC Shed / Chad's Garage / Pack 358") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        AssistChip(
+                            onClick = { qrTote = tote },
+                            label = { Text("QR") },
+                        )
+                    }
+                }
+            }
+        }
+
+        OutlinedTextField(
+            value = newLabel,
+            onValueChange = { newLabel = it },
+            label = { Text("Add equipment / supply tote") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = newHolder,
+            onValueChange = { newHolder = it },
+            label = { Text("Custodian / Location (optional)") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Button(
+            enabled = newLabel.isNotBlank(),
+            onClick = {
+                val added = EventGearTote(
+                    id = "tote-${System.currentTimeMillis()}",
+                    label = newLabel.trim(),
+                    category = "District Gear",
+                    holderOrLocation = newHolder.trim(),
+                )
+                onUpdateState(state.copy(gearTotes = state.gearTotes + added))
+                newLabel = ""
+                newHolder = ""
+                onShowToast("Added equipment tote")
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text("+ Add District Gear Tote")
+        }
+    }
+
+    if (qrTote != null) {
+        val t = qrTote!!
+        val payload = "FAH1|TOTE|${t.id}|${t.label}|${t.holderOrLocation.ifBlank { "Frontier District" }}"
+        val bmp = remember(payload) { QrCodeGenerator.renderBitmap(payload, 340) }
+        AlertDialog(
+            onDismissRequest = { qrTote = null },
+            title = { Text(t.label) },
+            text = {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = "Tote QR",
+                        modifier = Modifier.size(210.dp),
+                    )
+                    Text(
+                        text = "Custodian: ${t.holderOrLocation.ifBlank { "Unassigned" }} • ${t.status}",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { qrTote = null }) { Text("Done") }
+            },
+        )
     }
 }

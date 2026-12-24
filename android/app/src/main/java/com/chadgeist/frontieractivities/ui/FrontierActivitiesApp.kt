@@ -909,6 +909,68 @@ private fun SettingsAndVaultSheet(
             }
         }
 
+        // Offline Pixel Deadline Alerts & Lock-Screen Live Event Timer Card
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            val ctx = LocalContext.current
+            var remindersOn by remember {
+                mutableStateOf(com.chadgeist.frontieractivities.util.ActivitiesDeadlineScheduler.isEnabled(ctx))
+            }
+            var hasNotifPerm by remember {
+                mutableStateOf(com.chadgeist.frontieractivities.util.EventTimerNotificationHelper.hasNotificationPermission(ctx))
+            }
+            val permLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                contract = androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+            ) { granted ->
+                hasNotifPerm = granted
+                if (granted) {
+                    remindersOn = true
+                    com.chadgeist.frontieractivities.util.ActivitiesDeadlineScheduler.setEnabled(ctx, true)
+                }
+            }
+
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "Pixel Lock-Screen Timers & Deadline Reminders",
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Text(
+                    text = "Pins live First Aid Meet & 30m Weather Hold countdowns to your Pixel lock screen and notifies on 60/30/14/7-day activity gates & 2nd Wed Roundtable.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (hasNotifPerm) "Offline deadline & lock-screen timers" else "Grant Pixel notification permission",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Switch(
+                        checked = remindersOn && hasNotifPerm,
+                        onCheckedChange = { wantOn ->
+                            if (wantOn && !hasNotifPerm && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                                permLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                remindersOn = wantOn
+                                com.chadgeist.frontieractivities.util.ActivitiesDeadlineScheduler.setEnabled(ctx, wantOn)
+                            }
+                        },
+                    )
+                }
+            }
+        }
+
         // Scouter Profile
         Surface(
             shape = RoundedCornerShape(20.dp),

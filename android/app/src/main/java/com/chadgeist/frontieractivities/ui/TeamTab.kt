@@ -5,6 +5,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -61,7 +62,7 @@ fun TeamTab(
         PhotographicStageCard(
             photoResId = R.drawable.photo_trail_bridge,
             eyebrow = "Ad-Hoc Activities Support Team",
-            title = "Recruit, Support & Appoint Team",
+            title = "Recruit, Brief & Appoint Team",
             subtitle = "3 Focus Tracks: Cub Scout Events (3) • Scouts BSA First Aid Meet • District Day Camp Support",
             stats = listOf(
                 "Cubs Track" to "$cubCount",
@@ -75,7 +76,7 @@ fun TeamTab(
         BentoCard {
             SectionHeaderRow(
                 title = "Ad-Hoc Support Team Roster",
-                subtitle = "Appointed annually through the District Nominating Committee & District Activities Lead.",
+                subtitle = "Assign FRS radio channels, arrival times & share 1-Page Volunteer Station Briefing PDFs.",
                 trailing = {
                     Button(onClick = { showAddMemberDialog = true }) {
                         Text("+ Recruit")
@@ -156,6 +157,8 @@ fun TeamTab(
                         TeamMemberStage.ASKED -> HorizonVerdictTone.WARN
                         else -> HorizonVerdictTone.NEUTRAL
                     }
+                    val linkedAct = state.activities.firstOrNull { it.id == member.assignedActivityId }
+
                     Surface(
                         shape = RoundedCornerShape(20.dp),
                         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -182,6 +185,12 @@ fun TeamTab(
                                         text = "${member.roleTitle} • ${ActivityTrack.label(member.focusTrack)}",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        text = "Arrival ${member.arrivalTime.ifBlank { "7:45 AM" }} • Radio ${member.radioChannel.ifBlank { "Ch 1 HQ" }}" +
+                                            (linkedAct?.let { " • ${it.title}" } ?: ""),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = EmeraldAccent,
                                     )
                                     if (member.notes.isNotBlank() && !state.privacyShieldActive) {
                                         Text(
@@ -210,13 +219,37 @@ fun TeamTab(
                                 )
                             }
 
-                            // 1-Tap Native Pixel Call / SMS Recruiting Draft / Email Dock
+                            // 1-Tap Native Pixel Call / SMS / Email / 1-Page Station Briefing PDF Dock
                             val draft = ActivitiesDomainLogic.buildRecruitingInviteDraft(
                                 focusTrack = member.focusTrack,
                                 roleTitle = member.roleTitle,
                                 chairName = state.profile.name,
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val stationBrief = ActivitiesDomainLogic.buildVolunteerStationBriefing(
+                                member = member,
+                                activity = linkedAct,
+                                profile = state.profile,
+                            )
+
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                FilledTonalButton(
+                                    onClick = {
+                                        PdfExporter.shareOnePageBriefPdf(
+                                            context = context,
+                                            fileNameStem = "station-card-${member.name}",
+                                            eyebrow = "${state.profile.districtName} • Volunteer Station Card",
+                                            headline = "${member.name} — ${member.roleTitle}",
+                                            subhead = "Arrival ${member.arrivalTime} • Walkie-Talkie ${member.radioChannel}",
+                                            bodyText = stationBrief,
+                                        ).onFailure { onShowToast("Could not export Station Card PDF") }
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                ) {
+                                    Text("Station Card PDF")
+                                }
                                 if (member.phone.isNotBlank()) {
                                     FilledTonalButton(
                                         onClick = { FieldIntents.dialPhone(context, member.phone) },
@@ -227,7 +260,12 @@ fun TeamTab(
                                         Text("Call")
                                     }
                                     FilledTonalButton(
-                                        onClick = { FieldIntents.sendSms(context, member.phone, draft) },
+                                        onClick = {
+                                            val body = if (member.stage == TeamMemberStage.CONFIRMED || member.stage == TeamMemberStage.APPOINTED) {
+                                                stationBrief
+                                            } else draft
+                                            FieldIntents.sendSms(context, member.phone, body)
+                                        },
                                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                     ) {
                                         Icon(Icons.Outlined.Sms, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -238,11 +276,14 @@ fun TeamTab(
                                 if (member.email.isNotBlank()) {
                                     FilledTonalButton(
                                         onClick = {
+                                            val body = if (member.stage == TeamMemberStage.CONFIRMED || member.stage == TeamMemberStage.APPOINTED) {
+                                                stationBrief
+                                            } else draft
                                             FieldIntents.sendEmail(
                                                 context = context,
                                                 email = member.email,
-                                                subject = "Frontier District Activities Support Team — ${member.roleTitle}",
-                                                draftBody = draft,
+                                                subject = "Frontier District Activities — ${member.roleTitle}",
+                                                draftBody = body,
                                             )
                                         },
                                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
@@ -337,16 +378,22 @@ fun TeamTab(
         }
     }
 
-    // Add / Edit Team Member Dialog
+    // Add / Edit Team Member Dialog (with Assigned Event, Arrival Time, Radio Channel & Gear Notes)
     if (showAddMemberDialog || editingMember != null) {
         val initial = editingMember
         var name by remember(initial) { mutableStateOf(initial?.name ?: "") }
         var focusTrack by remember(initial) { mutableStateOf(initial?.focusTrack ?: ActivityTrack.CUB_SCOUTS) }
+        var assignedActId by remember(initial) { mutableStateOf(initial?.assignedActivityId ?: "") }
         var roleTitle by remember(initial) { mutableStateOf(initial?.roleTitle ?: "Pinewood Derby Support") }
+        var arrivalTime by remember(initial) { mutableStateOf(initial?.arrivalTime ?: "7:45 AM") }
+        var radioChannel by remember(initial) { mutableStateOf(initial?.radioChannel ?: "Ch 1 HQ") }
+        var stationGearNotes by remember(initial) { mutableStateOf(initial?.stationGearNotes ?: "") }
         var phone by remember(initial) { mutableStateOf(initial?.phone ?: "") }
         var email by remember(initial) { mutableStateOf(initial?.email ?: "") }
         var stage by remember(initial) { mutableStateOf(initial?.stage ?: TeamMemberStage.PROSPECT) }
         var notes by remember(initial) { mutableStateOf(initial?.notes ?: "") }
+
+        val yearActivities = state.activities.filter { it.cycleYear == state.selectedCycleYear }
 
         AlertDialog(
             onDismissRequest = {
@@ -355,7 +402,10 @@ fun TeamTab(
             },
             title = { Text(if (initial == null) "Recruit Support Team Member" else "Edit Support Team Member") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
                     OutlinedTextField(
                         value = name,
                         onValueChange = { name = it },
@@ -382,7 +432,38 @@ fun TeamTab(
                     OutlinedTextField(
                         value = roleTitle,
                         onValueChange = { roleTitle = it },
-                        label = { Text("Event / Activity Role") },
+                        label = { Text("Event / Station Role") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        yearActivities.forEach { act ->
+                            FilterChip(
+                                selected = assignedActId == act.id,
+                                onClick = { assignedActId = if (assignedActId == act.id) "" else act.id },
+                                label = { Text(act.title) },
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        listOf("Ch 1 HQ", "Ch 3 Medical", "Ch 5 Reg/Parking", "Ch 7 Stations").forEach { ch ->
+                            FilterChip(
+                                selected = radioChannel == ch,
+                                onClick = { radioChannel = ch },
+                                label = { Text(ch) },
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = arrivalTime,
+                        onValueChange = { arrivalTime = it },
+                        label = { Text("Event-Day Arrival Time") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -413,9 +494,15 @@ fun TeamTab(
                         modifier = Modifier.fillMaxWidth(),
                     )
                     OutlinedTextField(
+                        value = stationGearNotes,
+                        onValueChange = { stationGearNotes = it },
+                        label = { Text("Station Supply Tote / Instructions") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
                         value = notes,
                         onValueChange = { notes = it },
-                        label = { Text("Notes / Unit Affiliation") },
+                        label = { Text("Personal Notes / Unit Affiliation") },
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -428,6 +515,7 @@ fun TeamTab(
                             id = initial?.id ?: "tm-${System.currentTimeMillis()}",
                             name = name.trim(),
                             focusTrack = focusTrack,
+                            assignedActivityId = assignedActId,
                             roleTitle = roleTitle.trim().ifBlank { "Support Team Member" },
                             phone = phone.trim(),
                             email = email.trim(),
@@ -435,6 +523,9 @@ fun TeamTab(
                             appointedDate = if (stage == TeamMemberStage.APPOINTED) {
                                 initial?.appointedDate?.ifBlank { LocalDate.now().toString() } ?: LocalDate.now().toString()
                             } else "",
+                            radioChannel = radioChannel,
+                            arrivalTime = arrivalTime.trim().ifBlank { "7:45 AM" },
+                            stationGearNotes = stationGearNotes.trim(),
                             notes = notes.trim(),
                         )
                         val nextList = if (initial == null) {

@@ -4,7 +4,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -24,9 +23,12 @@ import com.chadgeist.frontieractivities.data.ActivitiesSeedAndCodec
 import com.chadgeist.frontieractivities.model.*
 import com.chadgeist.frontieractivities.ui.components.*
 import com.chadgeist.frontieractivities.ui.theme.Copper400
+import com.chadgeist.frontieractivities.ui.theme.CoralUrgent
 import com.chadgeist.frontieractivities.ui.theme.EmeraldAccent
-import com.chadgeist.frontieractivities.util.FieldIntents
-import com.chadgeist.frontieractivities.util.PdfExporter
+import com.chadgeist.frontieractivities.util.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -39,9 +41,32 @@ fun ActivitiesTab(
     onSelectActivity: (String?) -> Unit,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val today = remember { LocalDate.now() }
     var trackFilter by remember { mutableStateOf("ALL") }
     var showAddActivityDialog by remember { mutableStateOf(false) }
+    var showAddUnitDialog by remember { mutableStateOf(false) }
+
+    // Live NWS Weather + 100% Offline NOAA Sunset Strip State
+    var selectedWxLoc by remember { mutableStateOf(ActivitiesWeatherService.LOC_FRONTIER) }
+    var wxSnapshot by remember(selectedWxLoc) {
+        mutableStateOf(ActivitiesWeatherService.loadCachedWeather(context, selectedWxLoc))
+    }
+    var wxFetching by remember { mutableStateOf(false) }
+    val offlineSunset = remember(selectedWxLoc, today) {
+        ActivitiesWeatherService.computeOfflineSunsetLabel(selectedWxLoc.lat, selectedWxLoc.lon, today)
+    }
+
+    LaunchedEffect(selectedWxLoc) {
+        if (wxSnapshot == null) {
+            wxFetching = true
+            val live = withContext(Dispatchers.IO) {
+                ActivitiesWeatherService.fetchLiveNwsWeather(context, selectedWxLoc)
+            }
+            if (live != null) wxSnapshot = live
+            wxFetching = false
+        }
+    }
 
     val availableYears = remember(state.activities, state.selectedCycleYear) {
         (state.activities.map { it.cycleYear } + state.selectedCycleYear).distinct().sorted()
@@ -49,7 +74,7 @@ fun ActivitiesTab(
     val yearActivities = remember(state.activities, state.selectedCycleYear) {
         state.activities.filter { it.cycleYear == state.selectedCycleYear }
     }
-    val filteredActivities = remember(yearActivities, trackFilter, today) {
+    val filteredActivities = remember(yearActivities, trackFilter) {
         when (trackFilter) {
             ActivityTrack.CUB_SCOUTS -> yearActivities.filter { it.track == ActivityTrack.CUB_SCOUTS }
             ActivityTrack.SCOUTS_BSA -> yearActivities.filter { it.track == ActivityTrack.SCOUTS_BSA }
@@ -87,11 +112,85 @@ fun ActivitiesTab(
                 "Cycle" to "${state.selectedCycleYear}",
                 "18m Locks" to "$lockedAll/${districtTrackAll.size}",
                 "Team Confirmed" to "$confirmedMembers",
-                "Activities" to "${yearActivities.size}",
+                "Frontier Units" to "${state.frontierUnits.size}",
             ),
         )
 
-        // Cycle Year Switcher + 1-Tap Seed Next (+18m) Cycle Year
+        // Live NWS Event-Day Weather, Wind-Chill & Offline NOAA Sunset Strip
+        BentoCard {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = wxSnapshot?.let {
+                            "${it.temperatureF}°F (Feels ${it.windChillF}°F) • ${it.shortForecast}"
+                        } ?: "Offline Astronomical Sunset: $offlineSunset",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = wxSnapshot?.let {
+                            "Wind ${it.windLabel} • Sunset ${it.sunsetLabel}"
+                        } ?: "Tap Refresh on cell/Wi-Fi for live NWS forecast & alerts",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                FilledTonalButton(
+                    enabled = !wxFetching,
+                    onClick = {
+                        scope.launch {
+                            wxFetching = true
+                            val live = withContext(Dispatchers.IO) {
+                                ActivitiesWeatherService.fetchLiveNwsWeather(context, selectedWxLoc)
+                            }
+                            wxFetching = false
+                            if (live != null) {
+                                wxSnapshot = live
+                                onShowToast("Updated NWS forecast for ${selectedWxLoc.shortName}")
+                            } else {
+                                onShowToast("Offline — showing NOAA sunset ($offlineSunset)")
+                            }
+                        }
+                    },
+                ) {
+                    Text(if (wxFetching) "..." else "NWS")
+                }
+            }
+
+            if (!wxSnapshot?.activeAlert.isNullOrBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = "⚠️ NWS Alert: ${wxSnapshot?.activeAlert}",
+                        modifier = Modifier.padding(10.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ActivitiesWeatherService.ALL_LOCATIONS.forEach { loc ->
+                    FilterChip(
+                        selected = selectedWxLoc.id == loc.id,
+                        onClick = { selectedWxLoc = loc },
+                        label = { Text(loc.shortName) },
+                    )
+                }
+            }
+        }
+
+        // Cycle Year Switcher + 1-Tap Seed Next (+18m) Cycle Year + Multi-Event .ics Export
         BentoCard {
             SectionHeaderRow(
                 title = "18-Month Council Date-Lock Radar",
@@ -135,31 +234,44 @@ fun ActivitiesTab(
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Row(
+                Column(
                     modifier = Modifier.padding(14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "18-Month Target Horizon: $earliest18mDate+",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = Copper400,
-                        )
-                        Text(
-                            text = "Tap any activity below to set its proposed date, submit to Council, or lock approval.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    FilledTonalButton(
-                        onClick = {
-                            val proposal = ActivitiesDomainLogic.buildCouncilActivitiesCommitteeReport(state, today)
-                            FieldIntents.copyToClipboard(context, "Council 18m Date Proposal", proposal)
-                            onShowToast("Copied 18-month date sheet for Council Activities Committee")
-                        },
+                    Text(
+                        text = "18-Month Target Horizon: $earliest18mDate+",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = Copper400,
+                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text("Copy Sheet")
+                        FilledTonalButton(
+                            onClick = {
+                                val proposal = ActivitiesDomainLogic.buildCouncilActivitiesCommitteeReport(state, today)
+                                FieldIntents.copyToClipboard(context, "Council 18m Date Proposal", proposal)
+                                onShowToast("Copied 18-month date sheet for Council Activities Committee")
+                            },
+                        ) {
+                            Text("Copy 18m Sheet")
+                        }
+                        FilledTonalButton(
+                            onClick = {
+                                val scheduledCount = state.activities.count { it.targetDate.isNotBlank() }
+                                if (scheduledCount == 0) {
+                                    onShowToast("Set at least 1 event Target Date first to export .ics feed")
+                                } else {
+                                    FieldIntents.shareMultiEventDistrictIcs(
+                                        context = context,
+                                        activities = state.activities,
+                                        districtName = state.profile.districtName,
+                                    ).onFailure { onShowToast("Could not export .ics feed") }
+                                }
+                            },
+                        ) {
+                            Text("Sync All Dates (.ics)")
+                        }
                     }
                 }
             }
@@ -200,6 +312,11 @@ fun ActivitiesTab(
             val totalTasks = activity.checklist.size.coerceAtLeast(1)
             val leadName = state.teamMembers.firstOrNull { it.id == activity.leadMemberId }?.name
                 ?.takeIf { it.isNotBlank() }
+            val regUnitsCount = activity.unitParticipation.values.count {
+                it == UnitParticipationStage.REGISTERED || it == UnitParticipationStage.CHECKED_IN
+            }
+            val dueGate = ActivitiesDomainLogic.computeAutoMilestones(activity, today)
+                .firstOrNull { !it.isSatisfied }
 
             BentoCard(
                 modifier = Modifier.clickable { onSelectActivity(activity.id) },
@@ -244,14 +361,21 @@ fun ActivitiesTab(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Text(
-                            text = if (leadName != null) {
-                                "Support Lead: $leadName • Promo: ${PromoStage.label(activity.promoStage)}"
-                            } else {
-                                "Support Lead: Unassigned • Promo: ${PromoStage.label(activity.promoStage)}"
+                            text = buildString {
+                                append(if (leadName != null) "Lead: $leadName" else "Lead: Unassigned")
+                                append(" • $regUnitsCount Units Reg")
+                                append(" • ${PromoStage.label(activity.promoStage)}")
                             },
                             style = MaterialTheme.typography.labelMedium,
                             color = if (leadName != null) EmeraldAccent else Copper400,
                         )
+                        if (dueGate != null) {
+                            Text(
+                                text = "Next Gate: ${dueGate.label} (${dueGate.dueDate})",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (dueGate.isPastDue) CoralUrgent else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                     Spacer(Modifier.width(12.dp))
                     VisualRingGauge(
@@ -263,6 +387,108 @@ fun ActivitiesTab(
                 }
             }
         }
+
+        // Cross-Event Frontier Unit Participation & Retention Heatmap
+        BentoCard {
+            SectionHeaderRow(
+                title = "Frontier Unit Participation Matrix (${state.selectedCycleYear})",
+                subtitle = "See which Packs & Troops are active across yearly events so no unit gets left behind.",
+                trailing = {
+                    AssistChip(
+                        onClick = { showAddUnitDialog = true },
+                        label = { Text("+ Unit") },
+                    )
+                },
+            )
+
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                state.frontierUnits.forEach { unit ->
+                    val attendedCount = yearActivities.count { act ->
+                        val st = act.unitParticipation[unit.id] ?: UnitParticipationStage.NONE
+                        st == UnitParticipationStage.REGISTERED || st == UnitParticipationStage.CHECKED_IN
+                    }
+                    val verbalCount = yearActivities.count { act ->
+                        (act.unitParticipation[unit.id] ?: UnitParticipationStage.NONE) == UnitParticipationStage.VERBAL_RT
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Text(unit.unitLabel, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = "$attendedCount Reg • $verbalCount Verbal",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = FontFamily.Monospace,
+                                color = if (attendedCount > 0) EmeraldAccent else Copper400,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Add Frontier Unit Dialog
+    if (showAddUnitDialog) {
+        var unitNumber by remember { mutableStateOf("") }
+        var unitType by remember { mutableStateOf("PACK") }
+        AlertDialog(
+            onDismissRequest = { showAddUnitDialog = false },
+            title = { Text("Add Frontier District Unit") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = unitType == "PACK",
+                            onClick = { unitType = "PACK" },
+                            label = { Text("Cub Pack") },
+                        )
+                        FilterChip(
+                            selected = unitType == "TROOP",
+                            onClick = { unitType = "TROOP" },
+                            label = { Text("Scouts BSA Troop") },
+                        )
+                    }
+                    OutlinedTextField(
+                        value = unitNumber,
+                        onValueChange = { unitNumber = it },
+                        label = { Text("Unit Label (e.g. Pack 412)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = unitNumber.isNotBlank(),
+                    onClick = {
+                        val prefix = if (unitType == "PACK") "Pack " else "Troop "
+                        val raw = unitNumber.trim()
+                        val fullLabel = if (raw.startsWith("Pack", true) || raw.startsWith("Troop", true)) raw else "$prefix$raw"
+                        val created = DistrictUnitEntry(
+                            id = "u-${System.currentTimeMillis()}",
+                            unitLabel = fullLabel,
+                            unitType = unitType,
+                        )
+                        onUpdateState(state.copy(frontierUnits = state.frontierUnits + created))
+                        showAddUnitDialog = false
+                        onShowToast("Added $fullLabel to Frontier Unit Matrix")
+                    },
+                ) {
+                    Text("Add")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddUnitDialog = false }) { Text("Cancel") }
+            },
+        )
     }
 
     // Add Custom Activity Dialog
@@ -391,6 +617,7 @@ private fun ActivityPlaybookSheetContent(
     var newRosTitle by remember { mutableStateOf("") }
 
     val horizon = ActivitiesDomainLogic.evaluateEighteenMonthRule(activity)
+    val autoGates = remember(activity) { ActivitiesDomainLogic.computeAutoMilestones(activity) }
 
     Column(
         modifier = Modifier
@@ -425,10 +652,11 @@ private fun ActivityPlaybookSheetContent(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             listOf(
-                "OVERVIEW" to "18m & Details",
+                "OVERVIEW" to "18m & Deadlines",
+                "UNITS" to "Units Board",
                 "PLAYBOOK" to "Checklist & Schedule",
-                "BUDGET" to "Turnout & Budget",
-                "AAR" to "After-Action",
+                "BUDGET" to "Fee Calc & Abby PDF",
+                "SAFE_AAR" to "SAFE & AAR",
             ).forEach { (k, lbl) ->
                 FilterChip(
                     selected = subTab == k,
@@ -494,6 +722,22 @@ private fun ActivityPlaybookSheetContent(
                                     )
                                 }
                             }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Overnight Short-Term Camp (requires 5-Yr STCA)",
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Switch(
+                                checked = activity.isOvernightEvent,
+                                onCheckedChange = { onUpdateActivity(activity.copy(isOvernightEvent = it)) },
+                            )
                         }
 
                         if (!editingMeta) {
@@ -573,6 +817,58 @@ private fun ActivityPlaybookSheetContent(
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
+                        }
+                    }
+                }
+
+                // Automated -18m / -90d / -60d / -45d / -30d / -14d / -7d Countdown Gates
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text("Auto-Backdated Milestone Deadlines", style = MaterialTheme.typography.titleSmall)
+                        if (autoGates.isEmpty()) {
+                            Text(
+                                text = "Set a Target Date above to auto-generate -18m, -90d, -60d, -45d, -30d, -14d & -7d deadlines.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else {
+                            autoGates.forEach { gate ->
+                                val tone = when {
+                                    gate.isSatisfied -> HorizonVerdictTone.GOOD
+                                    gate.isPastDue -> HorizonVerdictTone.URGENT
+                                    gate.daysFromToday <= 14L -> HorizonVerdictTone.WARN
+                                    else -> HorizonVerdictTone.NEUTRAL
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(gate.label, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            text = "Due ${gate.dueDate}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    StatusPill(
+                                        label = when {
+                                            gate.isSatisfied -> "Done ✓"
+                                            gate.isPastDue -> "Overdue"
+                                            else -> "In ${gate.daysFromToday}d"
+                                        },
+                                        tone = tone,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -669,6 +965,88 @@ private fun ActivityPlaybookSheetContent(
                 }
             }
 
+            "UNITS" -> {
+                val relevantUnits = state.frontierUnits.filter { u ->
+                    when (activity.track) {
+                        ActivityTrack.CUB_SCOUTS, ActivityTrack.DAY_CAMP -> u.unitType == "PACK"
+                        ActivityTrack.SCOUTS_BSA -> u.unitType == "TROOP"
+                        else -> true
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Frontier Unit Sign-Up Board", style = MaterialTheme.typography.titleSmall)
+                            FilledTonalButton(
+                                onClick = {
+                                    val nudge = ActivitiesDomainLogic.buildUnitsToNudgeBrief(
+                                        activity = activity,
+                                        frontierUnits = state.frontierUnits,
+                                    )
+                                    FieldIntents.copyToClipboard(context, "Units to Nudge", nudge)
+                                    onShowToast("Copied 'Units to Nudge' brief for Ambassador & RT")
+                                },
+                            ) {
+                                Text("Copy Nudge List")
+                            }
+                        }
+                        Text(
+                            text = "Tap any unit pill to cycle: Not Signed Up → Verbal Yes (RT) → Registered ✓ → On-Site ✓",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+
+                        relevantUnits.forEach { unit ->
+                            val curStage = activity.unitParticipation[unit.id] ?: UnitParticipationStage.NONE
+                            val tone = when (curStage) {
+                                UnitParticipationStage.REGISTERED, UnitParticipationStage.CHECKED_IN -> HorizonVerdictTone.GOOD
+                                UnitParticipationStage.VERBAL_RT -> HorizonVerdictTone.WARN
+                                else -> HorizonVerdictTone.URGENT
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(unit.unitLabel, style = MaterialTheme.typography.titleSmall)
+                                StatusPill(
+                                    label = UnitParticipationStage.label(curStage),
+                                    tone = tone,
+                                    onClick = {
+                                        val next = UnitParticipationStage.next(curStage)
+                                        val nextMap = activity.unitParticipation.toMutableMap().apply {
+                                            put(unit.id, next)
+                                        }
+                                        val regCount = nextMap.values.count {
+                                            it == UnitParticipationStage.REGISTERED || it == UnitParticipationStage.CHECKED_IN
+                                        }
+                                        onUpdateActivity(
+                                            activity.copy(
+                                                unitParticipation = nextMap,
+                                                checkedInUnits = regCount,
+                                            )
+                                        )
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             "PLAYBOOK" -> {
                 Surface(
                     shape = RoundedCornerShape(20.dp),
@@ -744,7 +1122,7 @@ private fun ActivityPlaybookSheetContent(
                     }
                 }
 
-                // Run-of-Show with live Weather / Delay Shift (+15m / +30m / -15m)
+                // Run-of-Show with live Weather / Delay Shift (+30m / -15m)
                 Surface(
                     shape = RoundedCornerShape(20.dp),
                     color = MaterialTheme.colorScheme.surfaceContainer,
@@ -881,34 +1259,122 @@ private fun ActivityPlaybookSheetContent(
             }
 
             "BUDGET" -> {
+                // Break-Even Fee Calculator & 1-Page DE Setup Sheet PDF for Abby Wertman
                 Surface(
                     shape = RoundedCornerShape(20.dp),
                     color = MaterialTheme.colorScheme.surfaceContainer,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
+                    var fixedDraft by remember(activity.fixedCostEstimate) {
+                        mutableStateOf(if (activity.fixedCostEstimate == 0.0) "" else activity.fixedCostEstimate.toString())
+                    }
+                    var varDraft by remember(activity.perScoutVariableCost) {
+                        mutableStateOf(if (activity.perScoutVariableCost == 0.0) "" else activity.perScoutVariableCost.toString())
+                    }
+                    val calc = ActivitiesDomainLogic.computeBreakEvenFee(
+                        fixedCost = activity.fixedCostEstimate,
+                        variablePerScout = activity.perScoutVariableCost,
+                        expectedYouth = activity.expectedYouthForBudget,
+                    )
+
                     Column(
                         modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Text("Aggregate Attendance (Zero Youth PII)", style = MaterialTheme.typography.titleSmall)
+                        Text("No-Deficit Break-Even Fee Calculator", style = MaterialTheme.typography.titleSmall)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedTextField(
+                                value = fixedDraft,
+                                onValueChange = {
+                                    fixedDraft = it
+                                    onUpdateActivity(activity.copy(fixedCostEstimate = it.toDoubleOrNull() ?: 0.0))
+                                },
+                                label = { Text("Fixed Costs ($)") },
+                                placeholder = { Text("Venue, EMT, Track") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                            OutlinedTextField(
+                                value = varDraft,
+                                onValueChange = {
+                                    varDraft = it
+                                    onUpdateActivity(activity.copy(perScoutVariableCost = it.toDoubleOrNull() ?: 0.0))
+                                },
+                                label = { Text("Per-Scout ($)") },
+                                placeholder = { Text("Patch, Ribbon") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                         CounterRow(
-                            label = "Units Registered / Checked In",
-                            value = activity.checkedInUnits,
-                            onChange = { onUpdateActivity(activity.copy(checkedInUnits = it.coerceAtLeast(0))) },
+                            label = "Conservative Expected Youth Basis",
+                            value = activity.expectedYouthForBudget,
+                            onChange = { onUpdateActivity(activity.copy(expectedYouthForBudget = it.coerceAtLeast(5))) },
                         )
-                        CounterRow(
-                            label = "Youth Headcount (Aggregate)",
-                            value = activity.checkedInYouth,
-                            onChange = { onUpdateActivity(activity.copy(checkedInYouth = it.coerceAtLeast(0))) },
-                        )
-                        CounterRow(
-                            label = "Adult Leaders & Staff",
-                            value = activity.checkedInAdults,
-                            onChange = { onUpdateActivity(activity.copy(checkedInAdults = it.coerceAtLeast(0))) },
-                        )
+
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = "Break-Even: $%.2f • Recommended Fee: $%.2f / Scout".format(
+                                        calc.exactBreakEvenPerScout,
+                                        calc.recommendedFeeWithBuffer,
+                                    ),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = EmeraldAccent,
+                                )
+                                Text(
+                                    text = "Early-Bird: $%.2f • Walk-In: $%.2f • Est. Expense: $%.2f".format(
+                                        calc.earlyBirdFee,
+                                        calc.walkInLateFee,
+                                        calc.totalEstimatedCost,
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilledTonalButton(
+                                onClick = {
+                                    onUpdateActivity(activity.copy(feePerYouth = calc.recommendedFeeWithBuffer))
+                                    onShowToast("Applied $%.2f recommended fee".format(calc.recommendedFeeWithBuffer))
+                                },
+                            ) {
+                                Text("Apply Fee")
+                            }
+                            Button(
+                                onClick = {
+                                    val brief = ActivitiesDomainLogic.buildDeRegistrationSetupBrief(
+                                        activity = activity,
+                                        profile = state.profile,
+                                    )
+                                    PdfExporter.shareOnePageBriefPdf(
+                                        context = context,
+                                        fileNameStem = "hmc-de-setup-${activity.id}",
+                                        eyebrow = "Hawk Mountain Council • DE Registration Setup",
+                                        headline = "${activity.title} (${activity.cycleYear})",
+                                        subhead = "No-Deficit Budget & Registration Windows for Abby Wertman",
+                                        bodyText = brief,
+                                    ).onFailure { onShowToast("Could not export DE Setup PDF") }
+                                },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text("1-Page Abby DE PDF")
+                            }
+                        }
                     }
                 }
 
+                // Actual Attendance & Receipts vs Expenses
                 Surface(
                     shape = RoundedCornerShape(20.dp),
                     color = MaterialTheme.colorScheme.surfaceContainer,
@@ -929,7 +1395,7 @@ private fun ActivityPlaybookSheetContent(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Text("Activity Budget Snapshot", style = MaterialTheme.typography.titleSmall)
+                            Text("Actual Turnout & Final Ledger", style = MaterialTheme.typography.titleSmall)
                             Text(
                                 text = "Net: $%.2f".format(net),
                                 style = MaterialTheme.typography.titleSmall,
@@ -937,6 +1403,21 @@ private fun ActivityPlaybookSheetContent(
                                 color = if (net >= 0.0) EmeraldAccent else MaterialTheme.colorScheme.error,
                             )
                         }
+                        CounterRow(
+                            label = "Units Checked In",
+                            value = activity.checkedInUnits,
+                            onChange = { onUpdateActivity(activity.copy(checkedInUnits = it.coerceAtLeast(0))) },
+                        )
+                        CounterRow(
+                            label = "Youth Headcount (Aggregate)",
+                            value = activity.checkedInYouth,
+                            onChange = { onUpdateActivity(activity.copy(checkedInYouth = it.coerceAtLeast(0))) },
+                        )
+                        CounterRow(
+                            label = "Adult Leaders & Staff",
+                            value = activity.checkedInAdults,
+                            onChange = { onUpdateActivity(activity.copy(checkedInAdults = it.coerceAtLeast(0))) },
+                        )
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             OutlinedTextField(
                                 value = incText,
@@ -969,7 +1450,49 @@ private fun ActivityPlaybookSheetContent(
                 }
             }
 
-            "AAR" -> {
+            "SAFE_AAR" -> {
+                // Scouting America S.A.F.E. + COI / EMT / STCA Compliance Pre-Flight
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "Scouting America SAFE & Council Permit Pre-Flight",
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        ActivitiesDomainLogic.SAFE_AND_PERMIT_ITEMS.forEach { (key, desc) ->
+                            if (key == "permit-stca" && !activity.isOvernightEvent) return@forEach
+                            val checked = activity.safePreflightChecks.contains(key)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        val next = if (checked) activity.safePreflightChecks - key else activity.safePreflightChecks + key
+                                        onUpdateActivity(activity.copy(safePreflightChecks = next))
+                                    }
+                                    .padding(vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Checkbox(
+                                    checked = checked,
+                                    onCheckedChange = { c ->
+                                        val next = if (c) activity.safePreflightChecks + key else activity.safePreflightChecks - key
+                                        onUpdateActivity(activity.copy(safePreflightChecks = next))
+                                    },
+                                )
+                                Text(desc, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+
+                // After-Action Review
                 Surface(
                     shape = RoundedCornerShape(20.dp),
                     color = MaterialTheme.colorScheme.surfaceContainer,

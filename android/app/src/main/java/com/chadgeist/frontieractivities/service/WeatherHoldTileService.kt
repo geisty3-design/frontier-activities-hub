@@ -17,14 +17,19 @@ class WeatherHoldTileService : TileService() {
     override fun onClick() {
         super.onClick()
         runCatching {
+            val now = System.currentTimeMillis()
             val repo = ActivitiesRepository(applicationContext)
             val current = repo.loadState()
             val updated = current.copy(
                 derbyAndCheckIn = current.derbyAndCheckIn.copy(
-                    lastWeatherHoldEpochMs = System.currentTimeMillis()
+                    lastWeatherHoldEpochMs = now
                 )
             )
             repo.saveState(updated)
+            com.chadgeist.frontieractivities.util.EventTimerNotificationHelper.syncWeatherHoldNotification(
+                applicationContext,
+                now,
+            )
             ActivitiesWidgetProvider.refreshAllWidgets(applicationContext)
         }
         refreshTile()
