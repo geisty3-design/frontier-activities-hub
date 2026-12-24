@@ -30,7 +30,7 @@ const server = http.createServer((req, res) => {
 
   if (pathname === '/api/health') {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-    res.end(JSON.stringify({ status: 'ok', app: 'Frontier Activities Hub', version: '3.0.0' }));
+    res.end(JSON.stringify({ status: 'ok', app: 'Frontier Activities Hub', version: '4.0.1' }));
     return;
   }
 

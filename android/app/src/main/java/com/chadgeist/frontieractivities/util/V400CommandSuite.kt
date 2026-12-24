@@ -112,6 +112,9 @@ data class ProcurementItem(
 
     val estimatedOrderCost: Double
         get() = netToOrder * unitCost
+
+    fun formatSummarySubtitle(): String =
+        "$specNotes • Net Order: $netToOrder (${"$%.2f".format(estimatedOrderCost)})"
 }
 
 data class VenueMapPin(
@@ -558,7 +561,8 @@ object V400CommandSuite {
                 items.forEach { e ->
                     val reimbTag = if (e.reimbursed) "Reimbursed ✓" else "Reimburse: ${e.payee.ifBlank { "Council Direct" }}"
                     val refTag = if (e.receiptRef.isNotBlank()) " [Ref #${e.receiptRef}]" else ""
-                    append("• ${e.date} | ${e.category}: ${e.description}$refTag — $%.2f ($reimbTag)\n".format(e.amount))
+                    val amtFormatted = "$%.2f".format(e.amount)
+                    append("• ${e.date} | ${e.category}: ${e.description}$refTag — $amtFormatted ($reimbTag)\n")
                 }
             }
             append("\n3. NO-DEFICIT CLOSEOUT VERDICT\n")

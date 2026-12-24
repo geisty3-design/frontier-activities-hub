@@ -378,10 +378,42 @@ class ActivitiesDomainAndCodecTest {
     }
 
     @Test
+    fun percentCharacterInProcurementSpecsAndReceiptDescriptionsNeverCrashesFormatter() {
+        val defaults = V400CommandSuite.defaultProcurementItems()
+        assertTrue(defaults.any { it.specNotes.contains("100% embroidered") })
+        defaults.forEach { item ->
+            val subtitle = item.formatSummarySubtitle()
+            assertTrue(subtitle.contains("Net Order:"))
+        }
+
+        val state = ActivitiesSeedAndCodec.createCleanBaselineState()
+        val act = state.activities.first()
+        val pdfBody = V400CommandSuite.buildFinancialCloseoutPdfBody(
+            activity = act,
+            allExpenses = listOf(
+                ExpenseLedgerItem(
+                    id = "exp-pct",
+                    activityId = act.id,
+                    date = "2027-10-16",
+                    category = "Patches/Awards",
+                    description = "50% deposit on 100% embroidered patches",
+                    payee = "Chad D. Geist (100% reimb)",
+                    amount = 125.50,
+                    receiptRef = "INV%100",
+                    reimbursed = false,
+                )
+            ),
+            profile = state.profile,
+        )
+        assertTrue(pdfBody.contains("50% deposit on 100% embroidered patches"))
+        assertTrue(pdfBody.contains("$125.50"))
+    }
+
+    @Test
     fun qrCodeAndOtaVersionChecksWork() {
         val matrix = QrCodeGenerator.encodeMatrix("https://hmc-bsa.org/frontier-first-aid-meet")
         assertTrue(matrix.size >= 21)
-        assertTrue(AppUpdater.isRemoteVersionNewer("v4.0.0", "3.1.0"))
-        assertFalse(AppUpdater.isRemoteVersionNewer("v4.0.0", "4.0.0"))
+        assertTrue(AppUpdater.isRemoteVersionNewer("v4.0.1", "4.0.0"))
+        assertFalse(AppUpdater.isRemoteVersionNewer("v4.0.1", "4.0.1"))
     }
 }

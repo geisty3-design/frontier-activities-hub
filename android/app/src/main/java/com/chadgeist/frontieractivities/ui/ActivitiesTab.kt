@@ -579,7 +579,7 @@ fun ActivitiesTab(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(item.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                                 Text(
-                                    text = "${item.specNotes} • Net Order: ${item.netToOrder} ($%.2f)".format(item.estimatedOrderCost),
+                                    text = item.formatSummarySubtitle(),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Copper400,
                                 )
@@ -2257,7 +2257,7 @@ private fun ActivityPlaybookSheetContent(
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "${item.category} • $%.2f".format(item.amount),
+                                            text = "${item.category} • ${"$%.2f".format(item.amount)}",
                                             style = MaterialTheme.typography.labelLarge,
                                             fontFamily = FontFamily.Monospace,
                                             color = if (item.reimbursed) EmeraldAccent else Copper400,
