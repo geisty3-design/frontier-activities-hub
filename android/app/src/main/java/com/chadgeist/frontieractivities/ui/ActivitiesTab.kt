@@ -1,5 +1,7 @@
 package com.chadgeist.frontieractivities.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -46,6 +48,9 @@ fun ActivitiesTab(
     var trackFilter by remember { mutableStateOf("ALL") }
     var showAddActivityDialog by remember { mutableStateOf(false) }
     var showAddUnitDialog by remember { mutableStateOf(false) }
+    var showCsvImporterDialog by remember { mutableStateOf(false) }
+    var showAddVenueDialog by remember { mutableStateOf(false) }
+    var venueToApply by remember { mutableStateOf<VenuePlaybook?>(null) }
 
     // Live NWS Weather + 100% Offline NOAA Sunset Strip State
     var selectedWxLoc by remember { mutableStateOf(ActivitiesWeatherService.LOC_FRONTIER) }
@@ -394,10 +399,16 @@ fun ActivitiesTab(
                 title = "Frontier Unit Participation Matrix (${state.selectedCycleYear})",
                 subtitle = "See which Packs & Troops are active across yearly events so no unit gets left behind.",
                 trailing = {
-                    AssistChip(
-                        onClick = { showAddUnitDialog = true },
-                        label = { Text("+ Unit") },
-                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        AssistChip(
+                            onClick = { showCsvImporterDialog = true },
+                            label = { Text("Import CSV") },
+                        )
+                        AssistChip(
+                            onClick = { showAddUnitDialog = true },
+                            label = { Text("+ Unit") },
+                        )
+                    }
                 },
             )
 
@@ -433,6 +444,282 @@ fun ActivitiesTab(
                 }
             }
         }
+
+        // Hawk Mountain & Frontier Venue Playbook Directory
+        BentoCard {
+            SectionHeaderRow(
+                title = "Hawk Mountain & Frontier Venue Playbooks",
+                subtitle = "Pre-vetted camps, halls & gyms with rain backup, COI notes, nearest ER & 1-tap apply.",
+                trailing = {
+                    AssistChip(
+                        onClick = { showAddVenueDialog = true },
+                        label = { Text("+ Venue") },
+                    )
+                },
+            )
+
+            val venues = state.venueDirectory.ifEmpty { V300FieldSuite.defaultFrontierVenues() }
+            venues.forEach { venue ->
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = venue.name,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = "${venue.address} • ${venue.capacity}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Copper400,
+                        )
+                        Text(
+                            text = "Rain Backup: ${venue.rainBackup} • Nearest ER: ${venue.nearestEr}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (venue.coiNotes.isNotBlank()) {
+                            Text(
+                                text = "COI / Reservation: ${venue.coiNotes}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            AssistChip(
+                                onClick = { V300FieldSuite.openAddressInGoogleMaps(context, venue.address) },
+                                label = { Text("Google Maps") },
+                            )
+                            AssistChip(
+                                onClick = { venueToApply = venue },
+                                label = { Text("Apply to Activity") },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Zero-PII Black Pug / Tentaroo CSV Attendance Importer Dialog
+    if (showCsvImporterDialog) {
+        var targetActId by remember(yearActivities) {
+            mutableStateOf(yearActivities.firstOrNull()?.id.orEmpty())
+        }
+        var pastedCsv by remember { mutableStateOf("") }
+        var parsedOutcome by remember { mutableStateOf<ZeroPiiCsvOutcome?>(null) }
+
+        val csvFilePicker = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.OpenDocument()
+        ) { uri ->
+            if (uri != null) {
+                runCatching {
+                    val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    if (!raw.isNullOrBlank()) {
+                        parsedOutcome = V300FieldSuite.parseZeroPiiRegistrationCsv(raw)
+                        pastedCsv = ""
+                    }
+                }.onFailure {
+                    onShowToast("Could not read CSV file")
+                }
+            }
+        }
+
+        AlertDialog(
+            onDismissRequest = { showCsvImporterDialog = false },
+            title = { Text("Zero-PII Council CSV Importer") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "Drop a Black Pug or Tentaroo registration CSV. Youth names, DOBs & addresses are discarded in RAM — only Frontier Pack/Troop numbers, headcount totals & anonymous dietary/accessibility flags are saved.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        yearActivities.forEach { act ->
+                            FilterChip(
+                                selected = targetActId == act.id,
+                                onClick = { targetActId = act.id },
+                                label = { Text(act.title) },
+                            )
+                        }
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            csvFilePicker.launch(
+                                arrayOf("text/csv", "text/comma-separated-values", "text/plain", "*/*")
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Pick Registration .CSV File")
+                    }
+                    OutlinedTextField(
+                        value = pastedCsv,
+                        onValueChange = {
+                            pastedCsv = it
+                            parsedOutcome = if (it.isNotBlank()) V300FieldSuite.parseZeroPiiRegistrationCsv(it) else null
+                        },
+                        label = { Text("Or paste CSV rows here (scrubbed in RAM)") },
+                        minLines = 3,
+                        maxLines = 5,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    val preview = parsedOutcome
+                    if (preview != null) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = "Zero-PII Preview: ${preview.units.size} Unit(s) • ${preview.youthCount} Youth • ${preview.adultCount} Adults",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = EmeraldAccent,
+                                )
+                                if (preview.units.isNotEmpty()) {
+                                    Text(
+                                        text = "Units: ${preview.units.joinToString(", ")}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                }
+                                if (preview.dietarySummary.isNotBlank()) {
+                                    Text(
+                                        text = "Dietary/Access Flags: ${preview.dietarySummary}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Copper400,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = parsedOutcome != null && targetActId.isNotBlank(),
+                    onClick = {
+                        val outcome = parsedOutcome ?: return@Button
+                        val nextState = V300FieldSuite.applyCsvOutcomeToState(state, targetActId, outcome)
+                        onUpdateState(nextState)
+                        showCsvImporterDialog = false
+                        onShowToast("Imported ${outcome.units.size} unit(s), ${outcome.youthCount} youth & ${outcome.adultCount} adults (Zero PII)")
+                    },
+                ) {
+                    Text("Apply Zero-PII Counts")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCsvImporterDialog = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    // Add Custom Venue Playbook Dialog
+    if (showAddVenueDialog) {
+        var vName by remember { mutableStateOf("") }
+        var vAddr by remember { mutableStateOf("") }
+        var vCap by remember { mutableStateOf("150+ Indoor/Outdoor") }
+        var vRain by remember { mutableStateOf("Indoor Hall / Pavilions") }
+        var vCoi by remember { mutableStateOf("Request HMC COI 60 days prior") }
+        var vEr by remember { mutableStateOf("Tower Health Reading Hospital") }
+        AlertDialog(
+            onDismissRequest = { showAddVenueDialog = false },
+            title = { Text("Add Frontier Venue Playbook") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(value = vName, onValueChange = { vName = it }, label = { Text("Venue Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = vAddr, onValueChange = { vAddr = it }, label = { Text("Street Address") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = vCap, onValueChange = { vCap = it }, label = { Text("Capacity & Power/PA") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = vRain, onValueChange = { vRain = it }, label = { Text("Rain Backup Plan") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = vCoi, onValueChange = { vCoi = it }, label = { Text("COI / Reservation Rule") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = vEr, onValueChange = { vEr = it }, label = { Text("Nearest Hospital / ER") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = vName.isNotBlank(),
+                    onClick = {
+                        val added = VenuePlaybook(
+                            id = "ven-${System.currentTimeMillis()}",
+                            name = vName.trim(),
+                            address = vAddr.trim().ifBlank { "Frontier District, Berks County, PA" },
+                            capacity = vCap.trim(),
+                            rainBackup = vRain.trim(),
+                            coiNotes = vCoi.trim(),
+                            nearestEr = vEr.trim(),
+                        )
+                        val cur = state.venueDirectory.ifEmpty { V300FieldSuite.defaultFrontierVenues() }
+                        onUpdateState(state.copy(venueDirectory = cur + added))
+                        showAddVenueDialog = false
+                        onShowToast("Saved ${added.name} to Venue Playbooks")
+                    },
+                ) {
+                    Text("Save Venue")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddVenueDialog = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    // 1-Tap Apply Venue Playbook to Activity Dialog
+    if (venueToApply != null) {
+        val chosenVenue = venueToApply!!
+        AlertDialog(
+            onDismissRequest = { venueToApply = null },
+            title = { Text("Apply ${chosenVenue.name}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Tap an activity in the ${state.selectedCycleYear} cycle to assign ${chosenVenue.name}:",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    yearActivities.forEach { act ->
+                        FilledTonalButton(
+                            onClick = {
+                                onUpdateState(
+                                    state.copy(
+                                        activities = state.activities.map {
+                                            if (it.id == act.id) it.copy(venue = "${chosenVenue.name} (${chosenVenue.address})") else it
+                                        }
+                                    )
+                                )
+                                venueToApply = null
+                                onShowToast("Assigned ${chosenVenue.name} to ${act.title}")
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(act.title)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { venueToApply = null }) { Text("Close") }
+            },
+        )
     }
 
     // Add Frontier Unit Dialog
@@ -797,6 +1084,21 @@ private fun ActivityPlaybookSheetContent(
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                state.venueDirectory.ifEmpty { V300FieldSuite.defaultFrontierVenues() }.forEach { vp ->
+                                    AssistChip(
+                                        onClick = {
+                                            val formatted = "${vp.name} (${vp.address})"
+                                            venueDraft = formatted
+                                            onUpdateActivity(activity.copy(venue = formatted))
+                                        },
+                                        label = { Text(vp.name) },
+                                    )
+                                }
+                            }
                             OutlinedTextField(
                                 value = urlDraft,
                                 onValueChange = {
@@ -912,10 +1214,12 @@ private fun ActivityPlaybookSheetContent(
                     }
                 }
 
-                // Export Playbook PDF + Pixel Calendar .ics
+                // Export Playbook PDF + Pixel Google Calendar + .ics
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Button(
                         onClick = {
@@ -944,9 +1248,19 @@ private fun ActivityPlaybookSheetContent(
                                 qrPayload = activity.registrationUrl.takeIf { it.isNotBlank() },
                             ).onFailure { onShowToast("Could not export PDF") }
                         },
-                        modifier = Modifier.weight(1f),
                     ) {
                         Text("1-Page Playbook PDF")
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            if (activity.targetDate.isBlank()) {
+                                onShowToast("Set a Target Date (YYYY-MM-DD) first to add to Google Calendar")
+                            } else if (!V300FieldSuite.insertIntoPixelGoogleCalendar(context, activity)) {
+                                onShowToast("Could not open Google Calendar composer")
+                            }
+                        },
+                    ) {
+                        Text("+ Google Calendar")
                     }
                     FilledTonalButton(
                         onClick = {
@@ -954,7 +1268,7 @@ private fun ActivityPlaybookSheetContent(
                                 .onFailure { onShowToast("Could not open calendar export") }
                         },
                     ) {
-                        Text(".ics Calendar")
+                        Text(".ics Feed")
                     }
                 }
 

@@ -2,13 +2,16 @@ package com.chadgeist.frontieractivities
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -17,10 +20,13 @@ import com.chadgeist.frontieractivities.data.ActivitiesRepository
 import com.chadgeist.frontieractivities.data.ActivitiesSeedAndCodec
 import com.chadgeist.frontieractivities.model.ActivitiesHubState
 import com.chadgeist.frontieractivities.network.AppUpdater
+import com.chadgeist.frontieractivities.network.CloudSyncManager
 import com.chadgeist.frontieractivities.ui.FrontierActivitiesScreen
 import com.chadgeist.frontieractivities.ui.theme.FrontierActivitiesTheme
 import com.chadgeist.frontieractivities.util.AutopilotUpdateScheduler
+import com.chadgeist.frontieractivities.util.V300FieldSuite
 import com.chadgeist.frontieractivities.widget.ActivitiesWidgetProvider
+import kotlinx.coroutines.delay
 import java.time.LocalDate
 
 class MainActivity : ComponentActivity() {
@@ -33,6 +39,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private var launchShortcutAction by mutableStateOf<String?>(null)
+    private var incomingAuthUri by mutableStateOf<Uri?>(null)
+    private var incomingNfcPayload by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -40,6 +48,8 @@ class MainActivity : ComponentActivity() {
         val repository = ActivitiesRepository(applicationContext)
         val uiPrefs = getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE)
         launchShortcutAction = extractShortcutAction(intent)
+        incomingAuthUri = intent?.data?.takeIf { it.scheme == "frontieractivities" }
+        incomingNfcPayload = V300FieldSuite.extractPayloadFromNfcIntent(intent)
 
         AutopilotUpdateScheduler.syncSchedule(
             applicationContext,
@@ -53,17 +63,57 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             var appState by mutableStateOf(repository.loadState())
-            androidx.compose.runtime.LaunchedEffect(appState.derbyAndCheckIn.lastWeatherHoldEpochMs) {
+            var localEditNonce by remember { mutableIntStateOf(0) }
+            var cloudSyncRevision by remember { mutableIntStateOf(0) }
+
+            LaunchedEffect(appState.derbyAndCheckIn.lastWeatherHoldEpochMs) {
                 com.chadgeist.frontieractivities.util.EventTimerNotificationHelper.syncWeatherHoldNotification(
                     applicationContext,
                     appState.derbyAndCheckIn.lastWeatherHoldEpochMs,
                 )
             }
+
             var snapshots by mutableStateOf(repository.listSnapshots())
             var statusBanner by mutableStateOf<String?>(null)
             var themeMode by mutableStateOf(uiPrefs.getString("theme_mode", "ridge") ?: "ridge")
             var dynamicColor by mutableStateOf(uiPrefs.getBoolean("dynamic_color", false))
             val undoStack = remember { mutableStateListOf<ActivitiesHubState>() }
+
+            // Handle frontieractivities://auth deep-link return from Web Companion Google Sign-In
+            LaunchedEffect(incomingAuthUri) {
+                val uri = incomingAuthUri ?: return@LaunchedEffect
+                val account = CloudSyncManager.handleAuthDeepLink(applicationContext, uri)
+                incomingAuthUri = null
+                if (account != null) {
+                    cloudSyncRevision += 1
+                    val outcome = CloudSyncManager.syncWorkspace(applicationContext, appState)
+                    if (outcome.updatedState != null) {
+                        appState = repository.saveState(outcome.updatedState)
+                        ActivitiesWidgetProvider.refreshAllWidgets(applicationContext)
+                    }
+                    cloudSyncRevision += 1
+                    statusBanner = if (outcome.success) {
+                        "Connected Live Sync (${account.email.ifBlank { "Google Account" }})"
+                    } else {
+                        "Connected account — ${outcome.message}"
+                    }
+                }
+            }
+
+            // Debounced background push to Web & Gym-TV Leaderboard after local edits
+            LaunchedEffect(localEditNonce) {
+                if (localEditNonce <= 0) return@LaunchedEffect
+                if (CloudSyncManager.getConnectedAccount(applicationContext) == null) return@LaunchedEffect
+                delay(1800L)
+                val outcome = CloudSyncManager.syncWorkspace(
+                    context = applicationContext,
+                    localState = appState,
+                    forcePushLocal = true,
+                )
+                if (outcome.success) {
+                    cloudSyncRevision += 1
+                }
+            }
 
             val exportLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.CreateDocument("application/json")
@@ -107,6 +157,7 @@ class MainActivity : ComponentActivity() {
                             undoStack.add(0, appState)
                             if (undoStack.size > 8) undoStack.removeAt(undoStack.lastIndex)
                             appState = repository.saveState(restored)
+                            localEditNonce += 1
                             ActivitiesWidgetProvider.refreshAllWidgets(applicationContext)
                             statusBanner = "Restored JSON backup"
                         }
@@ -129,6 +180,7 @@ class MainActivity : ComponentActivity() {
                         if (undoStack.isNotEmpty()) {
                             val prev = undoStack.removeAt(0)
                             appState = repository.saveState(prev)
+                            localEditNonce += 1
                             ActivitiesWidgetProvider.refreshAllWidgets(applicationContext)
                             statusBanner = "Undid last change"
                         }
@@ -146,11 +198,20 @@ class MainActivity : ComponentActivity() {
                     },
                     shortcutAction = launchShortcutAction,
                     onConsumeShortcutAction = { launchShortcutAction = null },
+                    incomingNfcPayload = incomingNfcPayload,
+                    onConsumeNfcPayload = { incomingNfcPayload = null },
+                    cloudSyncRevision = cloudSyncRevision,
+                    onApplyCloudSyncedState = { synced ->
+                        appState = repository.saveState(synced)
+                        cloudSyncRevision += 1
+                        ActivitiesWidgetProvider.refreshAllWidgets(applicationContext)
+                    },
                     onUpdateState = { updated ->
                         undoStack.add(0, appState)
                         if (undoStack.size > 8) undoStack.removeAt(undoStack.lastIndex)
                         val saved = repository.saveState(updated)
                         appState = saved
+                        localEditNonce += 1
                         repository.saveSnapshot(
                             state = saved,
                             label = "Auto-Checkpoint",
@@ -172,6 +233,7 @@ class MainActivity : ComponentActivity() {
                         undoStack.add(0, appState)
                         if (undoStack.size > 8) undoStack.removeAt(undoStack.lastIndex)
                         appState = repository.resetToBaseline()
+                        localEditNonce += 1
                         ActivitiesWidgetProvider.refreshAllWidgets(applicationContext)
                         statusBanner = "Reset to clean Hawk Mountain Council baseline"
                     },
@@ -187,6 +249,7 @@ class MainActivity : ComponentActivity() {
                             undoStack.add(0, appState)
                             if (undoStack.size > 8) undoStack.removeAt(undoStack.lastIndex)
                             appState = repository.saveState(restored)
+                            localEditNonce += 1
                             ActivitiesWidgetProvider.refreshAllWidgets(applicationContext)
                             statusBanner = "Restored checkpoint: ${slot.label}"
                         }
@@ -201,7 +264,9 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        launchShortcutAction = extractShortcutAction(intent)
+        extractShortcutAction(intent)?.let { launchShortcutAction = it }
+        intent.data?.takeIf { it.scheme == "frontieractivities" }?.let { incomingAuthUri = it }
+        V300FieldSuite.extractPayloadFromNfcIntent(intent)?.let { incomingNfcPayload = it }
     }
 
     private fun extractShortcutAction(intent: Intent?): String? = when (intent?.action) {

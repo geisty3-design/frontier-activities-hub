@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Frontier Activities Hub — Hawk Mountain Council</title>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar no-print">
+      <div class="brand">
+        <img src="/icon.svg" alt="Frontier Activities Hub Crest" />
+        <div>
+          <div class="eyebrow">Frontier District • Hawk Mountain Council</div>
+          <div class="brand-title">Frontier Activities Hub</div>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button id="gymTvBtn" type="button">Gym-TV Leaderboard</button>
+        <button id="csvBtn" type="button">Import Registration CSV</button>
+        <a id="pixelApkBtn" class="btn-link" href="https://github.com/geisty3-design/frontier-activities-hub/releases/latest" target="_blank" rel="noopener noreferrer">Pixel APK</a>
+        <button id="authBtn" class="primary" type="button">Sign in with Google</button>
+      </div>
+    </header>
+
+    <div id="authNotice" class="alert-banner no-print" style="display:none;"></div>
+    <div id="nativeBridgeNotice" class="alert-banner no-print" style="display:none;"></div>
+
+    <section class="hero" id="heroSection">
+      <div>
+        <div class="eyebrow" id="heroEyebrow">District Activities Lead Command</div>
+        <h1 id="heroTitle">Yearly Activities, 18-Month Horizon &amp; Event-Day HQ</h1>
+        <div class="muted" id="heroSub">Cubs (Fall Event, Pinewood Derby, Spring Event) • Scouts BSA Fall First Aid Meet • District Day Camp Support • Strictly Zero Youth PII</div>
+      </div>
+      <div class="kpi-grid" id="kpiStrip"></div>
+    </section>
+
+    <nav class="nav-dock no-print" id="navDock" aria-label="Primary sections">
+      <button type="button" data-tab="ACTIVITIES" class="active">Activities &amp; 18m</button>
+      <button type="button" data-tab="TEAM">Ad-Hoc Team</button>
+      <button type="button" data-tab="SCENARIOS">12 Medical Scenarios</button>
+      <button type="button" data-tab="VENUES">Frontier Venues</button>
+      <button type="button" data-tab="EVENT_DAY">First Aid &amp; Derby</button>
+      <button type="button" data-tab="REPORTS">Meetings &amp; Docs</button>
+    </nav>
+
+    <main id="mainCanvas"></main>
+  </div>
+
+  <!-- Zero-PII Council Registration CSV Importer Dialog -->
+  <dialog id="csvDialog">
+    <div class="row-between">
+      <h3 style="margin:0;">Council Registration CSV Importer (Zero Youth PII)</h3>
+      <button type="button" id="closeCsvBtn">Close</button>
+    </div>
+    <p class="muted">
+      Drop or paste a council registration CSV export. Youth names, birthdates, emails, and street addresses are discarded immediately in memory—only aggregate Pack/Troop headcounts, registered unit flags, and anonymous dietary counts are kept.
+    </p>
+    <div style="display:grid;gap:12px;">
+      <label class="muted">Target Activity:
+        <select id="csvTargetActivity"></select>
+      </label>
+      <input type="file" id="csvFileInput" accept=".csv,text/csv" />
+      <textarea id="csvPasteArea" rows="5" placeholder="Or paste CSV rows here (Unit, Role/Youth/Adult, Dietary...)"></textarea>
+      <div class="row-between">
+        <span id="csvPreviewStat" class="muted">Waiting for CSV...</span>
+        <button type="button" class="primary" id="applyCsvBtn">Import Aggregate Counts</button>
+      </div>
+    </div>
+  </dialog>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

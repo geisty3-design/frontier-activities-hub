@@ -1,0 +1,38 @@
+{
+  "entities": {
+    "ActivitiesWorkspace": {
+      "title": "Frontier Activities Hub Workspace",
+      "description": "Zero-youth-PII Frontier District Activities Lead workspace synced between the native Pixel Android app and companion web dashboard.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Authentication UID of the workspace owner.",
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        },
+        "payloadJson": {
+          "type": "string",
+          "description": "JSON-serialized ActivitiesHubState containing yearly activities, 18-month Council date locks, ad-hoc support team, First Aid Meet scores, Pinewood Derby heats, medical scenarios, and Frontier venue playbooks.",
+          "maxLength": 400000
+        },
+        "schemaVersion": {
+          "type": "integer",
+          "description": "Workspace JSON schema version integer (1..100)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO-8601 UTC timestamp of last workspace modification.",
+          "maxLength": 40
+        }
+      },
+      "required": ["ownerId", "payloadJson", "schemaVersion", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/activitiesWorkspaces/{workspaceId}": {
+      "schema": "ActivitiesWorkspace",
+      "description": "Single-owner workspace document keyed by the authenticated District Activities Lead's Firebase Auth UID."
+    }
+  }
+}

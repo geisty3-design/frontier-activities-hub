@@ -7,3 +7,5 @@ local.properties
 *.apk
 *.aab
 gradle.log
+node_modules/
+.env*

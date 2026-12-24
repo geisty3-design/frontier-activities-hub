@@ -1,5 +1,6 @@
 package com.chadgeist.frontieractivities.ui
 
+import android.app.Activity
 import android.content.ClipboardManager
 import android.content.Context
 import android.view.HapticFeedbackConstants
@@ -32,6 +33,7 @@ import com.chadgeist.frontieractivities.util.EventTimerNotificationHelper
 import com.chadgeist.frontieractivities.util.FieldIntents
 import com.chadgeist.frontieractivities.util.PdfExporter
 import com.chadgeist.frontieractivities.util.QrCodeGenerator
+import com.chadgeist.frontieractivities.util.V300FieldSuite
 import kotlinx.coroutines.delay
 import java.time.LocalDate
 
@@ -405,6 +407,8 @@ private fun FirstAidJudgeSection(
     var judgeNotes by remember { mutableStateOf("") }
     var showStationQrDialog by remember { mutableStateOf(false) }
     var showImportQrDialog by remember { mutableStateOf(false) }
+    var showCameraJudgeQrScanner by remember { mutableStateOf(false) }
+    var showScenariosDrawer by remember { mutableStateOf(false) }
 
     val mins = remainingSec / 60
     val secs = remainingSec % 60
@@ -418,6 +422,12 @@ private fun FirstAidJudgeSection(
         SectionHeaderRow(
             title = "Scouts BSA First Aid Meet Clock (${fa.stationName})",
             subtitle = "Pins live countdown to Pixel lock screen; haptic pulse at 2:00 & 0:00.",
+            trailing = {
+                AssistChip(
+                    onClick = { showScenariosDrawer = !showScenariosDrawer },
+                    label = { Text(if (showScenariosDrawer) "Hide 12 Scenarios" else "12 Scenarios") },
+                )
+            },
         )
 
         Row(
@@ -488,6 +498,74 @@ private fun FirstAidJudgeSection(
                     },
                     label = { Text(sc) },
                 )
+            }
+        }
+    }
+
+    // 12 Turnkey Scouts BSA Medical Scenarios & Printable Victim Moulage Cards
+    if (showScenariosDrawer) {
+        val library = state.medicalScenarios.ifEmpty { V300FieldSuite.defaultMedicalScenarios() }
+        BentoCard {
+            SectionHeaderRow(
+                title = "12 Sealed Scouts BSA Scenarios & Moulage Cards",
+                subtitle = "Tap 'Use Scenario' to load onto ${fa.stationName} or print 1-page Victim Moulage + Judge Rubric PDFs.",
+            )
+            library.forEach { sc ->
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(sc.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text(sc.prompt, style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            text = "Moulage: ${sc.moulage}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Copper400,
+                        )
+                        Text(
+                            text = "Supplies: ${sc.supplies}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = {
+                                    val updatedList = if (fa.scenarios.contains(sc.title)) fa.scenarios else fa.scenarios + sc.title
+                                    onUpdateState(
+                                        state.copy(
+                                            firstAidMeet = fa.copy(
+                                                activeScenarioTitle = sc.title,
+                                                scenarios = updatedList,
+                                            )
+                                        )
+                                    )
+                                    onShowToast("Loaded ${sc.title} onto ${fa.stationName}")
+                                },
+                            ) {
+                                Text("Use Scenario")
+                            }
+                            FilledTonalButton(
+                                onClick = {
+                                    PdfExporter.shareOnePageBriefPdf(
+                                        context = context,
+                                        fileNameStem = "frontier-scenario-${sc.id}",
+                                        eyebrow = "${state.profile.districtName} • Sealed First Aid Meet Packet",
+                                        headline = sc.title,
+                                        subhead = "Victim Moulage Staging & 100-Point Judge Key",
+                                        bodyText = V300FieldSuite.buildScenarioJudgePdfBody(sc),
+                                    ).onFailure { onShowToast("Could not export Scenario PDF") }
+                                },
+                            ) {
+                                Text("1-Page Moulage PDF")
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -585,6 +663,11 @@ private fun FirstAidJudgeSection(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Button(
+                onClick = { showCameraJudgeQrScanner = true },
+            ) {
+                Text("Scan Judge QR")
+            }
+            FilledTonalButton(
                 enabled = fa.patrolScores.isNotEmpty(),
                 onClick = { showStationQrDialog = true },
             ) {
@@ -593,7 +676,7 @@ private fun FirstAidJudgeSection(
             FilledTonalButton(
                 onClick = { showImportQrDialog = true },
             ) {
-                Text("+ Merge Judge QR")
+                Text("Paste QR")
             }
             if (multiStandings.isNotEmpty()) {
                 FilledTonalButton(
@@ -642,7 +725,7 @@ private fun FirstAidJudgeSection(
 
         if (multiStandings.isEmpty()) {
             Text(
-                text = "Score patrols above or merge another judge's station QR payload to tabulate overall standings.",
+                text = "Score patrols above or scan another judge's station QR directly with your Pixel camera to tabulate overall standings.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -717,6 +800,32 @@ private fun FirstAidJudgeSection(
         }
     }
 
+    // Live Pixel CameraX Judge QR Scanner Dialog
+    if (showCameraJudgeQrScanner) {
+        CameraQrScannerDialog(
+            title = "Scan Station Judge QR",
+            subtitle = "Point your Pixel camera at another judge's Station Score QR (FAH1|FA|...) to merge offline.",
+            onQrDetected = { scanned ->
+                val parsed = ActivitiesDomainLogic.parseFirstAidStationQr(scanned)
+                if (parsed == null) {
+                    showCameraJudgeQrScanner = false
+                    onShowToast("Not a Station Judge QR (expected FAH1|FA|...)")
+                } else {
+                    val (stName, list) = parsed
+                    val nextMap = fa.importedStationScores.toMutableMap().apply {
+                        put(stName, list)
+                    }
+                    onUpdateState(
+                        state.copy(firstAidMeet = fa.copy(importedStationScores = nextMap))
+                    )
+                    showCameraJudgeQrScanner = false
+                    onShowToast("Scanned & merged ${list.size} patrol(s) from $stName!")
+                }
+            },
+            onDismiss = { showCameraJudgeQrScanner = false },
+        )
+    }
+
     // Show Station Judge QR Dialog
     if (showStationQrDialog) {
         val qrPayload = remember(fa.stationName, fa.patrolScores) {
@@ -738,7 +847,7 @@ private fun FirstAidJudgeSection(
                         modifier = Modifier.size(230.dp),
                     )
                     Text(
-                        text = "Scan with Pixel Camera / Lens on the Chief Judge's phone, or copy/share the code below to merge ${fa.patrolScores.size} patrol(s).",
+                        text = "Tap 'Scan Judge QR' on the Chief Judge's Pixel to merge ${fa.patrolScores.size} patrol(s) in 1 second.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -770,7 +879,7 @@ private fun FirstAidJudgeSection(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Scan another judge's QR with Pixel Camera / Google Lens -> Copy Text, then tap 'Paste Clipboard' below to merge their bay scores offline.",
+                        text = "Or paste a copied FAH1|FA|... payload from clipboard:",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1377,14 +1486,22 @@ private fun GearTotesSection(
     onUpdateState: (ActivitiesHubState) -> Unit,
     onShowToast: (String) -> Unit,
 ) {
+    val context = LocalContext.current
     var newLabel by remember { mutableStateOf("") }
     var newHolder by remember { mutableStateOf("") }
     var qrTote by remember { mutableStateOf<EventGearTote?>(null) }
+    var showToteCameraScanner by remember { mutableStateOf(false) }
 
     BentoCard {
         SectionHeaderRow(
             title = "District Activities Equipment & Supply Totes",
             subtitle = "Track who holds the Pinewood track, 5.00 oz scale, First Aid totes, radios & banners.",
+            trailing = {
+                AssistChip(
+                    onClick = { showToteCameraScanner = true },
+                    label = { Text("Scan Tote QR") },
+                )
+            },
         )
 
         state.gearTotes.forEach { tote ->
@@ -1452,7 +1569,7 @@ private fun GearTotesSection(
                         )
                         AssistChip(
                             onClick = { qrTote = tote },
-                            label = { Text("QR") },
+                            label = { Text("QR / NFC") },
                         )
                     }
                 }
@@ -1493,17 +1610,62 @@ private fun GearTotesSection(
         }
     }
 
+    if (showToteCameraScanner) {
+        CameraQrScannerDialog(
+            title = "Scan Gear Tote QR",
+            subtitle = "Point your Pixel camera at any Frontier Gear Tote QR (FAH1|TOTE|...) to advance check-in status.",
+            onQrDetected = { scanned ->
+                val parts = scanned.split("|")
+                if (parts.size >= 3 && parts[0] == "FAH1" && parts[1] == "TOTE") {
+                    val toteId = parts[2]
+                    val target = state.gearTotes.firstOrNull { it.id == toteId }
+                    if (target != null) {
+                        val nextStatus = GearToteStatus.next(target.status)
+                        onUpdateState(
+                            state.copy(
+                                gearTotes = state.gearTotes.map {
+                                    if (it.id == toteId) it.copy(status = nextStatus) else it
+                                }
+                            )
+                        )
+                        showToteCameraScanner = false
+                        onShowToast("${target.label} → $nextStatus")
+                    } else {
+                        showToteCameraScanner = false
+                        onShowToast("Scanned unknown Tote ID: $toteId")
+                    }
+                } else {
+                    showToteCameraScanner = false
+                    onShowToast("Not a Gear Tote QR (expected FAH1|TOTE|...)")
+                }
+            },
+            onDismiss = { showToteCameraScanner = false },
+        )
+    }
+
     if (qrTote != null) {
         val t = qrTote!!
         val payload = "FAH1|TOTE|${t.id}|${t.label}|${t.holderOrLocation.ifBlank { "Frontier District" }}"
         val bmp = remember(payload) { QrCodeGenerator.renderBitmap(payload, 340) }
+        var nfcArmed by remember { mutableStateOf(false) }
+        var nfcStatus by remember { mutableStateOf("") }
+        val hostActivity = context as? Activity
+
+        DisposableEffect(t.id) {
+            onDispose {
+                if (hostActivity != null) {
+                    V300FieldSuite.disableForegroundNfcWriter(hostActivity)
+                }
+            }
+        }
+
         AlertDialog(
             onDismissRequest = { qrTote = null },
             title = { Text(t.label) },
             text = {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Image(
@@ -1515,6 +1677,41 @@ private fun GearTotesSection(
                         text = "Custodian: ${t.holderOrLocation.ifBlank { "Unassigned" }} • ${t.status}",
                         style = MaterialTheme.typography.bodySmall,
                     )
+                    FilledTonalButton(
+                        onClick = {
+                            if (hostActivity == null || !V300FieldSuite.isNfcEnabled(context)) {
+                                nfcStatus = "Enable Pixel NFC in Quick Settings to program NTAG213/215 stickers."
+                            } else {
+                                val started = V300FieldSuite.enableForegroundNfcWriter(
+                                    activity = hostActivity,
+                                    payloadToWrite = payload,
+                                    onSuccess = {
+                                        nfcArmed = false
+                                        V300FieldSuite.disableForegroundNfcWriter(hostActivity)
+                                        nfcStatus = "✓ Encoded NFC sticker! Tap back of Pixel anytime to cycle tote."
+                                        onShowToast("Encoded NFC sticker for ${t.label}")
+                                    },
+                                    onError = { err ->
+                                        nfcStatus = "NFC write error: $err"
+                                    },
+                                )
+                                nfcArmed = started
+                                if (started) {
+                                    nfcStatus = "Hold back of Pixel against NTAG213/215 sticker now..."
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(if (nfcArmed) "Waiting for NFC Sticker..." else "Encode NFC Sticker (NTAG213/215)")
+                    }
+                    if (nfcStatus.isNotBlank()) {
+                        Text(
+                            text = nfcStatus,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (nfcStatus.startsWith("✓")) EmeraldAccent else Copper400,
+                        )
+                    }
                 }
             },
             confirmButton = {

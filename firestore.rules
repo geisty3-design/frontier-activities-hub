@@ -1,0 +1,124 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This security rules file assumes the following data structure:
+//
+// Collection: activitiesWorkspaces
+// Document ID: {workspaceId} (must equal request.auth.uid, 1..128 chars)
+// Fields (strictly 4 required fields, no extraneous fields permitted):
+//   - ownerId: string (required, immutable on update, 1..128 chars, must equal request.auth.uid and workspaceId) - Firebase Auth UID of the workspace owner
+//   - payloadJson: string (required, mutable, 2..400000 chars) - JSON-serialized zero-youth-PII ActivitiesHubState workspace
+//   - schemaVersion: int (required, mutable, 1..100) - Workspace JSON schema version integer
+//   - updatedAt: string (required, mutable, 10..40 chars, ISO-8601 timestamp) - ISO-8601 UTC timestamp of last workspace modification
+//
+// ===============================================================
+// Access Matrix
+// ===============================================================
+//
+// Collection: activitiesWorkspaces/{workspaceId}
+//   - get: authenticated owner where workspaceId == request.auth.uid and (resource == null || resource.data.ownerId == request.auth.uid)
+//   - list: denied (if false; single-owner workspace fetched directly by UID)
+//   - create: authenticated owner (isOwner(workspaceId)) where isValidActivitiesWorkspace(request.resource.data) and request.resource.data.ownerId == request.auth.uid
+//   - update: authenticated owner (isOwner(workspaceId)) where resource != null, resource.data.ownerId == request.auth.uid, isValidActivitiesWorkspace(request.resource.data), and immutable fields ['ownerId'] are unchanged
+//   - delete: authenticated owner (isOwner(workspaceId)) where resource != null and resource.data.ownerId == request.auth.uid
+//
+// Default Catch-All (/{document=**}):
+//   - read, write: denied (if false)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated()
+        && userId is string
+        && userId.size() >= 1
+        && userId.size() <= 128
+        && request.auth.uid == userId;
+    }
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validates ISO-8601 date/timestamp string format (format check only, bounded to 10..40 chars)
+    function isValidIsoTimestamp(ts) {
+      return ts is string
+        && ts.size() >= 10
+        && ts.size() <= 40
+        && ts.matches("^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2}:[0-9]{2}:[0-9]{2}.*)?$");
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidActivitiesWorkspace(data) {
+      return hasRequiredFields(data, ['ownerId', 'payloadJson', 'schemaVersion', 'updatedAt'])
+        && hasOnlyAllowedFields(data, ['ownerId', 'payloadJson', 'schemaVersion', 'updatedAt'])
+        && data.ownerId is string
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.payloadJson is string
+        && data.payloadJson.size() >= 2
+        && data.payloadJson.size() <= 400000
+        && data.schemaVersion is int
+        && data.schemaVersion >= 1
+        && data.schemaVersion <= 100
+        && isValidIsoTimestamp(data.updatedAt);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /activitiesWorkspaces/{workspaceId} {
+      allow get: if isOwner(workspaceId)
+        && (resource == null || resource.data.get('ownerId', '') == request.auth.uid);
+
+      allow list: if false;
+
+      allow create: if isOwner(workspaceId)
+        && isValidActivitiesWorkspace(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.ownerId == workspaceId;
+
+      allow update: if isOwner(workspaceId)
+        && resource != null
+        && resource.data.get('ownerId', '') == request.auth.uid
+        && isValidActivitiesWorkspace(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.ownerId == workspaceId
+        && areImmutableFieldsUnchanged(['ownerId']);
+
+      allow delete: if isOwner(workspaceId)
+        && resource != null
+        && resource.data.get('ownerId', '') == request.auth.uid;
+    }
+
+    // Default-deny catch-all for all other collections and subcollections
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

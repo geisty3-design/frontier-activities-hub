@@ -3,8 +3,11 @@ package com.chadgeist.frontieractivities
 import com.chadgeist.frontieractivities.data.ActivitiesSeedAndCodec
 import com.chadgeist.frontieractivities.model.*
 import com.chadgeist.frontieractivities.network.AppUpdater
+import com.chadgeist.frontieractivities.network.CloudSyncManager
 import com.chadgeist.frontieractivities.util.ActivitiesWeatherService
 import com.chadgeist.frontieractivities.util.QrCodeGenerator
+import com.chadgeist.frontieractivities.util.V300FieldSuite
+import com.chadgeist.frontieractivities.util.VenuePlaybook
 import org.junit.Assert.*
 import org.junit.Test
 import java.time.LocalDate
@@ -12,14 +15,17 @@ import java.time.LocalDate
 class ActivitiesDomainAndCodecTest {
 
     @Test
-    fun cleanBaselineMatchesHawkMountainCouncilPdfTracksAndV200Assets() {
+    fun cleanBaselineMatchesHawkMountainCouncilPdfTracksAndV300Assets() {
         val state = ActivitiesSeedAndCodec.createCleanBaselineState()
+        assertEquals(3, state.schemaVersion)
         assertEquals("Chad D. Geist", state.profile.name)
         assertEquals("14690091", state.profile.bsaId)
         assertEquals("District Activities Lead", state.profile.roleTitle)
         assertEquals(5, state.activities.size)
         assertEquals(7, state.frontierUnits.size)
         assertEquals(6, state.gearTotes.size)
+        assertEquals(12, state.medicalScenarios.size)
+        assertEquals(4, state.venueDirectory.size)
 
         val cubEvents = state.activities.filter { it.track == ActivityTrack.CUB_SCOUTS }
         val bsaEvents = state.activities.filter { it.track == ActivityTrack.SCOUTS_BSA }
@@ -131,21 +137,61 @@ class ActivitiesDomainAndCodecTest {
     }
 
     @Test
-    fun jsonCodecV2RoundTripPreservesUnitsTotesImportedStationsAndDerbyAwards() {
+    fun zeroPiiCsvImporterScrubsYouthNamesWhileExtractingUnitsCountsAndDietaryFlags() {
+        val sampleCsv = """
+            FirstName,LastName,DOB,Unit,ParticipantType,DietaryNotes
+            Liam,SampleYouth,2015-04-12,Pack 307,Youth,Peanut Allergy
+            Noah,SampleYouth,2014-09-01,Pack #412,Youth,Gluten Free
+            Sarah,SampleParent,1984-02-19,Pack 307,Adult Leader,None
+            Ethan,SampleScout,2011-07-22,Troop 358,Youth,Asthma Inhaler
+        """.trimIndent()
+
+        val outcome = V300FieldSuite.parseZeroPiiRegistrationCsv(sampleCsv)
+        assertEquals(listOf("Pack 307", "Pack 412", "Troop 358"), outcome.units)
+        assertEquals(3, outcome.youthCount)
+        assertEquals(1, outcome.adultCount)
+        assertTrue(outcome.dietarySummary.contains("1 Peanut"))
+        assertTrue(outcome.dietarySummary.contains("1 Gluten"))
+        assertTrue(outcome.dietarySummary.contains("1 Asthma"))
+        assertFalse(outcome.dietarySummary.contains("Liam"))
+        assertFalse(outcome.dietarySummary.contains("SampleYouth"))
+
+        val base = ActivitiesSeedAndCodec.createCleanBaselineState()
+        val targetId = base.activities.first().id
+        val applied = V300FieldSuite.applyCsvOutcomeToState(base, targetId, outcome)
+        assertTrue(applied.frontierUnits.any { it.unitLabel == "Pack 412" })
+        val updatedAct = applied.activities.first { it.id == targetId }
+        assertEquals(3, updatedAct.checkedInYouth)
+        assertEquals(1, updatedAct.checkedInAdults)
+        assertFalse(ActivitiesSeedAndCodec.encodeToJson(applied).contains("SampleYouth"))
+    }
+
+    @Test
+    fun cloudSyncMergeAndJsonCodecV3RoundTripPreserveAllCollections() {
         val initial = ActivitiesSeedAndCodec.createCleanBaselineState()
-        val updatedAct = initial.activities.first().copy(
-            targetDate = "2027-10-16",
-            isOvernightEvent = true,
-            fixedCostEstimate = 350.0,
-            perScoutVariableCost = 4.5,
-            unitParticipation = mapOf("pack-307" to UnitParticipationStage.REGISTERED),
-            safePreflightChecks = listOf("safe-supervision", "permit-coi"),
+        val customVenue = VenuePlaybook(
+            id = "ven-kutztown",
+            name = "Kutztown Park Pavilion",
+            address = "Kutztown, PA",
+            capacity = "180 Outdoor",
+            rainBackup = "Covered Bandstand",
+            coiNotes = "Borough COI 45d prior",
+            nearestEr = "LVH-Cedar Crest",
         )
-        val mutated = initial.copy(
-            activities = listOf(updatedAct) + initial.activities.drop(1),
+        val local = initial.copy(
+            updatedAtEpochMs = 1_000L,
+            venueDirectory = initial.venueDirectory + customVenue,
+            firstAidMeet = initial.firstAidMeet.copy(
+                patrolScores = listOf(
+                    FirstAidPatrolScore("fa-local", "Troop 358", "Ravens", "S1", 19, 38, 18, 19)
+                )
+            ),
+        )
+        val remote = initial.copy(
+            updatedAtEpochMs = 2_000L,
             teamMembers = listOf(
                 SupportTeamMember(
-                    id = "tm-1",
+                    id = "tm-remote",
                     name = "Alex Rivera",
                     focusTrack = ActivityTrack.SCOUTS_BSA,
                     roleTitle = "First Aid Meet Chief Judge",
@@ -157,29 +203,35 @@ class ActivitiesDomainAndCodecTest {
             firstAidMeet = initial.firstAidMeet.copy(
                 importedStationScores = mapOf(
                     "Station 2" to listOf(
-                        FirstAidPatrolScore("fa-2", "Troop 358", "Ravens", "Station 2", 19, 38, 18, 19)
+                        FirstAidPatrolScore("fa-2", "Troop 585", "Wolves", "Station 2", 18, 37, 18, 19)
                     )
                 )
             ),
         )
 
-        val rawJson = ActivitiesSeedAndCodec.encodeToJson(mutated)
+        val merged = CloudSyncManager.mergeWorkspaces(local, remote)
+        assertEquals(5, merged.venueDirectory.size)
+        assertEquals(1, merged.teamMembers.size)
+        assertEquals(1, merged.firstAidMeet.patrolScores.size)
+        assertEquals(1, merged.firstAidMeet.importedStationScores.size)
+
+        val rawJson = ActivitiesSeedAndCodec.encodeToJson(merged)
         val decoded = ActivitiesSeedAndCodec.decodeFromJson(rawJson)
-
-        assertEquals(UnitParticipationStage.REGISTERED, decoded.activities.first().unitParticipation["pack-307"])
-        assertTrue(decoded.activities.first().isOvernightEvent)
+        assertEquals(3, decoded.schemaVersion)
+        assertEquals(5, decoded.venueDirectory.size)
+        assertEquals(12, decoded.medicalScenarios.size)
         assertEquals("Ch 3 Medical", decoded.teamMembers.first().radioChannel)
-        assertEquals(94, decoded.firstAidMeet.importedStationScores["Station 2"]!!.first().totalScore)
+        assertEquals(92, decoded.firstAidMeet.importedStationScores["Station 2"]!!.first().totalScore)
 
-        val multiIcs = ActivitiesDomainLogic.buildMultiEventDistrictIcs(decoded.activities, "Frontier District")
-        assertTrue(multiIcs.contains("BEGIN:VEVENT"))
+        val judgePdfBody = V300FieldSuite.buildScenarioJudgePdfBody(decoded.medicalScenarios.first())
+        assertTrue(judgePdfBody.contains("VICTIM ACTING & MOULAGE STAGING"))
     }
 
     @Test
     fun qrCodeAndOtaVersionChecksWork() {
         val matrix = QrCodeGenerator.encodeMatrix("https://hmc-bsa.org/frontier-first-aid-meet")
         assertTrue(matrix.size >= 21)
-        assertTrue(AppUpdater.isRemoteVersionNewer("v2.0.0", "1.1.0"))
-        assertFalse(AppUpdater.isRemoteVersionNewer("v2.0.0", "2.0.0"))
+        assertTrue(AppUpdater.isRemoteVersionNewer("v3.0.0", "2.0.0"))
+        assertFalse(AppUpdater.isRemoteVersionNewer("v3.0.0", "3.0.0"))
     }
 }

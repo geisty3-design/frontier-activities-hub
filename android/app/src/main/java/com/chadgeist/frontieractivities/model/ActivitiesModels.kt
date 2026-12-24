@@ -365,7 +365,7 @@ data class TermChecklistItem(
 )
 
 data class ActivitiesHubState(
-    val schemaVersion: Int = 2,
+    val schemaVersion: Int = 3,
     val updatedAtEpochMs: Long = 0L,
     val selectedCycleYear: Int = 2027,
     val privacyShieldActive: Boolean = false,
@@ -377,6 +377,8 @@ data class ActivitiesHubState(
     val firstAidMeet: FirstAidMeetState = FirstAidMeetState(),
     val derbyAndCheckIn: DerbyAndCheckInState = DerbyAndCheckInState(),
     val gearTotes: List<EventGearTote> = emptyList(),
+    val medicalScenarios: List<com.chadgeist.frontieractivities.util.MedicalScenarioCard> = emptyList(),
+    val venueDirectory: List<com.chadgeist.frontieractivities.util.VenuePlaybook> = emptyList(),
     val dayCampSupport: List<DayCampSupportItem> = emptyList(),
     val meetingNotes: List<MeetingNote> = emptyList(),
     val actionItems: List<CommitteeActionItem> = emptyList(),

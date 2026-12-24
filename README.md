@@ -1,10 +1,21 @@
 # Frontier Activities Hub
 
-**Offline-first Native Kotlin + Jetpack Compose Pixel App for the Frontier District Activities Lead & Support Team**
+**Offline-first Native Kotlin + Jetpack Compose Pixel App & Companion Gym-TV Live Leaderboard PWA for the Frontier District Activities Lead & Support Team**
 
 Built for **Chad D. Geist** (`BSA ID: 14690091`) • **Frontier District, Hawk Mountain Council** (`5027 Pottsville Pike, Reading, PA 19605`)
 
-> **Official Position Blueprint & Zero-PII Guardrails:** Built directly from Hawk Mountain Council's **District Activities Lead** and **District Activities Support Team Member** position descriptions. Strictly zero youth PII — all event check-ins, Pinewood Derby awards, and First Aid Meet scorecards track aggregate headcounts or Unit # / Patrol Name / Car # only.
+> **Official Position Blueprint & Zero-PII Guardrails:** Built directly from Hawk Mountain Council's **District Activities Lead** and **District Activities Support Team Member** position descriptions. Strictly zero youth PII — all event check-ins, CSV imports, Pinewood Derby awards, and First Aid Meet scorecards track aggregate headcounts or Unit # / Patrol Name / Car # only.
+
+---
+
+## What's New in v3.0.0 — Live Gym-TV Sync, CameraX QR, NFC Stickers & Field Playbooks
+
+1. **Companion Desktop Web & Full-Screen Gym-TV Live Leaderboard + Two-Way Sync:** Open the companion web app (`https://frontier-activities-hub-160011858577.us-east1.run.app`) on any laptop or school gym HDMI screen to project live First Aid Meet multi-station patrol standings and Pinewood Derby rank heats, synced two-way with your Pixel via `Settings → Web Companion & Gym-TV Live Leaderboard`.
+2. **Built-In Pixel Live CameraX + ML Kit QR Scanner & Hardware `NfcAdapter` Tag Reader/Writer:** Scan 5 First Aid Judge QRs (`FAH1|FA|...`) or Gear Tote QRs (`FAH1|TOTE|...`) directly in-app with 1-second haptic merge — plus encode & tap `NTAG213/215` NFC stickers on your Pinewood track, 5.00 oz scale, and First Aid totes.
+3. **Council Black Pug / Tentaroo CSV Attendance Importer (Zero Youth PII):** Pick or paste a registration CSV on Pixel or Web; youth names, DOBs, and addresses are discarded in RAM while automatically populating registered Frontier Packs/Troops, Youth/Adult headcounts, and anonymous dietary/accessibility flags.
+4. **12 Sealed Scouts BSA Medical Scenarios & Printable Victim Moulage + Judge Rubric PDFs:** 12 turnkey First Aid Meet problems (compound tibia fracture, arterial bleed, hypothermia, heat stroke, anaphylaxis, stove burn, C-spine fall, impaled object, diabetic hypoglycemia, rattlesnake bite, choking/CPR/AED, and 3-victim washout tie-breaker) with 1-tap **1-Page Moulage & Judge Key PDFs**.
+5. **Hawk Mountain & Frontier Venue Playbook Directory:** Pre-seeded playbooks for **Hawk Mountain Scout Reservation (HMSR)**, **Hawk Mountain Council Service Center**, **Oley Valley Fairgrounds**, and **Frontier School Gym / Fire Co. Hall** (plus `+ Venue` builder) with capacity, rain backup, COI notes, nearest ER, Google Maps launcher, and 1-tap **Apply to Activity**.
+6. **1-Tap Google Calendar & Google Docs Workspace Bridges:** Native Pixel Google Calendar event insertion (`+ Google Calendar`) alongside `.ics`, plus `Open in Google Docs` (`docs.new`) from the Leadership Reports hub on both Pixel and Web.
 
 ---
 

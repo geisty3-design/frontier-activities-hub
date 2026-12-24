@@ -139,6 +139,18 @@ fun MeetingsAndReportsTab(
                 }
                 FilledTonalButton(
                     onClick = {
+                        com.chadgeist.frontieractivities.util.V300FieldSuite.openReportInNewGoogleDoc(
+                            context = context,
+                            label = "Frontier Activities Report",
+                            reportText = reportText,
+                        )
+                        onShowToast("Copied report & opened new Google Doc — paste to save in Drive")
+                    },
+                ) {
+                    Text("Open in Google Docs")
+                }
+                FilledTonalButton(
+                    onClick = {
                         FieldIntents.sharePlainText(
                             context = context,
                             subject = "Frontier District Activities Update",

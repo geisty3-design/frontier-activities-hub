@@ -149,7 +149,7 @@ object ActivitiesSeedAndCodec {
 
     fun createCleanBaselineState(): ActivitiesHubState {
         return ActivitiesHubState(
-            schemaVersion = 2,
+            schemaVersion = 3,
             updatedAtEpochMs = System.currentTimeMillis(),
             selectedCycleYear = 2027,
             privacyShieldActive = false,
@@ -200,6 +200,8 @@ object ActivitiesSeedAndCodec {
             firstAidMeet = FirstAidMeetState(),
             derbyAndCheckIn = DerbyAndCheckInState(),
             gearTotes = defaultGearTotes(),
+            medicalScenarios = com.chadgeist.frontieractivities.util.V300FieldSuite.defaultMedicalScenarios(),
+            venueDirectory = com.chadgeist.frontieractivities.util.V300FieldSuite.defaultFrontierVenues(),
             dayCampSupport = listOf(
                 DayCampSupportItem(
                     id = "dc-sup-1",
@@ -272,7 +274,7 @@ object ActivitiesSeedAndCodec {
 
     fun encodeToJson(state: ActivitiesHubState): String {
         val root = JSONObject()
-        root.put("schemaVersion", 2)
+        root.put("schemaVersion", 3)
         root.put("updatedAtEpochMs", state.updatedAtEpochMs)
         root.put("selectedCycleYear", state.selectedCycleYear)
         root.put("privacyShieldActive", state.privacyShieldActive)
@@ -458,6 +460,34 @@ object ActivitiesSeedAndCodec {
                     put("category", g.category)
                     put("status", g.status)
                     put("holderOrLocation", g.holderOrLocation)
+                })
+            }
+        })
+
+        root.put("medicalScenarios", JSONArray().apply {
+            state.medicalScenarios.forEach { sc ->
+                put(JSONObject().apply {
+                    put("id", sc.id)
+                    put("title", sc.title)
+                    put("prompt", sc.prompt)
+                    put("moulage", sc.moulage)
+                    put("supplies", sc.supplies)
+                    put("rubricKey", sc.rubricKey)
+                })
+            }
+        })
+
+        root.put("venueDirectory", JSONArray().apply {
+            state.venueDirectory.forEach { v ->
+                put(JSONObject().apply {
+                    put("id", v.id)
+                    put("name", v.name)
+                    put("address", v.address)
+                    put("capacity", v.capacity)
+                    put("rainBackup", v.rainBackup)
+                    put("coiNotes", v.coiNotes)
+                    put("nearestEr", v.nearestEr)
+                    put("notes", v.notes)
                 })
             }
         })
@@ -845,6 +875,44 @@ object ActivitiesSeedAndCodec {
             }
         }?.takeIf { it.isNotEmpty() } ?: baseline.gearTotes
 
+        val medicalScenarios = root.optJSONArray("medicalScenarios")?.let { arr ->
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    add(
+                        com.chadgeist.frontieractivities.util.MedicalScenarioCard(
+                            id = o.optString("id", "sc-${i + 1}"),
+                            title = o.optString("title", ""),
+                            prompt = o.optString("prompt", ""),
+                            moulage = o.optString("moulage", ""),
+                            supplies = o.optString("supplies", ""),
+                            rubricKey = o.optString("rubricKey", ""),
+                        )
+                    )
+                }
+            }
+        }?.takeIf { it.isNotEmpty() } ?: baseline.medicalScenarios
+
+        val venueDirectory = root.optJSONArray("venueDirectory")?.let { arr ->
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    add(
+                        com.chadgeist.frontieractivities.util.VenuePlaybook(
+                            id = o.optString("id", "ven-$i"),
+                            name = o.optString("name", ""),
+                            address = o.optString("address", ""),
+                            capacity = o.optString("capacity", ""),
+                            rainBackup = o.optString("rainBackup", ""),
+                            coiNotes = o.optString("coiNotes", ""),
+                            nearestEr = o.optString("nearestEr", ""),
+                            notes = o.optString("notes", ""),
+                        )
+                    )
+                }
+            }
+        }?.takeIf { it.isNotEmpty() } ?: baseline.venueDirectory
+
         val dayCampSupport = root.optJSONArray("dayCampSupport")?.let { arr ->
             buildList {
                 for (i in 0 until arr.length()) {
@@ -916,7 +984,7 @@ object ActivitiesSeedAndCodec {
         }?.takeIf { it.isNotEmpty() } ?: baseline.termChecklist
 
         return ActivitiesHubState(
-            schemaVersion = 2,
+            schemaVersion = 3,
             updatedAtEpochMs = root.optLong("updatedAtEpochMs", System.currentTimeMillis()),
             selectedCycleYear = root.optInt("selectedCycleYear", 2027),
             privacyShieldActive = root.optBoolean("privacyShieldActive", false),
@@ -928,6 +996,8 @@ object ActivitiesSeedAndCodec {
             firstAidMeet = firstAidMeet,
             derbyAndCheckIn = derbyAndCheckIn,
             gearTotes = gearTotes,
+            medicalScenarios = medicalScenarios,
+            venueDirectory = venueDirectory,
             dayCampSupport = dayCampSupport,
             meetingNotes = meetingNotes,
             actionItems = actionItems,

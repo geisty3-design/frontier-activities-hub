@@ -24,6 +24,7 @@ import com.chadgeist.frontieractivities.BuildConfig
 import com.chadgeist.frontieractivities.data.SnapshotSlot
 import com.chadgeist.frontieractivities.model.*
 import com.chadgeist.frontieractivities.network.AppUpdater
+import com.chadgeist.frontieractivities.network.CloudSyncManager
 import com.chadgeist.frontieractivities.network.ReleaseUpdateInfo
 import com.chadgeist.frontieractivities.ui.components.*
 import com.chadgeist.frontieractivities.ui.theme.Copper400
@@ -50,6 +51,10 @@ fun FrontierActivitiesScreen(
     onToggleDynamicColor: () -> Unit,
     shortcutAction: String?,
     onConsumeShortcutAction: () -> Unit,
+    incomingNfcPayload: String? = null,
+    onConsumeNfcPayload: () -> Unit = {},
+    cloudSyncRevision: Int = 0,
+    onApplyCloudSyncedState: (ActivitiesHubState) -> Unit = {},
     onUpdateState: (ActivitiesHubState) -> Unit,
     onExportBackup: () -> Unit,
     onExportSanitizedTemplate: () -> Unit,
@@ -85,6 +90,7 @@ fun FrontierActivitiesScreen(
     var otaDownloadProgress by remember { mutableIntStateOf(0) }
     var otaStatusMessage by remember { mutableStateOf("") }
     var lastAutoCheckEpochMs by remember { mutableLongStateOf(0L) }
+    var lastCloudResumeEpochMs by remember { mutableLongStateOf(0L) }
     var autoPromptedTag by remember { mutableStateOf<String?>(null) }
 
     fun triggerApkDownloadAndInstall(downloadUrl: String, tagName: String) {
@@ -160,13 +166,25 @@ fun FrontierActivitiesScreen(
         }
     }
 
-    // Automatic GitHub Releases check on launch & ON_RESUME (60s throttle)
-    DisposableEffect(lifecycleOwner, autoCheckUpdates, githubRepo) {
+    // Automatic GitHub Releases check + Two-Way Web/Gym-TV Cloud Sync on launch & ON_RESUME
+    DisposableEffect(lifecycleOwner, autoCheckUpdates, githubRepo, state) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME && autoCheckUpdates) {
+            if (event == Lifecycle.Event.ON_RESUME) {
                 val now = System.currentTimeMillis()
-                if (now - lastAutoCheckEpochMs >= 60_000L) {
+                if (autoCheckUpdates && now - lastAutoCheckEpochMs >= 60_000L) {
                     runOtaCheck(repoOverride = githubRepo, silentIfUpToDate = true)
+                }
+                if (CloudSyncManager.getConnectedAccount(context) != null &&
+                    now - lastCloudResumeEpochMs >= 20_000L
+                ) {
+                    lastCloudResumeEpochMs = now
+                    scope.launch {
+                        val outcome = CloudSyncManager.syncWorkspace(context, state)
+                        if (outcome.success && outcome.updatedState != null && outcome.pulledFromCloud) {
+                            onApplyCloudSyncedState(outcome.updatedState)
+                            localToast = "Synced latest changes from Web / Gym-TV"
+                        }
+                    }
                 }
             }
         }
@@ -199,6 +217,54 @@ fun FrontierActivitiesScreen(
                 activeTab = "PROMO_OPS"
                 promoInitialSection = "FIRST_AID"
                 onConsumeShortcutAction()
+            }
+        }
+    }
+
+    // Handle Pixel Hardware NFC Sticker Taps (Gear Totes & First Aid Stations)
+    LaunchedEffect(incomingNfcPayload) {
+        val payload = incomingNfcPayload ?: return@LaunchedEffect
+        onConsumeNfcPayload()
+        val parts = payload.split("|")
+        when {
+            parts.size >= 3 && parts[0] == "FAH1" && parts[1] == "TOTE" -> {
+                val toteId = parts[2]
+                val target = state.gearTotes.firstOrNull { it.id == toteId }
+                activeTab = "PROMO_OPS"
+                promoInitialSection = "TOTES"
+                if (target != null) {
+                    val nextStatus = GearToteStatus.next(target.status)
+                    onUpdateState(
+                        state.copy(
+                            gearTotes = state.gearTotes.map {
+                                if (it.id == toteId) it.copy(status = nextStatus) else it
+                            }
+                        )
+                    )
+                    localToast = "NFC Sticker: ${target.label} → $nextStatus"
+                } else {
+                    localToast = "NFC Tote tapped ($toteId)"
+                }
+            }
+            payload.startsWith("FAH1|FA|") -> {
+                val parsed = ActivitiesDomainLogic.parseFirstAidStationQr(payload)
+                activeTab = "PROMO_OPS"
+                promoInitialSection = "FIRST_AID"
+                if (parsed != null) {
+                    val (stName, list) = parsed
+                    val nextMap = state.firstAidMeet.importedStationScores.toMutableMap().apply {
+                        put(stName, list)
+                    }
+                    onUpdateState(
+                        state.copy(firstAidMeet = state.firstAidMeet.copy(importedStationScores = nextMap))
+                    )
+                    localToast = "NFC Merged ${list.size} patrol(s) from $stName"
+                }
+            }
+            payload.startsWith("FAH1|") -> {
+                activeTab = "PROMO_OPS"
+                promoInitialSection = "FIRST_AID"
+                localToast = "Frontier NFC Station Tag detected"
             }
         }
     }
@@ -323,6 +389,14 @@ fun FrontierActivitiesScreen(
                                             )
                                             localToast = "30-minute GTSS Weather Hold started"
                                             showFieldToolsMenu = false
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Open Gym-TV Web Leaderboard") },
+                                        leadingIcon = { Icon(Icons.Outlined.Tv, contentDescription = null) },
+                                        onClick = {
+                                            showFieldToolsMenu = false
+                                            CloudSyncManager.openGymTvInBrowser(context)
                                         },
                                     )
                                     DropdownMenuItem(
@@ -647,6 +721,9 @@ fun FrontierActivitiesScreen(
         ) {
             SettingsAndVaultSheet(
                 state = state,
+                cloudSyncRevision = cloudSyncRevision,
+                onApplyCloudSyncedState = onApplyCloudSyncedState,
+                onShowToast = { localToast = it },
                 autoCheckUpdates = autoCheckUpdates,
                 autoDownloadInstall = autoDownloadInstall,
                 githubRepo = githubRepo,
@@ -821,6 +898,9 @@ private fun OtaAutoUpdateControls(
 @Composable
 private fun SettingsAndVaultSheet(
     state: ActivitiesHubState,
+    cloudSyncRevision: Int,
+    onApplyCloudSyncedState: (ActivitiesHubState) -> Unit,
+    onShowToast: (String) -> Unit,
     autoCheckUpdates: Boolean,
     autoDownloadInstall: Boolean,
     githubRepo: String,
@@ -843,7 +923,15 @@ private fun SettingsAndVaultSheet(
     onRestoreSnapshot: (SnapshotSlot) -> Unit,
     onClose: () -> Unit,
 ) {
+    val sheetContext = LocalContext.current
+    val sheetScope = rememberCoroutineScope()
     var repoDraft by remember(githubRepo) { mutableStateOf(githubRepo) }
+    var webUrlDraft by remember { mutableStateOf(CloudSyncManager.getWebCompanionUrl(sheetContext)) }
+    var localSyncCounter by remember { mutableIntStateOf(0) }
+    var syncingCloudNow by remember { mutableStateOf(false) }
+    val connectedAccount = remember(cloudSyncRevision, localSyncCounter) {
+        CloudSyncManager.getConnectedAccount(sheetContext)
+    }
     var nameDraft by remember(state.profile.name) { mutableStateOf(state.profile.name) }
     var bsaIdDraft by remember(state.profile.bsaId) { mutableStateOf(state.profile.bsaId) }
     var termYearDraft by remember(state.profile.termYear) { mutableStateOf(state.profile.termYear) }
@@ -864,7 +952,7 @@ private fun SettingsAndVaultSheet(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "Chair Profile, Auto-Update & Backup",
+                text = "Chair Profile, Live Sync & Backup",
                 style = MaterialTheme.typography.titleLarge,
             )
             IconButton(onClick = onClose) {
@@ -905,6 +993,97 @@ private fun SettingsAndVaultSheet(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(if (otaChecking) "Checking GitHub Releases..." else "Check for Pixel APK Update Now")
+                }
+            }
+        }
+
+        // Web Companion & Gym-TV Live Leaderboard Sync Card
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "Web Companion & Gym-TV Live Leaderboard",
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Text(
+                    text = if (connectedAccount != null) {
+                        "Connected: ${connectedAccount.email.ifBlank { connectedAccount.displayName.ifBlank { "Google Account" } }}"
+                    } else {
+                        "Sign in once with your Google account to sync activities, Ad-Hoc Team rosters, Pinewood Derby heats & First Aid Meet scores live to a laptop or Gym-TV screen."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (connectedAccount != null) EmeraldAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
+                OutlinedTextField(
+                    value = webUrlDraft,
+                    onValueChange = {
+                        webUrlDraft = it
+                        CloudSyncManager.setWebCompanionUrl(sheetContext, it)
+                    },
+                    label = { Text("Web & Gym-TV Companion URL") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (connectedAccount == null) {
+                        Button(
+                            onClick = {
+                                CloudSyncManager.setWebCompanionUrl(sheetContext, webUrlDraft)
+                                CloudSyncManager.startSignInInBrowser(sheetContext)
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Connect Account")
+                        }
+                    } else {
+                        Button(
+                            enabled = !syncingCloudNow,
+                            onClick = {
+                                syncingCloudNow = true
+                                sheetScope.launch {
+                                    val outcome = CloudSyncManager.syncWorkspace(sheetContext, state)
+                                    syncingCloudNow = false
+                                    if (outcome.updatedState != null) {
+                                        onApplyCloudSyncedState(outcome.updatedState)
+                                    }
+                                    localSyncCounter += 1
+                                    onShowToast(outcome.message)
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(if (syncingCloudNow) "Syncing..." else "Sync Now")
+                        }
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            CloudSyncManager.setWebCompanionUrl(sheetContext, webUrlDraft)
+                            CloudSyncManager.openGymTvInBrowser(sheetContext)
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Open Gym-TV Web")
+                    }
+                }
+
+                if (connectedAccount != null) {
+                    TextButton(
+                        onClick = {
+                            CloudSyncManager.signOut(sheetContext)
+                            localSyncCounter += 1
+                            onShowToast("Disconnected Live Sync on this Pixel")
+                        },
+                    ) {
+                        Text("Disconnect Account")
+                    }
                 }
             }
         }

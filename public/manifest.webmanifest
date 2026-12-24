@@ -1,0 +1,17 @@
+{
+  "name": "Frontier Activities Hub",
+  "short_name": "Frontier Act",
+  "description": "Frontier District Activities Lead & Support Team Command Center — Hawk Mountain Council, Scouting America.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#081418",
+  "theme_color": "#081418",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
