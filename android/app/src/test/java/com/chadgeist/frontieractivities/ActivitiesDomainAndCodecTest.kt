@@ -114,4 +114,12 @@ class ActivitiesDomainAndCodecTest {
         assertTrue(matrix.size >= 21)
         assertEquals(matrix.size, matrix[0].size)
     }
+
+    @Test
+    fun otaVersionComparisonDetectsNewerReleases() {
+        assertTrue(com.chadgeist.frontieractivities.network.AppUpdater.isRemoteVersionNewer("v1.1.0", "1.0.0"))
+        assertTrue(com.chadgeist.frontieractivities.network.AppUpdater.isRemoteVersionNewer("1.2.0", "1.1.9"))
+        assertFalse(com.chadgeist.frontieractivities.network.AppUpdater.isRemoteVersionNewer("v1.1.0", "1.1.0"))
+        assertFalse(com.chadgeist.frontieractivities.network.AppUpdater.isRemoteVersionNewer("1.0.0", "1.1.0"))
+    }
 }

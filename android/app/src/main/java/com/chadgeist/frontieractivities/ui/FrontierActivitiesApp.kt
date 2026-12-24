@@ -12,17 +12,23 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.chadgeist.frontieractivities.BuildConfig
-import com.chadgeist.frontieractivities.data.ActivitiesRepository
 import com.chadgeist.frontieractivities.data.SnapshotSlot
 import com.chadgeist.frontieractivities.model.*
 import com.chadgeist.frontieractivities.network.AppUpdater
 import com.chadgeist.frontieractivities.network.ReleaseUpdateInfo
 import com.chadgeist.frontieractivities.ui.components.*
 import com.chadgeist.frontieractivities.ui.theme.Copper400
+import com.chadgeist.frontieractivities.ui.theme.EmeraldAccent
+import com.chadgeist.frontieractivities.util.AutopilotUpdateScheduler
 import com.chadgeist.frontieractivities.util.FieldIntents
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -56,14 +62,117 @@ fun FrontierActivitiesScreen(
     onClearExternalToast: () -> Unit,
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
+
     var activeTab by remember { mutableStateOf("ACTIVITIES") }
     var focusedActivityId by remember { mutableStateOf<String?>(null) }
     var openAddMemberOnLaunch by remember { mutableStateOf(false) }
     var promoInitialSection by remember { mutableStateOf<String?>(null) }
     var showSearchDialog by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
+    var showOtaQuickDialog by remember { mutableStateOf(false) }
     var showFieldToolsMenu by remember { mutableStateOf(false) }
     var localToast by remember { mutableStateOf<String?>(null) }
+
+    // OTA Auto-Update State (shared across launch/resume observer, top banner, Field Tools & Settings)
+    var autoCheckUpdates by remember { mutableStateOf(AppUpdater.isAutoCheckEnabled(context)) }
+    var autoDownloadInstall by remember { mutableStateOf(AppUpdater.isAutoDownloadEnabled(context)) }
+    var githubRepo by remember { mutableStateOf(AppUpdater.getSavedRepo(context)) }
+    var latestRelease by remember { mutableStateOf<ReleaseUpdateInfo?>(null) }
+    var otaChecking by remember { mutableStateOf(false) }
+    var otaDownloading by remember { mutableStateOf(false) }
+    var otaDownloadProgress by remember { mutableIntStateOf(0) }
+    var otaStatusMessage by remember { mutableStateOf("") }
+    var lastAutoCheckEpochMs by remember { mutableLongStateOf(0L) }
+    var autoPromptedTag by remember { mutableStateOf<String?>(null) }
+
+    fun triggerApkDownloadAndInstall(downloadUrl: String, tagName: String) {
+        if (otaDownloading || downloadUrl.isBlank()) return
+        // Fast path: if Wi-Fi Autopilot already cached this exact release APK, prompt install immediately
+        AppUpdater.getCachedApkForTag(context, tagName)?.let { cachedFile ->
+            otaStatusMessage = "Pre-staged $tagName ready — opening Android Package Installer..."
+            AppUpdater.setPendingBackgroundTag(context, null)
+            AppUpdater.promptInstallApk(context, cachedFile)
+            return
+        }
+
+        otaDownloading = true
+        otaDownloadProgress = 0
+        otaStatusMessage = "Downloading $tagName APK..."
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                AppUpdater.downloadApkToCache(
+                    context = context,
+                    downloadUrl = downloadUrl,
+                    tagName = tagName,
+                ) { pct ->
+                    scope.launch(Dispatchers.Main) {
+                        otaDownloadProgress = pct
+                    }
+                }
+            }
+            otaDownloading = false
+            result.onSuccess { apkFile ->
+                otaStatusMessage = "Ready to install $tagName — opening Android Package Installer..."
+                AppUpdater.setPendingBackgroundTag(context, null)
+                AppUpdater.promptInstallApk(context, apkFile)
+            }.onFailure { err ->
+                otaStatusMessage = "Download error: ${err.message}"
+                localToast = "OTA download failed: ${err.message}"
+            }
+        }
+    }
+
+    fun runOtaCheck(repoOverride: String = githubRepo, silentIfUpToDate: Boolean = true) {
+        if (otaChecking || otaDownloading) return
+        otaChecking = true
+        if (!silentIfUpToDate) {
+            otaStatusMessage = "Checking GitHub Releases ($repoOverride)..."
+        }
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                AppUpdater.checkLatestRelease(repoOverride, BuildConfig.VERSION_NAME)
+            }
+            otaChecking = false
+            lastAutoCheckEpochMs = System.currentTimeMillis()
+            res.onSuccess { info ->
+                latestRelease = info
+                if (info.isNewer) {
+                    otaStatusMessage = "New release ${info.tagName} available! (Installed: v${BuildConfig.VERSION_NAME})"
+                    if (autoDownloadInstall && info.apkDownloadUrl.isNotBlank() && autoPromptedTag != info.tagName) {
+                        autoPromptedTag = info.tagName
+                        triggerApkDownloadAndInstall(info.apkDownloadUrl, info.tagName)
+                    }
+                } else {
+                    AppUpdater.setPendingBackgroundTag(context, null)
+                    otaStatusMessage = "Up to date on v${BuildConfig.VERSION_NAME} (latest GitHub tag: ${info.tagName})."
+                    if (!silentIfUpToDate) {
+                        localToast = "Frontier Activities Hub v${BuildConfig.VERSION_NAME} is up to date!"
+                    }
+                }
+            }.onFailure { err ->
+                if (!silentIfUpToDate) {
+                    otaStatusMessage = err.message ?: "Offline or unable to reach GitHub Releases."
+                    localToast = otaStatusMessage
+                }
+            }
+        }
+    }
+
+    // Automatic GitHub Releases check on launch & ON_RESUME (60s throttle)
+    DisposableEffect(lifecycleOwner, autoCheckUpdates, githubRepo) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && autoCheckUpdates) {
+                val now = System.currentTimeMillis()
+                if (now - lastAutoCheckEpochMs >= 60_000L) {
+                    runOtaCheck(repoOverride = githubRepo, silentIfUpToDate = true)
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val activeToast = externalToast ?: localToast
     LaunchedEffect(activeToast) {
@@ -156,6 +265,18 @@ fun FrontierActivitiesScreen(
                                     expanded = showFieldToolsMenu,
                                     onDismissRequest = { showFieldToolsMenu = false },
                                 ) {
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                "OTA Auto-Update: ${if (autoCheckUpdates && autoDownloadInstall) "Autopilot On" else if (autoCheckUpdates) "Check Only" else "Manual"}"
+                                            )
+                                        },
+                                        leadingIcon = { Icon(Icons.Outlined.SystemUpdate, contentDescription = null) },
+                                        onClick = {
+                                            showFieldToolsMenu = false
+                                            showOtaQuickDialog = true
+                                        },
+                                    )
                                     DropdownMenuItem(
                                         text = {
                                             val modeLabel = when (themeMode) {
@@ -262,7 +383,67 @@ fun FrontierActivitiesScreen(
                             .fillMaxSize()
                             .verticalScroll(rememberScrollState())
                             .padding(horizontal = 18.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
+                        // Live Top-of-Screen OTA Update Banner when a newer GitHub Release is available
+                        val availRelease = latestRelease
+                        if (availRelease != null && availRelease.isNewer && availRelease.apkDownloadUrl.isNotBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(22.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "Pixel Update ${availRelease.tagName} Ready",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            )
+                                            Text(
+                                                text = if (otaDownloading) {
+                                                    "Downloading APK ($otaDownloadProgress%)..."
+                                                } else {
+                                                    "In-place update preserves all Frontier Activities data."
+                                                },
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
+                                            )
+                                        }
+                                        Button(
+                                            enabled = !otaDownloading,
+                                            onClick = {
+                                                triggerApkDownloadAndInstall(
+                                                    availRelease.apkDownloadUrl,
+                                                    availRelease.tagName,
+                                                )
+                                            },
+                                        ) {
+                                            Text(if (otaDownloading) "$otaDownloadProgress%" else "Install")
+                                        }
+                                    }
+                                    if (otaDownloading) {
+                                        LinearProgressIndicator(
+                                            progress = { otaDownloadProgress / 100f },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(8.dp),
+                                            strokeCap = StrokeCap.Round,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
                         when (activeTab) {
                             "ACTIVITIES" -> ActivitiesTab(
                                 state = state,
@@ -317,6 +498,70 @@ fun FrontierActivitiesScreen(
                 }
             }
         }
+    }
+
+    // Dedicated OTA Auto-Update Dialog (from Field Tools -> OTA Auto-Update)
+    if (showOtaQuickDialog) {
+        var repoDraft by remember(githubRepo) { mutableStateOf(githubRepo) }
+        AlertDialog(
+            onDismissRequest = {
+                val cleaned = repoDraft.trim().ifBlank { AppUpdater.DEFAULT_REPO }
+                githubRepo = cleaned
+                AppUpdater.setSavedRepo(context, cleaned)
+                showOtaQuickDialog = false
+            },
+            shape = RoundedCornerShape(28.dp),
+            title = { Text("OTA Auto-Update & Autopilot", fontWeight = FontWeight.ExtraBold) },
+            text = {
+                OtaAutoUpdateControls(
+                    autoCheckUpdates = autoCheckUpdates,
+                    autoDownloadInstall = autoDownloadInstall,
+                    repoInput = repoDraft,
+                    onRepoInputChange = { repoDraft = it },
+                    latestRelease = latestRelease,
+                    downloading = otaDownloading,
+                    downloadProgress = otaDownloadProgress,
+                    statusMessage = otaStatusMessage,
+                    onToggleAutoCheck = { enabled ->
+                        autoCheckUpdates = enabled
+                        AppUpdater.setAutoCheckEnabled(context, enabled)
+                        AutopilotUpdateScheduler.syncSchedule(context, enabled)
+                    },
+                    onToggleAutoDownload = { enabled ->
+                        autoDownloadInstall = enabled
+                        AppUpdater.setAutoDownloadEnabled(context, enabled)
+                    },
+                    onDownloadAndInstall = { url, tag ->
+                        triggerApkDownloadAndInstall(url, tag)
+                    },
+                )
+            },
+            confirmButton = {
+                Button(
+                    enabled = !otaChecking && !otaDownloading,
+                    onClick = {
+                        val cleaned = repoDraft.trim().ifBlank { AppUpdater.DEFAULT_REPO }
+                        githubRepo = cleaned
+                        AppUpdater.setSavedRepo(context, cleaned)
+                        runOtaCheck(repoOverride = cleaned, silentIfUpToDate = false)
+                    },
+                ) {
+                    Text(if (otaChecking) "Checking..." else "Check Updates")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        val cleaned = repoDraft.trim().ifBlank { AppUpdater.DEFAULT_REPO }
+                        githubRepo = cleaned
+                        AppUpdater.setSavedRepo(context, cleaned)
+                        showOtaQuickDialog = false
+                    },
+                ) {
+                    Text("Close")
+                }
+            },
+        )
     }
 
     // Quick-Jump Search Dialog
@@ -402,6 +647,32 @@ fun FrontierActivitiesScreen(
         ) {
             SettingsAndVaultSheet(
                 state = state,
+                autoCheckUpdates = autoCheckUpdates,
+                autoDownloadInstall = autoDownloadInstall,
+                githubRepo = githubRepo,
+                latestRelease = latestRelease,
+                otaChecking = otaChecking,
+                otaDownloading = otaDownloading,
+                otaDownloadProgress = otaDownloadProgress,
+                otaStatusMessage = otaStatusMessage,
+                onToggleAutoCheck = { enabled ->
+                    autoCheckUpdates = enabled
+                    AppUpdater.setAutoCheckEnabled(context, enabled)
+                    AutopilotUpdateScheduler.syncSchedule(context, enabled)
+                },
+                onToggleAutoDownload = { enabled ->
+                    autoDownloadInstall = enabled
+                    AppUpdater.setAutoDownloadEnabled(context, enabled)
+                },
+                onCheckOtaNow = { repoInput ->
+                    val cleaned = repoInput.trim().ifBlank { AppUpdater.DEFAULT_REPO }
+                    githubRepo = cleaned
+                    AppUpdater.setSavedRepo(context, cleaned)
+                    runOtaCheck(repoOverride = cleaned, silentIfUpToDate = false)
+                },
+                onDownloadAndInstall = { url, tag ->
+                    triggerApkDownloadAndInstall(url, tag)
+                },
                 onUpdateState = onUpdateState,
                 onExportBackup = onExportBackup,
                 onExportSanitizedTemplate = onExportSanitizedTemplate,
@@ -410,7 +681,6 @@ fun FrontierActivitiesScreen(
                 snapshots = snapshots,
                 onSaveSnapshot = onSaveSnapshot,
                 onRestoreSnapshot = onRestoreSnapshot,
-                onShowToast = { localToast = it },
                 onClose = { showSettingsSheet = false },
             )
         }
@@ -418,8 +688,151 @@ fun FrontierActivitiesScreen(
 }
 
 @Composable
+private fun OtaAutoUpdateControls(
+    autoCheckUpdates: Boolean,
+    autoDownloadInstall: Boolean,
+    repoInput: String,
+    onRepoInputChange: (String) -> Unit,
+    latestRelease: ReleaseUpdateInfo?,
+    downloading: Boolean,
+    downloadProgress: Int,
+    statusMessage: String,
+    onToggleAutoCheck: (Boolean) -> Unit,
+    onToggleAutoDownload: (Boolean) -> Unit,
+    onDownloadAndInstall: (String, String) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.secondaryContainer,
+        ) {
+            Text(
+                text = "Installed: v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                style = MaterialTheme.typography.labelSmall,
+                color = EmeraldAccent,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+
+        Text(
+            text = "Automatically checks GitHub Releases on launch, resume & 12-hour Wi-Fi Autopilot and installs signed Pixel updates in-place while preserving all Frontier Activities plans, team rosters & First Aid Meet scores.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Auto-check on launch, resume & 12h Wi-Fi",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(8.dp))
+            Switch(
+                checked = autoCheckUpdates,
+                onCheckedChange = onToggleAutoCheck,
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Auto-download & prompt install when found",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(8.dp))
+            Switch(
+                checked = autoDownloadInstall,
+                onCheckedChange = onToggleAutoDownload,
+            )
+        }
+
+        OutlinedTextField(
+            value = repoInput,
+            onValueChange = onRepoInputChange,
+            label = { Text("GitHub Repo (owner/repo)") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        if (statusMessage.isNotBlank()) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = statusMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    if (latestRelease != null && latestRelease.releaseNotes.isNotBlank()) {
+                        Text(
+                            text = latestRelease.releaseNotes,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+
+        if (downloading) {
+            LinearProgressIndicator(
+                progress = { downloadProgress / 100f },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(10.dp),
+                strokeCap = StrokeCap.Round,
+            )
+            Text(
+                text = "$downloadProgress% downloaded",
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = FontFamily.Monospace,
+            )
+        }
+
+        if (latestRelease != null && latestRelease.isNewer && latestRelease.apkDownloadUrl.isNotBlank()) {
+            Button(
+                enabled = !downloading,
+                onClick = { onDownloadAndInstall(latestRelease.apkDownloadUrl, latestRelease.tagName) },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Download & Install ${latestRelease.tagName}")
+            }
+        }
+    }
+}
+
+@Composable
 private fun SettingsAndVaultSheet(
     state: ActivitiesHubState,
+    autoCheckUpdates: Boolean,
+    autoDownloadInstall: Boolean,
+    githubRepo: String,
+    latestRelease: ReleaseUpdateInfo?,
+    otaChecking: Boolean,
+    otaDownloading: Boolean,
+    otaDownloadProgress: Int,
+    otaStatusMessage: String,
+    onToggleAutoCheck: (Boolean) -> Unit,
+    onToggleAutoDownload: (Boolean) -> Unit,
+    onCheckOtaNow: (String) -> Unit,
+    onDownloadAndInstall: (String, String) -> Unit,
     onUpdateState: (ActivitiesHubState) -> Unit,
     onExportBackup: () -> Unit,
     onExportSanitizedTemplate: () -> Unit,
@@ -428,15 +841,9 @@ private fun SettingsAndVaultSheet(
     snapshots: List<SnapshotSlot>,
     onSaveSnapshot: (String) -> Unit,
     onRestoreSnapshot: (SnapshotSlot) -> Unit,
-    onShowToast: (String) -> Unit,
     onClose: () -> Unit,
 ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var otaChecking by remember { mutableStateOf(false) }
-    var otaResult by remember { mutableStateOf<ReleaseUpdateInfo?>(null) }
-    var otaDownloadPct by remember { mutableStateOf<Int?>(null) }
-
+    var repoDraft by remember(githubRepo) { mutableStateOf(githubRepo) }
     var nameDraft by remember(state.profile.name) { mutableStateOf(state.profile.name) }
     var bsaIdDraft by remember(state.profile.bsaId) { mutableStateOf(state.profile.bsaId) }
     var termYearDraft by remember(state.profile.termYear) { mutableStateOf(state.profile.termYear) }
@@ -457,11 +864,48 @@ private fun SettingsAndVaultSheet(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "Chair Profile, Backup & OTA Updates",
+                text = "Chair Profile, Auto-Update & Backup",
                 style = MaterialTheme.typography.titleLarge,
             )
             IconButton(onClick = onClose) {
                 Icon(Icons.Outlined.Close, contentDescription = "Close")
+            }
+        }
+
+        // GitHub Releases Pixel OTA Auto-Updater (Top of Settings for fast access)
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = "OTA Auto-Update & 12-Hour Wi-Fi Autopilot",
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                OtaAutoUpdateControls(
+                    autoCheckUpdates = autoCheckUpdates,
+                    autoDownloadInstall = autoDownloadInstall,
+                    repoInput = repoDraft,
+                    onRepoInputChange = { repoDraft = it },
+                    latestRelease = latestRelease,
+                    downloading = otaDownloading,
+                    downloadProgress = otaDownloadProgress,
+                    statusMessage = otaStatusMessage,
+                    onToggleAutoCheck = onToggleAutoCheck,
+                    onToggleAutoDownload = onToggleAutoDownload,
+                    onDownloadAndInstall = onDownloadAndInstall,
+                )
+                FilledTonalButton(
+                    enabled = !otaChecking && !otaDownloading,
+                    onClick = { onCheckOtaNow(repoDraft) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(if (otaChecking) "Checking GitHub Releases..." else "Check for Pixel APK Update Now")
+                }
             }
         }
 
@@ -519,81 +963,6 @@ private fun SettingsAndVaultSheet(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-            }
-        }
-
-        // GitHub Releases Pixel OTA Updater
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(
-                    text = "Pixel In-App GitHub Releases Updater (v${BuildConfig.VERSION_NAME})",
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                Text(
-                    text = "Repo: ${AppUpdater.DEFAULT_REPO}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Button(
-                    enabled = !otaChecking && otaDownloadPct == null,
-                    onClick = {
-                        scope.launch {
-                            otaChecking = true
-                            val res = withContext(Dispatchers.IO) {
-                                AppUpdater.checkLatestRelease(
-                                    repoSlug = AppUpdater.getSavedRepo(context),
-                                    currentVersion = BuildConfig.VERSION_NAME,
-                                )
-                            }
-                            otaChecking = false
-                            res.onSuccess { info ->
-                                otaResult = info
-                                if (!info.isNewer) {
-                                    onShowToast("You're on the latest release (${info.tagName})")
-                                }
-                            }.onFailure { err ->
-                                onShowToast(err.message ?: "Could not check GitHub Releases")
-                            }
-                        }
-                    },
-                ) {
-                    Text(if (otaChecking) "Checking GitHub..." else "Check for Pixel APK Update")
-                }
-
-                otaResult?.let { info ->
-                    if (info.isNewer && info.apkDownloadUrl.isNotBlank()) {
-                        Button(
-                            onClick = {
-                                scope.launch {
-                                    otaDownloadPct = 0
-                                    val dl = withContext(Dispatchers.IO) {
-                                        AppUpdater.downloadApkToCache(context, info.apkDownloadUrl) { pct ->
-                                            otaDownloadPct = pct
-                                        }
-                                    }
-                                    otaDownloadPct = null
-                                    dl.onSuccess { file ->
-                                        AppUpdater.promptInstallApk(context, file)
-                                    }.onFailure { e ->
-                                        onShowToast(e.message ?: "Download failed")
-                                    }
-                                }
-                            },
-                        ) {
-                            Text(
-                                otaDownloadPct?.let { "Downloading ${info.tagName} ($it%)..." }
-                                    ?: "Download & Install ${info.tagName}"
-                            )
-                        }
-                    }
-                }
             }
         }
 

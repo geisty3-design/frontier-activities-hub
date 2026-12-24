@@ -49,7 +49,7 @@ Built for **Chad D. Geist** (`BSA ID: 14690091`) • **Frontier District, Hawk M
 - **4×2 Resizable Pixel Home-Screen Widget:** Shows `18m Date-Lock` progress, confirmed team count, next upcoming activity countdown (or active 30m Weather Hold), and 1-tap `+ Team`, `Event Day`, and `⚡ 30m` launchers.
 - **2 Android Quick Settings Shade Tiles:** `Activities Event Day` and `30m Weather Hold`.
 - **Cross-App Bridge:** 1-tap launcher into **Frontier Fieldhouse** (`com.chadgeist.frontierfieldhouse`) when installed on the same Pixel.
-- **In-App GitHub Releases OTA Updater:** Downloads and installs signed APK updates directly from `geisty3-design/frontier-activities-hub`.
+- **Zero-Tap OTA Auto-Update & 12-Hour Wi-Fi Autopilot:** Configurable **`Auto-check on launch, resume & 12h Wi-Fi`** and **`Auto-download & prompt install when found`** switches (accessible from both **Field Tools → OTA Auto-Update** and **Settings**), background Wi-Fi APK pre-staging via `WorkManager`, and a live top-of-screen install banner so new releases from `geisty3-design/frontier-activities-hub` install in-place without losing any local data.
 
 ## Build Locally (JDK 21 + Gradle 8.8)
 

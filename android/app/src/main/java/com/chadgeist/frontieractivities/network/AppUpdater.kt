@@ -39,11 +39,52 @@ object AppUpdater {
             .apply()
     }
 
+    fun isAutoDownloadEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean("auto_download_install", true)
+
+    fun setAutoDownloadEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean("auto_download_install", enabled)
+            .apply()
+    }
+
     fun getSavedRepo(context: Context): String =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getString("github_repo", DEFAULT_REPO)
             ?.ifBlank { DEFAULT_REPO }
             ?: DEFAULT_REPO
+
+    fun setSavedRepo(context: Context, repoSlug: String) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString("github_repo", repoSlug.trim().ifBlank { DEFAULT_REPO })
+            .apply()
+    }
+
+    fun getPendingBackgroundTag(context: Context): String =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString("pending_bg_tag", "")
+            .orEmpty()
+
+    fun setPendingBackgroundTag(context: Context, tagName: String?) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString("pending_bg_tag", tagName ?: "")
+            .apply()
+    }
+
+    private fun apkFileForTag(context: Context, tagName: String): File {
+        val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
+        val safeTag = tagName.trim().ifBlank { "latest" }.replace(Regex("[^A-Za-z0-9._-]+"), "_")
+        return File(updatesDir, "FrontierActivitiesHub-$safeTag-pixel10.apk")
+    }
+
+    fun getCachedApkForTag(context: Context, tagName: String): File? {
+        val candidate = apkFileForTag(context, tagName)
+        return if (candidate.exists() && candidate.length() > 1_000_000L) candidate else null
+    }
 
     fun checkLatestRelease(
         repoSlug: String = DEFAULT_REPO,
@@ -119,12 +160,25 @@ object AppUpdater {
     fun downloadApkToCache(
         context: Context,
         downloadUrl: String,
+        tagName: String = "latest",
         onProgress: (Int) -> Unit,
     ): Result<File> = runCatching {
         require(downloadUrl.isNotBlank()) { "Release does not contain an .apk asset." }
-        val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
-        val targetFile = File(updatesDir, "FrontierActivitiesHub-pixel10.apk")
+        getCachedApkForTag(context, tagName)?.let { cached ->
+            onProgress(100)
+            return@runCatching cached
+        }
 
+        val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
+        val targetFile = apkFileForTag(context, tagName)
+        // Clean up older staged APKs before downloading
+        updatesDir.listFiles()?.forEach { f ->
+            if (f != targetFile && f.name.endsWith(".apk", ignoreCase = true)) {
+                runCatching { f.delete() }
+            }
+        }
+
+        val tempFile = File(updatesDir, "${targetFile.name}.part")
         val conn = (URL(downloadUrl).openConnection() as HttpURLConnection).apply {
             instanceFollowRedirects = true
             connectTimeout = 10000
@@ -138,7 +192,7 @@ object AppUpdater {
             val total = conn.contentLengthLong
             var downloaded = 0L
             conn.inputStream.use { input ->
-                FileOutputStream(targetFile).use { output ->
+                FileOutputStream(tempFile).use { output ->
                     val buffer = ByteArray(16 * 1024)
                     var read: Int
                     while (input.read(buffer).also { read = it } != -1) {
@@ -150,8 +204,11 @@ object AppUpdater {
                     }
                 }
             }
+            if (targetFile.exists()) targetFile.delete()
+            tempFile.renameTo(targetFile)
         } finally {
             conn.disconnect()
+            if (tempFile.exists()) runCatching { tempFile.delete() }
         }
         targetFile
     }
