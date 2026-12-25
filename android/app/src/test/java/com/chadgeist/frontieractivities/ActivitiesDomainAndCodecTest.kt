@@ -4,6 +4,7 @@ import com.chadgeist.frontieractivities.data.ActivitiesSeedAndCodec
 import com.chadgeist.frontieractivities.model.*
 import com.chadgeist.frontieractivities.network.AppUpdater
 import com.chadgeist.frontieractivities.network.CloudSyncManager
+import com.chadgeist.frontieractivities.network.FieldhouseBridgeManager
 import com.chadgeist.frontieractivities.util.*
 import org.junit.Assert.*
 import org.junit.Test
