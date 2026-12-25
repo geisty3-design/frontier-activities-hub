@@ -98,6 +98,13 @@ fun MeetingsAndReportsTab(
             }
         }
 
+        // v7.0.0 Master Council & Roundtable Binder (Drive / Docs / Multi-Page PDF) + Frontier Fieldhouse Two-Way Bridge
+        V700CouncilBinderAndFieldhouseCard(
+            state = state,
+            onUpdateState = onUpdateState,
+            onShowToast = onShowToast,
+        )
+
         // 1-Tap Executive Report & PDF Hub
         BentoCard {
             SectionHeaderRow(

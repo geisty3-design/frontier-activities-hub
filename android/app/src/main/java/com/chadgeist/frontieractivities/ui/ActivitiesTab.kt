@@ -514,6 +514,12 @@ fun ActivitiesTab(
                                 label = { Text("Apply to Activity") },
                             )
                         }
+                        V700VenueGpsOverlayBar(
+                            venue = venue,
+                            focusedActivity = yearActivities.firstOrNull(),
+                            venuePins = state.venueMapPins.filter { it.venueId == venue.id },
+                            onShowToast = onShowToast,
+                        )
                     }
                 }
             }
@@ -2257,6 +2263,23 @@ private fun ActivityPlaybookSheetContent(
                                 Text("+ Receipt")
                             }
                         }
+
+                        // v7.0.0 Offline Pixel Camera ML Kit Receipt OCR + Closeout PDF w/ Receipt Thumbnails
+                        V700OcrReceiptAndCloseoutRow(
+                            state = state,
+                            selectedActivity = activity,
+                            onUpdateState = { next ->
+                                val nextSum = next.expenseLedger.filter { it.activityId == activity.id }.sumOf { it.amount }
+                                onUpdateFullState(
+                                    next.copy(
+                                        activities = next.activities.map {
+                                            if (it.id == activity.id) it.copy(budgetExpenses = nextSum) else it
+                                        }
+                                    )
+                                )
+                            },
+                            onShowToast = onShowToast,
+                        )
 
                         actItems.forEach { item ->
                             Surface(

@@ -32,20 +32,20 @@
 
     <section class="hero" id="heroSection">
       <div>
-        <div class="eyebrow" id="heroEyebrow">District Activities Lead Command • v6.1.0 (Pixel Phone + Pixel Watch 4 Auto-OTA)</div>
+        <div class="eyebrow" id="heroEyebrow">District Activities Lead Command • v7.0.0 (Pixel + Watch 4 + Fieldhouse Bridge)</div>
         <h1 id="heroTitle">Yearly Activities, 18-Month Horizon &amp; Event-Day HQ</h1>
-        <div class="muted" id="heroSub">Native Pixel Watch 4 Wrist HQ w/ Built-In Wi-Fi &amp; Bluetooth OTA • Zero-Login Unit Leader Live Board QR • PA Voice Announcer • 2nd-Wed Roundtable Radar • Strictly Zero Youth PII</div>
+        <div class="muted" id="heroSub">Volunteer Shift Signup QR • Klondike &amp; Spring Regatta Scorers • Two-Way Gate Check-In &amp; Unit AAR • Offline Receipt OCR • Fieldhouse Bridge • Strictly Zero Youth PII</div>
       </div>
       <div class="kpi-grid" id="kpiStrip"></div>
     </section>
 
     <nav class="nav-dock no-print" id="navDock" aria-label="Primary sections">
       <button type="button" data-tab="ACTIVITIES" class="active">Activities, Hospitality &amp; Closeout</button>
-      <button type="button" data-tab="TEAM">Team, YPT Radar &amp; Directory</button>
+      <button type="button" data-tab="TEAM">Volunteer QR, Team &amp; Directory</button>
       <button type="button" data-tab="SCENARIOS">12 Medical Scenarios</button>
-      <button type="button" data-tab="VENUES">Venues &amp; Site Maps</button>
-      <button type="button" data-tab="EVENT_DAY">Unit Board, PA, Judge &amp; Derby</button>
-      <button type="button" data-tab="REPORTS">2nd-Wed Roundtable &amp; Docs</button>
+      <button type="button" data-tab="VENUES">Venues &amp; GPS Maps</button>
+      <button type="button" data-tab="EVENT_DAY">Unit Board, Klondike &amp; Derby</button>
+      <button type="button" data-tab="REPORTS">Binder, Fieldhouse &amp; RT</button>
     </nav>
 
     <main id="mainCanvas"></main>
@@ -73,6 +73,20 @@
     </div>
   </dialog>
 
+  <!-- Google Workspace Docs / Drive Mutation Confirmation Modal (role="dialog" aria-modal="true") -->
+  <dialog id="workspaceConfirmDialog" role="dialog" aria-modal="true" aria-labelledby="wsConfirmTitle" closedby="any">
+    <div class="row-between">
+      <h3 id="wsConfirmTitle" style="margin:0;">Confirm Google Workspace Binder Publication</h3>
+      <button type="button" id="wsCancelTopBtn">Cancel</button>
+    </div>
+    <p id="wsConfirmSummary" class="muted" style="margin:12px 0;"></p>
+    <div class="row-between">
+      <button type="button" id="wsCancelBtn">Cancel</button>
+      <button type="button" class="primary" id="wsConfirmBtn">Confirm &amp; Create in Google Docs / Drive</button>
+    </div>
+  </dialog>
+
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script type="module" src="/app.js"></script>
 </body>
 </html>

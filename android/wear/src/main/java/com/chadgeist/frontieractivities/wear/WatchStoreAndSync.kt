@@ -98,6 +98,10 @@ data class WatchSnapshot(
     val rotation: WatchRotationStub,
     val activities: List<WatchActivityStub>,
     val speedDial: List<WatchSpeedDialEntry>,
+    val klondikeSummary: String = "No Klondike sleds scored yet",
+    val klondikePatrolNames: List<String> = emptyList(),
+    val latestDispatchSummary: String = "Radio Net Clear • Ch 1 HQ",
+    val latestGateArrival: String = "",
 )
 
 object WatchStoreAndSync {
@@ -212,6 +216,16 @@ object WatchStoreAndSync {
             }
         }.ifEmpty { def.speedDial }
 
+        val klPatrols = buildList {
+            val arr = root.optJSONArray("klondikePatrolNames")
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val p = arr.optString(i, "").trim()
+                    if (p.isNotBlank()) add(p)
+                }
+            }
+        }
+
         return WatchSnapshot(
             updatedAtEpochMs = root.optLong("updatedAtEpochMs", def.updatedAtEpochMs),
             selectedCycleYear = root.optInt("selectedCycleYear", def.selectedCycleYear),
@@ -254,6 +268,10 @@ object WatchStoreAndSync {
             } else def.rotation,
             activities = acts,
             speedDial = dials,
+            klondikeSummary = root.optString("klondikeSummary", def.klondikeSummary),
+            klondikePatrolNames = klPatrols,
+            latestDispatchSummary = root.optString("latestDispatchSummary", def.latestDispatchSummary),
+            latestGateArrival = root.optString("latestGateArrival", ""),
         )
     }
 
@@ -318,6 +336,10 @@ object WatchStoreAndSync {
                 })
             }
         })
+        put("klondikeSummary", s.klondikeSummary)
+        put("klondikePatrolNames", JSONArray().apply { s.klondikePatrolNames.forEach { put(it) } })
+        put("latestDispatchSummary", s.latestDispatchSummary)
+        put("latestGateArrival", s.latestGateArrival)
     }.toString()
 
     fun loadCachedSnapshot(context: Context): WatchSnapshot {

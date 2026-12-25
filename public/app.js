@@ -18,6 +18,7 @@ import {
   onSnapshot,
   getDocFromServer,
 } from 'https://www.gstatic.com/firebasejs/11.4.0/firebase-firestore.js';
+import * as V700 from './v700.js';
 
 // 127.0.0.1 -> localhost normalization guard for Google Sign-In
 const standaloneUrl = new URL(window.location.href);
@@ -44,6 +45,7 @@ const ADULT_CRED_TAGS = [
 
 const urlParams = new URLSearchParams(window.location.search);
 const eventBoardParam = (urlParams.get('eventBoard') || '').trim().toUpperCase();
+const volunteerBoardParam = (urlParams.get('volunteerBoard') || '').trim().toUpperCase();
 const guestRoomParam = (urlParams.get('judgeRoom') || '').trim().toUpperCase();
 const rawStationParam = (urlParams.get('station') || 'Station 1').trim();
 let guestStationSelected = VALID_STATIONS.includes(rawStationParam) ? rawStationParam : 'Station 1';
@@ -481,6 +483,27 @@ function buildDefaultState() {
       focusedActivityId: '',
       lastBroadcastIso: ''
     },
+    volunteerShiftBoard: {
+      boardCode: '',
+      isOpen: false,
+      focusedActivityId: '',
+      lastSyncedIso: '',
+      shifts: [...V700.DEFAULT_VOLUNTEER_SHIFTS],
+      pendingClaims: [],
+    },
+    klondikeDerby: {
+      meetTitle: 'Frontier District Klondike Derby & Camporee',
+      towns: [...V700.DEFAULT_KLONDIKE_TOWNS],
+      patrolRuns: [],
+    },
+    cubSpringDerby: {
+      eventMode: 'RAINGUTTER_REGATTA',
+      entries: [],
+      matches: [],
+    },
+    unitBoardSubmissions: [],
+    tacticalDispatches: [],
+    lastFieldhouseSyncIso: '',
     safetyIncidents: [],
     medicalScenarios: DEFAULT_SCENARIOS,
     venueDirectory: DEFAULT_VENUES,
@@ -498,6 +521,7 @@ let appState = buildDefaultState();
 let activeTab = 'ACTIVITIES';
 let gymTvActive = false;
 let gymTvMode = 'FIRST_AID';
+let firebaseAppInstance = null;
 let auth = null;
 let db = null;
 let currentUser = null;
@@ -506,16 +530,34 @@ let unsubChairRoom = null;
 let subscribedChairRoomCode = '';
 let liveRoomSubmissions = [];
 
+// v7.0.0 Server Maps & Workspace Config (/api/maps-config)
+let mapsServerConfig = { apiKey: '', mapId: 'DEMO_MAP_ID', googleClientId: '' };
+
 // Guest Station Judge state (?judgeRoom=CODE&station=Station+N)
 let guestRoomMeta = null;
 let guestRoomLoaded = false;
 let guestMySubmissions = [];
 let unsubGuestJudge = null;
 
-// Unit Leader Read-Only Live Event Board state (?eventBoard=CODE — Zero Login Required)
+// Unit Leader Live Event Board state (?eventBoard=CODE — Zero Login Wall to View; Google Sign-In to Check-In/AAR)
 let publicBoardDoc = null;
 let publicBoardLoaded = false;
 let unsubPublicBoard = null;
+let unitMySubmissions = [];
+let unsubUnitMySubs = null;
+
+// Volunteer Self-Signup Shift Board state (?volunteerBoard=CODE — Zero Login Wall to View; Google Sign-In to Claim)
+let publicVolunteerDoc = null;
+let publicVolunteerLoaded = false;
+let unsubPublicVolunteer = null;
+let volunteerMyClaims = [];
+let unsubVolunteerMyClaims = null;
+
+// Chair subscriptions for incoming Volunteer Shift Claims & Unit Board Submissions
+let unsubChairVolClaims = null;
+let subscribedChairVolCode = '';
+let unsubChairUnitSubs = null;
+let subscribedChairEventCode = '';
 
 function buildPublicEventBoardFirestoreDoc(uid, state, boardCode, focusedActivityId, isLive) {
   const yr = state.selectedCycleYear || 2027;
@@ -530,6 +572,10 @@ function buildPublicEventBoardFirestoreDoc(uid, state, boardCode, focusedActivit
   const venues = state.venueDirectory?.length ? state.venueDirectory : DEFAULT_VENUES;
   const matchedVenue = venues.find((v) => act?.venue && String(act.venue).toLowerCase().includes(v.name.slice(0, 14).toLowerCase())) || venues[0];
   const pins = (state.venueMapPins || DEFAULT_PINS).filter((p) => p.venueId === matchedVenue?.id).slice(0, 20);
+  const gpsMeta = V700.lookupVenueGps(matchedVenue?.id || act?.venue || '');
+  const klStandings = V700.computeKlondikeStandings(state.klondikeDerby?.patrolRuns || []);
+  const spStandings = V700.computeSpringStandings(state.cubSpringDerby || {});
+  const activeDispatches = (state.tacticalDispatches || []).filter((d) => !d.resolved).slice(0, 6);
 
   const boardPayload = {
     districtName: state.profile?.districtName || 'Frontier District',
@@ -551,8 +597,25 @@ function buildPublicEventBoardFirestoreDoc(uid, state, boardCode, focusedActivit
       points: s.total,
       stations: s.stations,
     })),
+    klondikeStandings: klStandings.slice(0, 10),
+    springEventMode: state.cubSpringDerby?.eventMode || 'RAINGUTTER_REGATTA',
+    springStandings: spStandings.slice(0, 10),
+    activeDispatches,
+    venueGps: {
+      hqLat: gpsMeta.hqLat,
+      hqLon: gpsMeta.hqLon,
+      parkingLat: gpsMeta.parkingLat,
+      parkingLon: gpsMeta.parkingLon,
+      erName: gpsMeta.erName,
+      satelliteUrl: V700.buildSatelliteUrl(gpsMeta.hqLat, gpsMeta.hqLon),
+      parkingUrl: V700.buildParkingPinUrl(gpsMeta),
+      erRouteUrl: V700.buildErDirectionsUrl(gpsMeta),
+    },
     siteMapTitle: matchedVenue?.name || '',
-    siteMapPins: pins.map((p) => ({ label: p.label, category: p.category, xPct: Number(p.xPct) || 0.5, yPct: Number(p.yPct) || 0.5 })),
+    siteMapPins: pins.map((p) => {
+      const coord = V700.interpolatePinGps(gpsMeta, Number(p.xPct) || 0.5, Number(p.yPct) || 0.5);
+      return { label: p.label, category: p.category, xPct: Number(p.xPct) || 0.5, yPct: Number(p.yPct) || 0.5, lat: coord.lat, lon: coord.lon };
+    }),
   };
 
   return {
@@ -561,7 +624,7 @@ function buildPublicEventBoardFirestoreDoc(uid, state, boardCode, focusedActivit
     eventTitle: String(act?.title || 'Frontier District Live Event HQ').slice(0, 120),
     venueSummary: String(act?.venue || matchedVenue?.name || 'Frontier District').slice(0, 200),
     weatherBanner: String(weatherHold || 'All Frontier Stations Operating Normally').slice(0, 200),
-    boardJson: JSON.stringify(boardPayload).slice(0, 59500),
+    boardJson: JSON.stringify(boardPayload).slice(0, 78500),
     isLive: Boolean(isLive),
     updatedAt: new Date().toISOString(),
   };
@@ -588,6 +651,32 @@ function initPublicEventBoardListener() {
     () => {
       publicBoardDoc = null;
       publicBoardLoaded = true;
+      render();
+    }
+  );
+}
+
+function initPublicVolunteerBoardListener() {
+  if (!db || !/^[A-Z0-9]{8,16}$/.test(volunteerBoardParam)) {
+    publicVolunteerLoaded = true;
+    publicVolunteerDoc = null;
+    render();
+    return;
+  }
+  if (unsubPublicVolunteer) {
+    unsubPublicVolunteer();
+    unsubPublicVolunteer = null;
+  }
+  unsubPublicVolunteer = onSnapshot(
+    doc(db, 'publicVolunteerBoards', volunteerBoardParam),
+    (snap) => {
+      publicVolunteerDoc = snap.exists() ? snap.data() : null;
+      publicVolunteerLoaded = true;
+      render();
+    },
+    () => {
+      publicVolunteerDoc = null;
+      publicVolunteerLoaded = true;
       render();
     }
   );
@@ -622,35 +711,86 @@ function showBanner(html, isIframeFallback = false) {
 }
 
 function syncChairLiveRoomSubscription() {
-  if (!db || !currentUser || guestRoomParam || eventBoardParam) return;
+  if (!db || !currentUser || guestRoomParam || eventBoardParam || volunteerBoardParam) return;
   const code = String(appState.firstAidMeet?.liveRoom?.roomCode || '').trim().toUpperCase();
-  if (!/^[A-Z0-9]{8,16}$/.test(code)) {
-    if (unsubChairRoom) {
-      unsubChairRoom();
-      unsubChairRoom = null;
-      subscribedChairRoomCode = '';
-      liveRoomSubmissions = [];
+  if (/^[A-Z0-9]{8,16}$/.test(code)) {
+    if (subscribedChairRoomCode !== code || !unsubChairRoom) {
+      if (unsubChairRoom) unsubChairRoom();
+      subscribedChairRoomCode = code;
+      const q = query(
+        collection(db, 'liveMeetRooms', code, 'judgeSubmissions'),
+        where('roomOwnerId', '==', currentUser.uid)
+      );
+      unsubChairRoom = onSnapshot(
+        q,
+        (snap) => {
+          liveRoomSubmissions = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          render();
+        },
+        (err) => console.warn('Live room listener warning:', err?.message || err)
+      );
     }
-    return;
-  }
-  if (subscribedChairRoomCode === code && unsubChairRoom) return;
-  if (unsubChairRoom) {
+  } else if (unsubChairRoom) {
     unsubChairRoom();
     unsubChairRoom = null;
+    subscribedChairRoomCode = '';
+    liveRoomSubmissions = [];
   }
-  subscribedChairRoomCode = code;
-  const q = query(
-    collection(db, 'liveMeetRooms', code, 'judgeSubmissions'),
-    where('roomOwnerId', '==', currentUser.uid)
-  );
-  unsubChairRoom = onSnapshot(
-    q,
-    (snap) => {
-      liveRoomSubmissions = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      render();
-    },
-    (err) => console.warn('Live room listener warning:', err?.message || err)
-  );
+
+  // Subscribe to incoming Volunteer Shift Claims where boardOwnerId == currentUser.uid
+  const vCode = String(appState.volunteerShiftBoard?.boardCode || '').trim().toUpperCase();
+  if (/^[A-Z0-9]{8,16}$/.test(vCode)) {
+    if (subscribedChairVolCode !== vCode || !unsubChairVolClaims) {
+      if (unsubChairVolClaims) unsubChairVolClaims();
+      subscribedChairVolCode = vCode;
+      const vq = query(
+        collection(db, 'publicVolunteerBoards', vCode, 'shiftClaims'),
+        where('boardOwnerId', '==', currentUser.uid)
+      );
+      unsubChairVolClaims = onSnapshot(
+        vq,
+        (snap) => {
+          const existingById = new Map((appState.volunteerShiftBoard?.pendingClaims || []).map((c) => [c.id, c]));
+          const pulled = snap.docs.map((d) => ({
+            id: d.id,
+            ...d.data(),
+            approvedIntoTeam: Boolean(existingById.get(d.id)?.approvedIntoTeam),
+          }));
+          appState.volunteerShiftBoard = appState.volunteerShiftBoard || { shifts: [...V700.DEFAULT_VOLUNTEER_SHIFTS], pendingClaims: [] };
+          appState.volunteerShiftBoard.pendingClaims = pulled;
+          render();
+        },
+        () => {}
+      );
+    }
+  }
+
+  // Subscribe to incoming Two-Way Unit Gate Check-Ins & AAR Surveys where boardOwnerId == currentUser.uid
+  const eCode = String(appState.publicEventBoard?.boardCode || '').trim().toUpperCase();
+  if (/^[A-Z0-9]{8,16}$/.test(eCode)) {
+    if (subscribedChairEventCode !== eCode || !unsubChairUnitSubs) {
+      if (unsubChairUnitSubs) unsubChairUnitSubs();
+      subscribedChairEventCode = eCode;
+      const eq = query(
+        collection(db, 'publicEventBoards', eCode, 'unitSubmissions'),
+        where('boardOwnerId', '==', currentUser.uid)
+      );
+      unsubChairUnitSubs = onSnapshot(
+        eq,
+        (snap) => {
+          const targetId = appState.publicEventBoard?.focusedActivityId || (appState.activities || [])[0]?.id || '';
+          let changed = false;
+          snap.docs.forEach((d) => {
+            if (V700.applyUnitSubmissionToState(appState, { id: d.id, ...d.data() }, targetId)) {
+              changed = true;
+            }
+          });
+          if (changed) render();
+        },
+        () => {}
+      );
+    }
+  }
 }
 
 async function initGuestJudgePortal(user) {
@@ -691,40 +831,85 @@ async function initGuestJudgePortal(user) {
 }
 
 async function initFirebase() {
-  if (window.self !== window.top && !eventBoardParam) {
+  if (window.self !== window.top && !eventBoardParam && !volunteerBoardParam) {
     showBanner('Previewing inside an embedded frame — open in a full tab to use Google Sign-In.', true);
   }
+  fetch('/api/maps-config')
+    .then((r) => (r.ok ? r.json() : null))
+    .then((mc) => {
+      if (mc) {
+        mapsServerConfig = mc;
+        render();
+      }
+    })
+    .catch(() => {});
+
   const res = await fetch('/firebase-applet-config.json');
   if (!res.ok) return;
   const cfg = await res.json();
-  const app = initializeApp(cfg);
-  auth = getAuth(app);
-  db = getFirestore(app, cfg.firestoreDatabaseId);
+  firebaseAppInstance = initializeApp(cfg);
+  auth = getAuth(firebaseAppInstance);
+  db = getFirestore(firebaseAppInstance, cfg.firestoreDatabaseId);
 
   if (eventBoardParam) {
     initPublicEventBoardListener();
-    return;
+  }
+  if (volunteerBoardParam) {
+    initPublicVolunteerBoardListener();
   }
 
   onAuthStateChanged(auth, async (user) => {
     if (unsubWorkspace) { unsubWorkspace(); unsubWorkspace = null; }
     if (unsubChairRoom) { unsubChairRoom(); unsubChairRoom = null; subscribedChairRoomCode = ''; }
+    if (unsubChairVolClaims) { unsubChairVolClaims(); unsubChairVolClaims = null; subscribedChairVolCode = ''; }
+    if (unsubChairUnitSubs) { unsubChairUnitSubs(); unsubChairUnitSubs = null; subscribedChairEventCode = ''; }
     if (unsubGuestJudge) { unsubGuestJudge(); unsubGuestJudge = null; }
+    if (unsubUnitMySubs) { unsubUnitMySubs(); unsubUnitMySubs = null; }
+    if (unsubVolunteerMyClaims) { unsubVolunteerMyClaims(); unsubVolunteerMyClaims = null; }
 
     currentUser = user;
     const authBtn = document.getElementById('authBtn');
     if (!user) {
+      V700.clearWorkspaceAccessToken();
       authBtn.textContent = 'Sign in with Google';
       document.getElementById('nativeBridgeNotice').style.display = 'none';
       guestRoomMeta = null;
       guestRoomLoaded = false;
       guestMySubmissions = [];
+      unitMySubmissions = [];
+      volunteerMyClaims = [];
       render();
       return;
     }
 
     authBtn.textContent = `Signed in (${user.displayName || user.email || 'Account'}) • Sign Out`;
     document.getElementById('authNotice').style.display = 'none';
+
+    if (eventBoardParam && /^[A-Z0-9]{8,16}$/.test(eventBoardParam)) {
+      const uq = query(
+        collection(db, 'publicEventBoards', eventBoardParam, 'unitSubmissions'),
+        where('submitterUid', '==', user.uid)
+      );
+      unsubUnitMySubs = onSnapshot(uq, (snap) => {
+        unitMySubmissions = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        render();
+      }, () => {});
+      render();
+      return;
+    }
+
+    if (volunteerBoardParam && /^[A-Z0-9]{8,16}$/.test(volunteerBoardParam)) {
+      const vq = query(
+        collection(db, 'publicVolunteerBoards', volunteerBoardParam, 'shiftClaims'),
+        where('claimantUid', '==', user.uid)
+      );
+      unsubVolunteerMyClaims = onSnapshot(vq, (snap) => {
+        volunteerMyClaims = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        render();
+      }, () => {});
+      render();
+      return;
+    }
 
     if (guestRoomParam) {
       await initGuestJudgePortal(user);
@@ -771,6 +956,16 @@ async function initFirebase() {
                 derbyAndCheckIn: { ...def.derbyAndCheckIn, ...(parsed.derbyAndCheckIn || {}) },
                 rotationConfig: { ...def.rotationConfig, ...(parsed.rotationConfig || {}) },
                 publicEventBoard: { ...def.publicEventBoard, ...(parsed.publicEventBoard || {}) },
+                volunteerShiftBoard: {
+                  ...def.volunteerShiftBoard,
+                  ...(parsed.volunteerShiftBoard || {}),
+                  shifts: parsed.volunteerShiftBoard?.shifts?.length ? parsed.volunteerShiftBoard.shifts : def.volunteerShiftBoard.shifts,
+                  pendingClaims: Array.isArray(parsed.volunteerShiftBoard?.pendingClaims) ? parsed.volunteerShiftBoard.pendingClaims : [],
+                },
+                klondikeDerby: { ...def.klondikeDerby, ...(parsed.klondikeDerby || {}) },
+                cubSpringDerby: { ...def.cubSpringDerby, ...(parsed.cubSpringDerby || {}) },
+                unitBoardSubmissions: Array.isArray(parsed.unitBoardSubmissions) ? parsed.unitBoardSubmissions : [],
+                tacticalDispatches: Array.isArray(parsed.tacticalDispatches) ? parsed.tacticalDispatches : [],
                 safetyIncidents: Array.isArray(parsed.safetyIncidents) ? parsed.safetyIncidents : [],
                 procurementItems: parsed.procurementItems?.length ? parsed.procurementItems : DEFAULT_PROCUREMENT,
                 venueMapPins: parsed.venueMapPins?.length ? parsed.venueMapPins : DEFAULT_PINS,
@@ -842,6 +1037,20 @@ async function ensureSignedInAndSave(mutatorFn) {
         true
       );
       await setDoc(doc(db, 'publicEventBoards', bCode), boardDoc).catch(() => {});
+    }
+    const vCode = String(appState.volunteerShiftBoard?.boardCode || '').trim().toUpperCase();
+    if (appState.volunteerShiftBoard?.isOpen && /^[A-Z0-9]{8,16}$/.test(vCode)) {
+      const vAct = (appState.activities || []).find((a) => a.id === appState.volunteerShiftBoard.focusedActivityId) || (appState.activities || [])[0];
+      await setDoc(doc(db, 'publicVolunteerBoards', vCode), {
+        ownerId: user.uid,
+        boardCode: vCode,
+        eventTitle: String(vAct?.title || 'Frontier District Volunteer Signup').slice(0, 120),
+        eventDateLabel: String(vAct?.targetDate || `${appState.selectedCycleYear || 2027}`).slice(0, 60),
+        venueLabel: String(vAct?.venue || 'Frontier District').slice(0, 160),
+        shiftsJson: JSON.stringify(appState.volunteerShiftBoard.shifts || V700.DEFAULT_VOLUNTEER_SHIFTS).slice(0, 39500),
+        isOpen: true,
+        updatedAt: new Date().toISOString(),
+      }).catch(() => {});
     }
   } catch (err) {
     handleFirestoreError(err, 'write', wsPath);
@@ -1179,12 +1388,156 @@ function printEventFlyerPoster(act, profile, boardUrl = '') {
   win.document.close();
 }
 
+function renderVolunteerShiftPortal() {
+  document.getElementById('navDock').style.display = 'none';
+  document.getElementById('gymTvBtn').style.display = 'none';
+  document.getElementById('csvBtn').style.display = 'none';
+  document.getElementById('heroEyebrow').textContent = `Frontier District • Volunteer Self-Signup & Station Shift Board`;
+
+  const canvas = document.getElementById('mainCanvas');
+  if (!publicVolunteerLoaded) {
+    document.getElementById('heroTitle').textContent = `Loading Shift Board ${volunteerBoardParam}...`;
+    canvas.innerHTML = `<div class="card"><div class="muted">Loading open Frontier District volunteer shifts...</div></div>`;
+    return;
+  }
+
+  if (!publicVolunteerDoc || !publicVolunteerDoc.isOpen) {
+    document.getElementById('heroTitle').textContent = `Volunteer Shift Board ${volunteerBoardParam} Closed`;
+    document.getElementById('heroSub').textContent = 'This Frontier District Volunteer Shift Signup board is currently closed or not yet published.';
+    canvas.innerHTML = `
+      <div class="card">
+        <h3>Volunteer Shift Board Not Active</h3>
+        <p class="muted">Ask Frontier District Activities Chair <strong>Chad Geist</strong> to tap <strong>Open Shift QR</strong> in the Team tab at Roundtable.</p>
+      </div>
+    `;
+    return;
+  }
+
+  let shifts = [];
+  try { shifts = JSON.parse(publicVolunteerDoc.shiftsJson || '[]'); } catch { shifts = V700.DEFAULT_VOLUNTEER_SHIFTS; }
+  document.getElementById('heroTitle').textContent = publicVolunteerDoc.eventTitle || 'Frontier District Event Volunteer Shifts';
+  document.getElementById('heroSub').textContent = `${publicVolunteerDoc.eventDateLabel || ''} • ${publicVolunteerDoc.venueLabel || 'Frontier District'} • View shifts immediately (sign in with Google when claiming)`;
+  document.getElementById('kpiStrip').innerHTML = `
+    <div class="kpi"><div class="kpi-label">Board Code</div><div class="kpi-val">${escapeHtml(volunteerBoardParam)}</div></div>
+    <div class="kpi"><div class="kpi-label">Open Shifts</div><div class="kpi-val">${shifts.length}</div></div>
+    <div class="kpi"><div class="kpi-label">Your Claims</div><div class="kpi-val">${volunteerMyClaims.length}</div></div>
+  `;
+
+  canvas.innerHTML = `
+    <div class="grid-2">
+      <div class="card">
+        <h3>Open Station &amp; Event-Day Shifts</h3>
+        <div style="display:grid;gap:10px;">
+          ${shifts.map((sh) => `
+            <div class="subtile">
+              <div class="row-between">
+                <div>
+                  <strong>${escapeHtml(sh.roleTitle)}</strong>
+                  <div class="muted">${escapeHtml(sh.stationLabel)} • ${escapeHtml(sh.timeWindow)}</div>
+                </div>
+                <span class="pill ${(Number(sh.filledCount) || 0) >= (Number(sh.neededCount) || 1) ? 'good' : 'warn'}">${Number(sh.filledCount) || 0}/${Number(sh.neededCount) || 1} Filled</span>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Claim a Volunteer Shift</h3>
+        <p class="muted">Flows directly to Frontier Activities Chair <strong>Chad Geist</strong>'s Ad-Hoc Support Team inbox (contact details stay private between you and the Event Chair).</p>
+        <label class="muted">Select Shift
+          <select id="vbShiftSelect">
+            ${shifts.map((sh) => `<option value="${escapeHtml(sh.id)}" data-title="${escapeHtml(sh.roleTitle)}">${escapeHtml(sh.roleTitle)} (${escapeHtml(sh.timeWindow)})</option>`).join('')}
+          </select>
+        </label>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+          <label class="muted">Your Name (Adult Scouter / Parent / OA)
+            <input id="vbName" maxlength="80" value="${escapeHtml(currentUser?.displayName || '')}" placeholder="Alex Rivera" />
+          </label>
+          <label class="muted">Pack / Troop / District Affiliation
+            <input id="vbUnit" maxlength="40" placeholder="Troop 358 or District" />
+          </label>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+          <label class="muted">Credentials (YPT, BALOO, EMT_WFA, RANGEMASTER)
+            <input id="vbCreds" maxlength="120" value="YPT" />
+          </label>
+          <label class="muted">YPT Expiration Date
+            <input id="vbYpt" type="date" />
+          </label>
+        </div>
+        <label class="muted">Email or Mobile (private to Event Chair)
+          <input id="vbContact" maxlength="160" value="${escapeHtml(currentUser?.email || '')}" placeholder="scouter@example.org or 610-555-0199" />
+        </label>
+        <button type="button" class="primary" id="vbSubmitClaimBtn">${currentUser ? 'Claim Shift & Notify Event Chair' : 'Sign in with Google & Claim Shift'}</button>
+
+        ${volunteerMyClaims.length ? `
+          <div style="margin-top:12px;display:grid;gap:8px;">
+            <strong>Your Claimed Shifts (${volunteerMyClaims.length})</strong>
+            ${volunteerMyClaims.map((c) => `
+              <div class="subtile row-between">
+                <span><strong>${escapeHtml(c.shiftTitle)}</strong> (${escapeHtml(c.volunteerName)})</span>
+                <button type="button" data-del-claim="${escapeHtml(c.id)}">Cancel</button>
+              </div>
+            `).join('')}
+          </div>
+        ` : ''}
+      </div>
+    </div>
+  `;
+
+  document.getElementById('vbSubmitClaimBtn').onclick = async () => {
+    if (!auth) return;
+    if (!auth.currentUser) {
+      try { await signInWithPopup(auth, new GoogleAuthProvider()); } catch { showBanner('Sign in with Google to submit your volunteer shift claim.', true); return; }
+    }
+    const user = auth.currentUser;
+    if (!user || !publicVolunteerDoc?.isOpen) return;
+    const sel = document.getElementById('vbShiftSelect');
+    const shiftId = (sel?.value || 'sh-checkin').slice(0, 80);
+    const shiftTitle = (sel?.selectedOptions?.[0]?.dataset?.title || 'Event Volunteer').slice(0, 120);
+    const volunteerName = (document.getElementById('vbName').value.trim() || user.displayName || 'Frontier Volunteer').slice(0, 80);
+    const unitAffiliation = document.getElementById('vbUnit').value.trim().slice(0, 40);
+    const credentialTagsCsv = (document.getElementById('vbCreds').value.trim() || 'YPT').slice(0, 120);
+    const yptExpirationDate = (document.getElementById('vbYpt').value || '').slice(0, 20);
+    const contactNote = (document.getElementById('vbContact').value.trim() || user.email || '').slice(0, 160);
+    const claimId = `${user.uid.slice(0, 16)}-${shiftId}`.replace(/[^A-Za-z0-9_-]/g, '-').slice(0, 96);
+    try {
+      await setDoc(doc(db, 'publicVolunteerBoards', volunteerBoardParam, 'shiftClaims', claimId), {
+        boardOwnerId: publicVolunteerDoc.ownerId,
+        claimantUid: user.uid,
+        shiftId,
+        shiftTitle,
+        volunteerName,
+        unitAffiliation,
+        credentialTagsCsv,
+        yptExpirationDate,
+        contactNote,
+        updatedAt: new Date().toISOString(),
+      });
+      showBanner(`Shift claimed (${escapeHtml(shiftTitle)})! Thank you for supporting Frontier District.`);
+    } catch (err) {
+      handleFirestoreError(err, 'write', `publicVolunteerBoards/${volunteerBoardParam}/shiftClaims/${claimId}`);
+    }
+  };
+
+  canvas.querySelectorAll('[data-del-claim]').forEach((btn) => {
+    btn.onclick = async () => {
+      const cid = btn.dataset.delClaim;
+      try {
+        await deleteDoc(doc(db, 'publicVolunteerBoards', volunteerBoardParam, 'shiftClaims', cid));
+      } catch (err) {
+        handleFirestoreError(err, 'delete', `publicVolunteerBoards/${volunteerBoardParam}/shiftClaims/${cid}`);
+      }
+    };
+  });
+}
+
 function renderUnitLeaderEventBoard() {
   document.getElementById('navDock').style.display = 'none';
   document.getElementById('gymTvBtn').style.display = 'none';
   document.getElementById('csvBtn').style.display = 'none';
-  document.getElementById('authBtn').style.display = 'none';
-  document.getElementById('heroEyebrow').textContent = `Frontier District • Live Unit Leader Event Board (Zero Login • Zero Youth PII)`;
+  document.getElementById('heroEyebrow').textContent = `Frontier District • Live Unit Leader Event Board (Zero Login to View • Zero Youth PII)`;
 
   const canvas = document.getElementById('mainCanvas');
   if (!publicBoardLoaded) {
@@ -1218,6 +1571,10 @@ function renderUnitLeaderEventBoard() {
   const onDeck = payload.onDeckHeat || null;
   const derbyList = Array.isArray(payload.derbyStandings) ? payload.derbyStandings : [];
   const faList = Array.isArray(payload.firstAidStandings) ? payload.firstAidStandings : [];
+  const klList = Array.isArray(payload.klondikeStandings) ? payload.klondikeStandings : [];
+  const spList = Array.isArray(payload.springStandings) ? payload.springStandings : [];
+  const dispatches = Array.isArray(payload.activeDispatches) ? payload.activeDispatches : [];
+  const gps = payload.venueGps || null;
   const ros = Array.isArray(payload.runOfShow) ? payload.runOfShow : [];
   const pins = Array.isArray(payload.siteMapPins) ? payload.siteMapPins : [];
 
@@ -1237,6 +1594,54 @@ function renderUnitLeaderEventBoard() {
           <strong>${escapeHtml(weatherHold)} — Pause outdoor stations &amp; report to designated rain shelter!</strong>
         </div>
       ` : ''}
+
+      ${dispatches.length ? `
+        <div class="card" style="border-color:var(--copper);">
+          <h3>📻 Live HQ &amp; Wrist Radio Dispatches</h3>
+          ${dispatches.map((d) => `
+            <div class="subtile row-between">
+              <span><strong>${escapeHtml(d.badge || d.kind || 'HQ')}</strong> • ${escapeHtml(d.zoneLabel)}: ${escapeHtml(d.message)}</span>
+              <span class="muted">${escapeHtml(d.timestampLabel || '')}</span>
+            </div>
+          `).join('')}
+        </div>
+      ` : ''}
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>⛺ Two-Way Unit Gate Arrival Check-In (Zero Youth PII)</h3>
+          <p class="muted">Arriving at the trailhead or gym? Pre-check in your Pack or Troop headcount straight to HQ &amp; Chad's Pixel Watch 4 (aggregate counts only — zero youth names).</p>
+          <div style="display:grid;grid-template-columns:1.2fr 0.8fr 0.8fr;gap:8px;">
+            <label class="muted">Pack / Troop #<input id="ubGateUnit" maxlength="40" placeholder="Pack 307" /></label>
+            <label class="muted">Youth Count<input id="ubGateYouth" type="number" min="0" max="500" value="12" /></label>
+            <label class="muted">Adult Leaders<input id="ubGateAdults" type="number" min="0" max="200" value="4" /></label>
+          </div>
+          <label class="muted">Anonymous Allergy / Mobility Counts (optional, zero names)
+            <input id="ubGateDietary" maxlength="200" placeholder="e.g. 1 Peanut, 2 Gluten-Free" />
+          </label>
+          <button type="button" class="primary" id="ubSubmitGateBtn">${currentUser ? '✓ Send Gate Arrival to HQ' : 'Sign in with Google & Send Gate Check-In'}</button>
+        </div>
+
+        <div class="card">
+          <h3>★ 60-Second Post-Event Unit AAR Feedback</h3>
+          <p class="muted">Help shape next year's Frontier District event! Your unit's feedback rolls automatically into next year's planning playbook.</p>
+          <div style="display:grid;grid-template-columns:1.2fr 0.8fr;gap:8px;">
+            <label class="muted">Pack / Troop #<input id="ubAarUnit" maxlength="40" placeholder="Pack 307" /></label>
+            <label class="muted">Rating (1–5 ★)
+              <select id="ubAarStars">
+                <option value="5">★★★★★ (5)</option>
+                <option value="4">★★★★ (4)</option>
+                <option value="3">★★★ (3)</option>
+                <option value="2">★★ (2)</option>
+                <option value="1">★ (1)</option>
+              </select>
+            </label>
+          </div>
+          <label class="muted">What Scouts Loved (Keep Next Year)<input id="ubAarKeep" maxlength="400" placeholder="Archery & BB rotations ran right on time!" /></label>
+          <label class="muted">What to Improve Next Year<input id="ubAarFix" maxlength="400" placeholder="Add second water cooler near Station 4" /></label>
+          <button type="button" class="primary" id="ubSubmitAarBtn">${currentUser ? '★ Submit Unit AAR Feedback' : 'Sign in with Google & Submit AAR'}</button>
+        </div>
+      </div>
 
       <div class="grid-2">
         <div class="card">
@@ -1265,35 +1670,98 @@ function renderUnitLeaderEventBoard() {
         </div>
 
         <div class="card">
-          <h3>Scouts BSA First Aid Meet Patrol Standings</h3>
-          ${faList.length ? faList.map((s, idx) => `
-            <div class="subtile"><div class="row-between"><strong>#${idx + 1} ${escapeHtml(s.unitLabel)} • ${escapeHtml(s.patrolName)}</strong><span class="pill good">${s.points} pts (${s.stations} stn)</span></div></div>
-          `).join('') : `<div class="muted">No First Aid Meet patrol scores posted for this event yet.</div>`}
+          <h3>Scouts BSA First Aid &amp; Klondike / Spring Standings</h3>
+          ${faList.map((s, idx) => `
+            <div class="subtile"><div class="row-between"><strong>First Aid #${idx + 1}: ${escapeHtml(s.unitLabel)} • ${escapeHtml(s.patrolName)}</strong><span class="pill good">${s.points} pts (${s.stations} stn)</span></div></div>
+          `).join('')}
+          ${klList.map((k) => `
+            <div class="subtile"><div class="row-between"><strong>🛷 Klondike #${k.rank}: ${escapeHtml(k.unitLabel)} • ${escapeHtml(k.patrolName)}</strong><span class="pill good">${k.totalPoints} pts (${escapeHtml(k.sledTime || '--:--')})</span></div></div>
+          `).join('')}
+          ${spList.map((sp, idx) => `
+            <div class="subtile"><div class="row-between"><strong>⛵ Spring #${idx + 1}: #${escapeHtml(sp.craftNumber)} (${escapeHtml(sp.unitLabel)})</strong><span class="pill good">${sp.wins || 0}W-${sp.losses || 0}L</span></div></div>
+          `).join('')}
+          ${!faList.length && !klList.length && !spList.length ? `<div class="muted">Live standings will appear here as heats and stations are scored.</div>` : ''}
         </div>
       </div>
 
-      ${pins.length ? `
+      ${pins.length || gps ? `
         <div class="card">
-          <h3>Tactical Venue Site Map • ${escapeHtml(payload.siteMapTitle || publicBoardDoc.venueSummary || 'Event Grounds')}</h3>
-          <svg viewBox="0 0 400 180" style="width:100%;height:190px;border-radius:16px;background:#071920;border:1px solid var(--border);">
-            <line x1="133" y1="0" x2="133" y2="180" stroke="#183844" stroke-dasharray="4 4"/>
-            <line x1="266" y1="0" x2="266" y2="180" stroke="#183844" stroke-dasharray="4 4"/>
-            <line x1="0" y1="60" x2="400" y2="60" stroke="#183844" stroke-dasharray="4 4"/>
-            <line x1="0" y1="120" x2="400" y2="120" stroke="#183844" stroke-dasharray="4 4"/>
-            ${pins.map((p) => {
-              const cx = Math.round((Number(p.xPct) || 0.5) * 400);
-              const cy = Math.round((Number(p.yPct) || 0.5) * 180);
-              const col = p.category === 'MEDICAL' ? '#f87171' : p.category === 'HQ' ? '#fbbf24' : '#34d399';
-              return `<g><circle cx="${cx}" cy="${cy}" r="7" fill="${col}"/><text x="${Math.min(305, cx + 10)}" y="${cy + 4}" fill="#edf6f8" font-size="11" font-weight="700">${escapeHtml(p.label)}</text></g>`;
-            }).join('')}
-          </svg>
+          <div class="row-between">
+            <h3>Tactical Venue Site Map &amp; GPS • ${escapeHtml(payload.siteMapTitle || publicBoardDoc.venueSummary || 'Event Grounds')}</h3>
+            ${gps ? `
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <a class="btn-link" href="${escapeHtml(gps.satelliteUrl)}" target="_blank" rel="noopener noreferrer">🛰 Satellite Map</a>
+                <a class="btn-link" href="${escapeHtml(gps.parkingUrl)}" target="_blank" rel="noopener noreferrer">📍 Parking GPS</a>
+                <a class="btn-link" href="${escapeHtml(gps.erRouteUrl)}" target="_blank" rel="noopener noreferrer">🚑 ER Directions</a>
+              </div>
+            ` : ''}
+          </div>
+          ${pins.length ? `
+            <svg viewBox="0 0 400 180" style="width:100%;height:190px;border-radius:16px;background:#071920;border:1px solid var(--border);">
+              <line x1="133" y1="0" x2="133" y2="180" stroke="#183844" stroke-dasharray="4 4"/>
+              <line x1="266" y1="0" x2="266" y2="180" stroke="#183844" stroke-dasharray="4 4"/>
+              <line x1="0" y1="60" x2="400" y2="60" stroke="#183844" stroke-dasharray="4 4"/>
+              <line x1="0" y1="120" x2="400" y2="120" stroke="#183844" stroke-dasharray="4 4"/>
+              ${pins.map((p) => {
+                const cx = Math.round((Number(p.xPct) || 0.5) * 400);
+                const cy = Math.round((Number(p.yPct) || 0.5) * 180);
+                const col = p.category === 'MEDICAL' ? '#f87171' : p.category === 'HQ' ? '#fbbf24' : '#34d399';
+                return `<g><circle cx="${cx}" cy="${cy}" r="7" fill="${col}"/><text x="${Math.min(305, cx + 10)}" y="${cy + 4}" fill="#edf6f8" font-size="11" font-weight="700">${escapeHtml(p.label)}</text></g>`;
+              }).join('')}
+            </svg>
+          ` : ''}
         </div>
       ` : ''}
     </div>
   `;
+
+  async function submitUnitBoardItem(kind) {
+    if (!auth) return;
+    if (!auth.currentUser) {
+      try { await signInWithPopup(auth, new GoogleAuthProvider()); } catch { showBanner('Sign in with Google to send your unit check-in or AAR feedback.', true); return; }
+    }
+    const user = auth.currentUser;
+    if (!user || !publicBoardDoc?.isLive) return;
+    const isGate = kind === 'GATE_CHECKIN';
+    const unitLabel = ((isGate ? document.getElementById('ubGateUnit').value : document.getElementById('ubAarUnit').value).trim() || 'Frontier Unit').slice(0, 40);
+    const youthCount = isGate ? Math.min(500, Math.max(0, Math.round(Number(document.getElementById('ubGateYouth').value) || 0))) : 0;
+    const adultCount = isGate ? Math.min(200, Math.max(0, Math.round(Number(document.getElementById('ubGateAdults').value) || 0))) : 0;
+    const dietarySummary = isGate ? document.getElementById('ubGateDietary').value.trim().slice(0, 200) : '';
+    const ratingStars = isGate ? 0 : Math.min(5, Math.max(1, Math.round(Number(document.getElementById('ubAarStars').value) || 5)));
+    const aarKeep = isGate ? '' : document.getElementById('ubAarKeep').value.trim().slice(0, 400);
+    const aarFix = isGate ? '' : document.getElementById('ubAarFix').value.trim().slice(0, 400);
+
+    const slug = `${kind}-${unitLabel}`.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 64);
+    const subId = `${user.uid.slice(0, 16)}-${slug}`;
+    try {
+      await setDoc(doc(db, 'publicEventBoards', eventBoardParam, 'unitSubmissions', subId), {
+        boardOwnerId: publicBoardDoc.ownerId,
+        submitterUid: user.uid,
+        submissionType: kind,
+        unitLabel,
+        youthCount,
+        adultCount,
+        dietarySummary,
+        ratingStars,
+        aarKeep,
+        aarFix,
+        updatedAt: new Date().toISOString(),
+      });
+      showBanner(isGate ? `Gate Check-In received for ${escapeHtml(unitLabel)} (${youthCount}Y / ${adultCount}A) ✓` : `Thank you! ${escapeHtml(unitLabel)} AAR rating (${ratingStars}★) recorded ✓`);
+    } catch (err) {
+      handleFirestoreError(err, 'write', `publicEventBoards/${eventBoardParam}/unitSubmissions/${subId}`);
+    }
+  }
+
+  document.getElementById('ubSubmitGateBtn').onclick = () => submitUnitBoardItem('GATE_CHECKIN');
+  document.getElementById('ubSubmitAarBtn').onclick = () => submitUnitBoardItem('UNIT_AAR');
 }
 
 function render() {
+  if (volunteerBoardParam) {
+    renderVolunteerShiftPortal();
+    return;
+  }
   if (eventBoardParam) {
     renderUnitLeaderEventBoard();
     return;
@@ -1310,6 +1778,8 @@ function render() {
   const locked = distActs.filter((a) => a.dateLockStatus === 'COUNCIL_LOCKED').length;
   const standings = computeMultiStationStandings(appState.firstAidMeet, liveRoomSubmissions);
   const derbyStandings = computePerfectNStandings(appState.derbyAndCheckIn?.derbyCars || [], appState.derbyAndCheckIn?.perfectNHeats || []);
+  const klondikeStandings = V700.computeKlondikeStandings(appState.klondikeDerby?.patrolRuns || []);
+  const springStandings = V700.computeSpringStandings(appState.cubSpringDerby || {});
   const confirmedTeam = (appState.teamMembers || []).filter((m) => m.stage === 'CONFIRMED' || m.stage === 'APPOINTED').length;
   const room = appState.firstAidMeet?.liveRoom || {};
   const board = appState.publicEventBoard || {};
@@ -1318,8 +1788,8 @@ function render() {
     <div class="kpi"><div class="kpi-label">Cycle Year</div><div class="kpi-val">${yr}</div></div>
     <div class="kpi"><div class="kpi-label">18m Council Locks</div><div class="kpi-val">${locked}/${distActs.length}</div></div>
     <div class="kpi"><div class="kpi-label">Unit Live Board</div><div class="kpi-val">${board.isLive && board.boardCode ? escapeHtml(board.boardCode) : 'Ready'}</div></div>
-    <div class="kpi"><div class="kpi-label">First Aid Patrols</div><div class="kpi-val">${standings.length} Ranked ${room.roomCode ? `(${room.roomCode})` : ''}</div></div>
-    <div class="kpi"><div class="kpi-label">Derby Cars Passed</div><div class="kpi-val">${appState.derbyAndCheckIn?.carsPassedInspection || 0}</div></div>
+    <div class="kpi"><div class="kpi-label">First Aid / Klondike</div><div class="kpi-val">${standings.length + klondikeStandings.length} Patrols</div></div>
+    <div class="kpi"><div class="kpi-label">Derby / Regatta</div><div class="kpi-val">${(appState.derbyAndCheckIn?.carsPassedInspection || 0) + springStandings.length} Entries</div></div>
   `;
 
   document.querySelectorAll('#navDock button').forEach((b) => {
@@ -1335,6 +1805,7 @@ function render() {
     const onTrackHeat = heats.find((h) => !h.completed);
     const onDeckHeat = heats.filter((h) => !h.completed)[1];
 
+    let tvTitle = 'Scouts BSA Fall First Aid Meet Standings';
     let rowsHtml = '';
     if (gymTvMode === 'FIRST_AID') {
       rowsHtml = standings.length
@@ -1344,7 +1815,26 @@ function render() {
               <span style="color:var(--emerald);">${s.total} pts (${s.stations} stn)</span>
             </div>`).join('')
         : `<div class="tv-row"><span>Awaiting First Patrol Scores${room.roomCode ? ` in Live Room ${escapeHtml(room.roomCode)}` : ''}...</span><span>0 pts</span></div>`;
+    } else if (gymTvMode === 'KLONDIKE') {
+      tvTitle = 'Scouts BSA Klondike Derby & Camporee Standings';
+      rowsHtml = klondikeStandings.length
+        ? klondikeStandings.map((k) => `
+            <div class="tv-row">
+              <span>#${k.rank} ${escapeHtml(k.unitLabel)} • ${escapeHtml(k.patrolName)}</span>
+              <span style="color:var(--emerald);">${k.totalPoints} pts (Sled ${k.sledPoints}/28 • Towns ${k.townPoints} • 🛷 ${escapeHtml(k.sledTime)})</span>
+            </div>`).join('')
+        : `<div class="tv-row"><span>Awaiting Klondike Patrol Sled &amp; Town Scores...</span><span>0 pts</span></div>`;
+    } else if (gymTvMode === 'SPRING') {
+      tvTitle = 'Cub Scout Spring Regatta, Rocket & Fishing Leaderboard';
+      rowsHtml = springStandings.length
+        ? springStandings.map((sp, idx) => `
+            <div class="tv-row">
+              <span>#${idx + 1} #${escapeHtml(sp.craftNumber)} (${escapeHtml(sp.unitLabel)} • ${escapeHtml(sp.rankLabel)})</span>
+              <span style="color:var(--emerald);">${sp.wins || 0}W – ${sp.losses || 0}L${Number(sp.bestMetric) > 0 ? ` • ${Number(sp.bestMetric).toFixed(2)}` : ''}</span>
+            </div>`).join('')
+        : `<div class="tv-row"><span>Awaiting Spring Regatta / Rocket / Fishing Entries...</span><span>0W-0L</span></div>`;
     } else if (heats.length > 0) {
+      tvTitle = 'District Pinewood Derby Perfect-N Race Board';
       const trackBanner = onTrackHeat
         ? `<div class="tv-row" style="border:2px solid var(--copper);"><span>🏁 ON TRACK — HEAT #${onTrackHeat.heatNumber}</span><span style="color:var(--copper);">${onTrackHeat.lanes.map((l) => `L${l.laneNumber}: #${escapeHtml(l.carNumber)}`).join(' • ')}</span></div>`
         : `<div class="tv-row"><span>🏁 ALL ${heats.length} PERFECT-N HEATS COMPLETE!</span><span style="color:var(--emerald);">FINAL STANDINGS</span></div>`;
@@ -1358,6 +1848,7 @@ function render() {
         </div>`).join('');
       rowsHtml = trackBanner + deckBanner + leaderRows;
     } else {
+      tvTitle = 'District Pinewood Derby Rank Schedule';
       rowsHtml = (appState.derbyAndCheckIn?.rankHeats || []).map((h) => `
         <div class="tv-row">
           <span>${escapeHtml(h.rankLabel)} (${escapeHtml(h.timeLabel)})</span>
@@ -1365,15 +1856,16 @@ function render() {
         </div>`).join('');
     }
 
+    const tvModes = ['FIRST_AID', 'DERBY', 'KLONDIKE', 'SPRING'];
     canvas.innerHTML = `
       <div class="tv-board" style="margin-top:20px;">
         <div class="row-between">
           <div>
             <div class="eyebrow">LIVE STADIUM / GYM-TV DISPLAY • FRONTIER DISTRICT ${room.roomCode && gymTvMode === 'FIRST_AID' ? `• ROOM ${escapeHtml(room.roomCode)}` : ''}</div>
-            <h2 style="font-size:32px;margin:4px 0;">${gymTvMode === 'FIRST_AID' ? 'Scouts BSA Fall First Aid Meet Standings' : 'District Pinewood Derby Perfect-N Race Board'}</h2>
+            <h2 style="font-size:32px;margin:4px 0;">${tvTitle}</h2>
           </div>
-          <div style="display:flex;gap:8px;">
-            <button type="button" id="tvSwitchModeBtn" class="primary">${gymTvMode === 'FIRST_AID' ? 'Switch to Pinewood Derby' : 'Switch to First Aid Meet'}</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" id="tvSwitchModeBtn" class="primary">Next Board (${gymTvMode}) ↻</button>
             <button type="button" id="tvExitBtn">Exit Gym-TV</button>
           </div>
         </div>
@@ -1381,7 +1873,7 @@ function render() {
       </div>
     `;
     document.getElementById('tvSwitchModeBtn').onclick = () => {
-      gymTvMode = gymTvMode === 'FIRST_AID' ? 'DERBY' : 'FIRST_AID';
+      gymTvMode = tvModes[(tvModes.indexOf(gymTvMode) + 1) % tvModes.length];
       render();
     };
     document.getElementById('tvExitBtn').onclick = () => {
@@ -1807,6 +2299,11 @@ function render() {
     });
   } else if (activeTab === 'TEAM') {
     const members = appState.teamMembers || [];
+    const volBoard = appState.volunteerShiftBoard || { shifts: [...V700.DEFAULT_VOLUNTEER_SHIFTS], pendingClaims: [] };
+    const volShifts = volBoard.shifts?.length ? volBoard.shifts : V700.DEFAULT_VOLUNTEER_SHIFTS;
+    const volClaims = Array.isArray(volBoard.pendingClaims) ? volBoard.pendingClaims : [];
+    const focusedVolActId = volBoard.focusedActivityId || yrActs[0]?.id || '';
+    const volLink = volBoard.boardCode ? `${window.location.origin}/?volunteerBoard=${encodeURIComponent(volBoard.boardCode)}` : '';
     const contacts = mergeLeadershipContacts(appState.leadershipContacts);
     const dirFilter = window.__fahDirFilter || 'ALL';
     const shownContacts = contacts.filter((c) => {
@@ -1819,13 +2316,58 @@ function render() {
     canvas.innerHTML = `
       <div style="display:grid;gap:16px;">
         <div class="card">
+          <div class="row-between">
+            <div>
+              <h3>Zero-Login Volunteer Self-Signup &amp; Station Shift Board QR</h3>
+              <div class="muted">Broadcast open event-day station roles (zero PII on public board). Parents, Scouters &amp; EMTs scan 1 link, sign in with Google to claim a shift, and land here for 1-tap approval into your Support Team.</div>
+            </div>
+            <span class="pill ${volBoard.isOpen && volBoard.boardCode ? 'good' : ''}">${volBoard.isOpen && volBoard.boardCode ? `OPEN • ${escapeHtml(volBoard.boardCode)}` : 'Board Offline'}</span>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <select id="volActSelect">${yrActs.map((a) => `<option value="${escapeHtml(a.id)}" ${a.id === focusedVolActId ? 'selected' : ''}>${escapeHtml(a.title)}</option>`).join('')}</select>
+            <button type="button" class="primary" id="publishVolBoardBtn">${volBoard.isOpen && volBoard.boardCode ? `Refresh Shift Board (${escapeHtml(volBoard.boardCode)})` : 'Open Volunteer Shift Board'}</button>
+            ${volBoard.boardCode ? `<button type="button" id="copyVolLinkBtn">Copy Volunteer Signup Link</button>` : ''}
+            ${volBoard.boardCode && volBoard.isOpen ? `<a class="btn-link" href="${escapeHtml(volLink)}" target="_blank" rel="noopener noreferrer">Open Volunteer Portal</a>` : ''}
+            ${volBoard.boardCode && volBoard.isOpen ? `<button type="button" id="pauseVolBoardBtn">Close Shift Board</button>` : ''}
+          </div>
+          <div class="grid-2">
+            <div class="subtile">
+              <strong>Open Event-Day Shift Slots (${volShifts.reduce((s, x) => s + (Number(x.filledCount) || 0), 0)}/${volShifts.reduce((s, x) => s + (Number(x.neededCount) || 1), 0)} Filled)</strong>
+              ${volShifts.map((s) => `
+                <div class="row-between">
+                  <div>
+                    <strong>${escapeHtml(s.roleTitle)}</strong>
+                    <div class="muted">${escapeHtml(s.stationLabel)} • ${escapeHtml(s.timeWindow)}</div>
+                  </div>
+                  <span class="pill ${(Number(s.filledCount) || 0) >= (Number(s.neededCount) || 1) ? 'good' : 'warn'}">${Number(s.filledCount) || 0}/${Number(s.neededCount) || 1}</span>
+                </div>
+              `).join('')}
+            </div>
+            <div class="subtile">
+              <strong>Incoming Volunteer Shift Claims (${volClaims.length})</strong>
+              ${volClaims.length === 0 ? `<div class="muted">No volunteer shift claims yet. Share the Volunteer Signup Link at Roundtable or via unit emails!</div>` : volClaims.map((cl) => `
+                <div class="row-between">
+                  <div>
+                    <strong>${escapeHtml(cl.volunteerName)}</strong> — ${escapeHtml(cl.shiftTitle)}
+                    <div class="muted">${escapeHtml(cl.unitAffiliation || 'District Volunteer')} • Tags: ${escapeHtml(cl.credentialTagsCsv || 'YPT')}${cl.yptExpirationDate ? ` • YPT ${escapeHtml(cl.yptExpirationDate)}` : ''}${cl.contactNote ? ` • ${escapeHtml(cl.contactNote)}` : ''}</div>
+                  </div>
+                  ${cl.approvedIntoTeam
+                    ? `<span class="pill good">Approved ✓</span>`
+                    : `<button type="button" class="emerald" data-approve-claim="${escapeHtml(cl.id)}">Approve into Team</button>`}
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
           <h3>Ad-Hoc Support Team, Adult YPT / Credential Radar &amp; Appreciation Certificates</h3>
           <div class="muted">Flags adult YPT, Hazardous Weather, BALOO, Rangemaster, EMT &amp; 5-Yr STCA expirations before your next event date (for Training Chair <strong>Andrew Clifford Heizmann</strong>).</div>
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;">
             <input id="tmName" placeholder="Adult Volunteer Name" />
             <select id="tmTrack">
               <option value="CUB_SCOUTS">Cub Scouts (3 Events)</option>
-              <option value="SCOUTS_BSA">Scouts BSA (First Aid Meet)</option>
+              <option value="SCOUTS_BSA">Scouts BSA (First Aid / Klondike)</option>
               <option value="DAY_CAMP">District Day Camp Support</option>
             </select>
             <input id="tmRole" placeholder="Station / Event Role" />
@@ -1900,6 +2442,88 @@ function render() {
         </div>
       </div>
     `;
+
+    document.getElementById('publishVolBoardBtn').onclick = async () => {
+      if (!auth) return;
+      if (!auth.currentUser) {
+        try { await signInWithPopup(auth, new GoogleAuthProvider()); } catch { showBanner('Sign in with Google first to open a Volunteer Shift Board.', true); return; }
+      }
+      const user = auth.currentUser;
+      if (!user) return;
+      const actId = document.getElementById('volActSelect').value;
+      const targetAct = (appState.activities || []).find((a) => a.id === actId) || yrActs[0] || {};
+      const code = volBoard.boardCode && /^[A-Z0-9]{8,16}$/.test(volBoard.boardCode) ? volBoard.boardCode : V700.generateVolunteerBoardCode();
+      const nowIso = new Date().toISOString();
+      try {
+        await setDoc(doc(db, 'publicVolunteerBoards', code), {
+          ownerId: user.uid,
+          boardCode: code,
+          eventTitle: String(targetAct.title || 'Frontier District Volunteer Signup').slice(0, 120),
+          eventDateLabel: String(targetAct.targetDate || `${yr} Cycle`).slice(0, 60),
+          venueLabel: String(targetAct.venue || 'Frontier District').slice(0, 160),
+          shiftsJson: JSON.stringify(volShifts).slice(0, 39500),
+          isOpen: true,
+          updatedAt: nowIso,
+        });
+        await ensureSignedInAndSave((st) => {
+          st.volunteerShiftBoard = {
+            ...(st.volunteerShiftBoard || {}),
+            boardCode: code,
+            isOpen: true,
+            focusedActivityId: actId,
+            shifts: volShifts,
+            pendingClaims: st.volunteerShiftBoard?.pendingClaims || [],
+          };
+        });
+      } catch (err) {
+        handleFirestoreError(err, 'write', `publicVolunteerBoards/${code}`);
+      }
+    };
+
+    const copyVolBtn = document.getElementById('copyVolLinkBtn');
+    if (copyVolBtn) {
+      copyVolBtn.onclick = async () => {
+        await navigator.clipboard.writeText(volLink).catch(() => {});
+        copyVolBtn.textContent = 'Copied Link ✓';
+      };
+    }
+
+    const pauseVolBtn = document.getElementById('pauseVolBoardBtn');
+    if (pauseVolBtn) {
+      pauseVolBtn.onclick = async () => {
+        if (!currentUser || !volBoard.boardCode) return;
+        const targetAct = (appState.activities || []).find((a) => a.id === focusedVolActId) || yrActs[0] || {};
+        try {
+          await setDoc(doc(db, 'publicVolunteerBoards', volBoard.boardCode), {
+            ownerId: currentUser.uid,
+            boardCode: volBoard.boardCode,
+            eventTitle: String(targetAct.title || 'Frontier District Volunteer Signup').slice(0, 120),
+            eventDateLabel: String(targetAct.targetDate || `${yr} Cycle`).slice(0, 60),
+            venueLabel: String(targetAct.venue || 'Frontier District').slice(0, 160),
+            shiftsJson: JSON.stringify(volShifts).slice(0, 39500),
+            isOpen: false,
+            updatedAt: new Date().toISOString(),
+          });
+          await ensureSignedInAndSave((st) => {
+            st.volunteerShiftBoard.isOpen = false;
+          });
+        } catch (err) {
+          handleFirestoreError(err, 'write', `publicVolunteerBoards/${volBoard.boardCode}`);
+        }
+      };
+    }
+
+    canvas.querySelectorAll('[data-approve-claim]').forEach((btn) => {
+      btn.onclick = () => {
+        const claimId = btn.dataset.approveClaim;
+        const claim = volClaims.find((x) => x.id === claimId);
+        if (!claim) return;
+        ensureSignedInAndSave((st) => {
+          V700.approveClaimIntoState(st, claim, focusedVolActId);
+        });
+      };
+    });
+
     canvas.querySelectorAll('[data-dir-filter]').forEach((btn) => {
       btn.onclick = () => { window.__fahDirFilter = btn.dataset.dirFilter; render(); };
     });
@@ -1984,19 +2608,29 @@ function render() {
   } else if (activeTab === 'VENUES') {
     const venues = appState.venueDirectory?.length ? appState.venueDirectory : DEFAULT_VENUES;
     const allPins = appState.venueMapPins || DEFAULT_PINS;
+    const missingMapsKeyAlert = !mapsServerConfig?.apiKey
+      ? `<div class="alert-banner" role="alert" style="margin-bottom:14px;">
+           <span><strong>Google Maps Platform Notice:</strong> Embedded Maps JavaScript SDK key (<code>GOOGLE_MAPS_CLIENT_KEY</code>) is not configured on this free Starter Tier project (<code>apikeys.googleapis.com</code> disabled until project upgrade). Real-world WGS84 GPS coordinates, 1-tap Satellite View, Parking GPS Pins, and Turn-by-Turn Hospital ER Navigation links remain fully active below.</span>
+         </div>`
+      : '';
     canvas.innerHTML = `
+      ${missingMapsKeyAlert}
       <div class="row-between" style="margin-bottom:12px;">
         <div>
-          <strong>Frontier Venues &amp; Tactical Site-Map Pinboard</strong>
-          <div class="muted">Click anywhere on a venue tactical grid to drop HQ, Medical, Track, Shelter, or Station pins (synced with Pixel PDFs &amp; Unit Leader Live Board).</div>
+          <strong>Frontier Venues, Real-World WGS84 GPS, Satellite View &amp; Turn-by-Turn ER Overlay</strong>
+          <div class="muted">Click anywhere on a venue tactical grid to drop HQ, Medical, Track, Shelter, or Station pins with interpolated WGS84 GPS coordinates (synced with Pixel PDFs &amp; Unit Leader Live Board).</div>
         </div>
       </div>
       <div class="grid-2">
         ${venues.map((v) => {
           const vPins = allPins.filter((p) => p.venueId === v.id);
+          const gps = V700.lookupVenueGps(v.id || v.name);
           return `
             <div class="card">
-              <h3>${escapeHtml(v.name)}</h3>
+              <div class="row-between">
+                <h3>${escapeHtml(v.name)}</h3>
+                <span class="pill good">GPS ${gps.hqLat.toFixed(4)}, ${gps.hqLon.toFixed(4)}</span>
+              </div>
               <div class="muted">${escapeHtml(v.address)}</div>
               <svg viewBox="0 0 400 180" data-map-venue="${escapeHtml(v.id)}" style="width:100%;height:175px;border-radius:16px;background:#071920;border:1px solid var(--border);cursor:crosshair;">
                 <line x1="133" y1="0" x2="133" y2="180" stroke="#183844" stroke-dasharray="4 4"/>
@@ -2007,7 +2641,8 @@ function render() {
                   const cx = Math.round((Number(p.xPct) || 0.5) * 400);
                   const cy = Math.round((Number(p.yPct) || 0.5) * 180);
                   const col = p.category === 'MEDICAL' ? '#f87171' : p.category === 'HQ' ? '#fbbf24' : '#34d399';
-                  return `<g><circle cx="${cx}" cy="${cy}" r="7" fill="${col}"/><text x="${Math.min(315, cx + 10)}" y="${cy + 4}" fill="#edf6f8" font-size="11" font-weight="700">${escapeHtml(p.label)}</text></g>`;
+                  const pGps = V700.interpolatePinGps(gps, Number(p.xPct) || 0.5, Number(p.yPct) || 0.5);
+                  return `<g><title>${escapeHtml(p.label)} (${pGps.lat.toFixed(5)}, ${pGps.lon.toFixed(5)})</title><circle cx="${cx}" cy="${cy}" r="7" fill="${col}"/><text x="${Math.min(315, cx + 10)}" y="${cy + 4}" fill="#edf6f8" font-size="11" font-weight="700">${escapeHtml(p.label)}</text></g>`;
                 }).join('')}
               </svg>
               <div style="display:grid;grid-template-columns:1.2fr 0.8fr;gap:8px;">
@@ -2019,10 +2654,14 @@ function render() {
               <div class="subtile">
                 <div><strong>Capacity:</strong> ${escapeHtml(v.capacity)} • <strong>Rain Backup:</strong> ${escapeHtml(v.rainBackup)}</div>
                 <div><strong>COI &amp; Permit:</strong> ${escapeHtml(v.coiNotes)}</div>
-                <div><strong>Nearest ER:</strong> ${escapeHtml(v.nearestEr)}</div>
+                <div><strong>Nearest ER:</strong> ${escapeHtml(gps.erName || v.nearestEr)} (${gps.erLat.toFixed(4)}, ${gps.erLon.toFixed(4)})</div>
               </div>
-              <div class="row-between">
-                <a class="btn-link" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(v.address)}" target="_blank" rel="noopener noreferrer">Open in Google Maps</a>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;">
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <a class="btn-link" href="${escapeHtml(V700.buildSatelliteUrl(gps.hqLat, gps.hqLon))}" target="_blank" rel="noopener noreferrer">🛰 Satellite Map</a>
+                  <a class="btn-link" href="${escapeHtml(V700.buildParkingPinUrl(gps))}" target="_blank" rel="noopener noreferrer">📍 Parking GPS</a>
+                  <a class="btn-link" href="${escapeHtml(V700.buildErDirectionsUrl(gps))}" target="_blank" rel="noopener noreferrer">🚑 ER Directions</a>
+                </div>
                 <span class="muted">${vPins.length} Tactical Pin(s)</span>
               </div>
             </div>
@@ -2060,14 +2699,19 @@ function render() {
     const weatherHold = formatActiveWeatherHoldBanner(dc.lastWeatherHoldEpochMs);
     const focusedBoardId = board.focusedActivityId || yrActs[0]?.id || '';
     const boardLink = board.boardCode ? `${baseOrigin}/?eventBoard=${encodeURIComponent(board.boardCode)}` : '';
+    const activeDispatches = (appState.tacticalDispatches || []).filter((d) => !d.resolved);
+    const unitSubs = (appState.unitBoardSubmissions || []).slice(-6).reverse();
+    const cubSpring = appState.cubSpringDerby || { eventMode: 'RAINGUTTER_REGATTA', entries: [], matches: [] };
+    const springMatches = cubSpring.matches || [];
+    const openSpringMatches = springMatches.filter((m) => !m.winnerCraft && m.craftB !== 'BYE');
 
     canvas.innerHTML = `
       <div style="display:grid;gap:18px;">
         <div class="card">
           <div class="row-between">
             <div>
-              <h3>Unit Leader Live Event Board QR (Zero-Install, Zero-Login) &amp; 30m Weather Hold PA</h3>
-              <div class="muted">Cubmasters, Den Leaders &amp; Scoutmasters open 1 link/QR to see live schedule, active rotation period, on-track Car #s, standings &amp; tactical site map — zero youth PII.</div>
+              <h3>Two-Way Unit Leader Live Event Board QR (` + '`?eventBoard=<CODE>`' + `) &amp; 30m Weather Hold PA</h3>
+              <div class="muted">Zero-login public schedule, active period, standings, GPS &amp; tactical radio ticker — plus Google-authenticated Unit Gate Arrival Check-Ins &amp; Post-Event Unit AAR ratings (zero youth PII).</div>
             </div>
             <span class="pill ${board.isLive && board.boardCode ? 'good' : ''}">${board.isLive && board.boardCode ? `LIVE • ${escapeHtml(board.boardCode)}` : 'Board Offline'}</span>
           </div>
@@ -2081,6 +2725,46 @@ function render() {
             <button type="button" id="paWxHoldBtn">🔊 PA Weather Hold</button>
           </div>
           ${weatherHold ? `<div class="subtile" style="border:1.5px solid #f87171;"><strong>${escapeHtml(weatherHold)}</strong></div>` : ''}
+        </div>
+
+        <div class="card">
+          <div class="row-between">
+            <div>
+              <h3>Tactical Radio Dispatch Deck (Synced with Pixel Watch 4 &amp; Live Board) &amp; Unit Gate / AAR Feed</h3>
+              <div class="muted">Fire 1-tap dispatches across Pixel Phone, Pixel Watch 4 &amp; Unit Leader Live Board, and monitor incoming Cubmaster/Scoutmaster Gate Check-Ins &amp; AARs.</div>
+            </div>
+            <span class="pill ${activeDispatches.length ? 'warn' : 'good'}">${activeDispatches.length} Active Dispatch(es)</span>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <input id="dispStation" value="HQ / Ch 1" placeholder="Station / Bay" style="max-width:190px;" />
+            <button type="button" data-fire-disp="MEDICAL">🚑 Medical Assist (Ch 3)</button>
+            <button type="button" data-fire-disp="HYDRATION">🧊 Water / Ice Resupply</button>
+            <button type="button" data-fire-disp="TRACK_READY">🏁 Track Ready + PA</button>
+            <button type="button" data-fire-disp="GATE_CLEAR">✅ Gate Check-In Complete</button>
+          </div>
+          <div class="grid-2">
+            <div class="subtile">
+              <strong>Active Tactical Dispatches</strong>
+              ${activeDispatches.length === 0 ? `<div class="muted">Radio net clear — no active dispatches.</div>` : activeDispatches.map((d) => `
+                <div class="row-between">
+                  <div>
+                    <strong>[${escapeHtml(d.code)}] ${escapeHtml(d.stationLabel)}</strong> — ${escapeHtml(d.message)}
+                    <div class="muted">${escapeHtml(d.sourceDevice || 'WEB_HQ')} • ${escapeHtml(d.createdAtLabel || '')}</div>
+                  </div>
+                  <button type="button" class="pill good" data-resolve-disp="${escapeHtml(d.id)}">Resolve ✓</button>
+                </div>
+              `).join('')}
+            </div>
+            <div class="subtile">
+              <strong>Recent Unit Gate Check-Ins &amp; AAR Ratings (${(appState.unitBoardSubmissions || []).length})</strong>
+              ${unitSubs.length === 0 ? `<div class="muted">When unit leaders submit a Gate Arrival Check-In or Post-Event AAR on <code>?eventBoard=${escapeHtml(board.boardCode || 'CODE')}</code>, headcounts &amp; AAR notes merge automatically!</div>` : unitSubs.map((u) => `
+                <div>
+                  <strong>${escapeHtml(u.unitLabel)}</strong> • <span class="pill ${u.submissionType === 'GATE_CHECKIN' ? 'good' : 'warn'}">${u.submissionType === 'GATE_CHECKIN' ? `${u.youthCount || 0}Y + ${u.adultCount || 0}A Arrived` : `${'★'.repeat(Math.min(5, Math.max(1, Number(u.ratingStars) || 5)))} AAR`}</span>
+                  <div class="muted">${escapeHtml(u.submissionType === 'GATE_CHECKIN' ? (u.dietarySummary || 'Two-deep verified at gate') : [u.aarKeep, u.aarFix ? `Improve: ${u.aarFix}` : ''].filter(Boolean).join(' • '))}</div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
         </div>
 
         <div class="grid-2">
@@ -2165,6 +2849,83 @@ function render() {
           </div>
         </div>
 
+        <div class="grid-2">
+          <div class="card">
+            <div class="row-between">
+              <h3>Scouts BSA Klondike Derby &amp; Camporee Scorer</h3>
+              <span class="pill good">14-Pt Sled + 6 Towns + Sprint</span>
+            </div>
+            <div class="muted">Score patrol sled gear inspection (0–28 pts), 6 Yukon town skill checkpoints (0–20 pts each), Gold Nuggets bonus, and Sled Sprint stopwatch seconds (also loggable from Pixel Watch 4).</div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+              <input id="klUnit" value="Troop 358" placeholder="Troop #" />
+              <input id="klPatrol" placeholder="Patrol Name (Zero PII)" />
+            </div>
+            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;">
+              <label class="muted">Sled Gear /28<input id="klSled" type="number" min="0" max="28" value="26" /></label>
+              <label class="muted">Gold Nuggets /25<input id="klNuggets" type="number" min="0" max="25" value="10" /></label>
+              <label class="muted">Sprint (sec)<input id="klSprintSec" type="number" min="0" value="145" /></label>
+            </div>
+            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;">
+              ${V700.DEFAULT_KLONDIKE_TOWNS.map((t, idx) => `
+                <label class="muted" style="font-size:11.5px;">T${idx + 1}/20<input data-kl-town="${escapeHtml(t)}" type="number" min="0" max="20" value="18" /></label>
+              `).join('')}
+            </div>
+            <button type="button" class="primary" id="saveKlondikeBtn">+ Record Klondike Patrol Score</button>
+            <div style="display:grid;gap:6px;">
+              ${klondikeStandings.map((k) => `
+                <div class="subtile">
+                  <div class="row-between">
+                    <strong>#${k.rank} ${escapeHtml(k.unitLabel)} • ${escapeHtml(k.patrolName)}</strong>
+                    <span class="pill good">${k.totalPoints} pts (🛷 ${escapeHtml(k.sledTime)})</span>
+                  </div>
+                  <div class="muted">Sled ${k.sledPoints}/28 • Towns ${k.townPoints}/120 • Nuggets +${k.nuggetsBonus} • Sprint Bonus +${k.sprintBonus}</div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="row-between">
+              <h3>Cub Spring Regatta, Space Rocket &amp; Fishing Derby</h3>
+              <select id="springModeSelect" style="max-width:195px;">
+                <option value="RAINGUTTER_REGATTA" ${cubSpring.eventMode === 'RAINGUTTER_REGATTA' ? 'selected' : ''}>⛵ Raingutter Regatta</option>
+                <option value="SPACE_ROCKET_DERBY" ${cubSpring.eventMode === 'SPACE_ROCKET_DERBY' ? 'selected' : ''}>🚀 Space Rocket Derby</option>
+                <option value="FISHING_DERBY" ${cubSpring.eventMode === 'FISHING_DERBY' ? 'selected' : ''}>🎣 Fishing Derby</option>
+              </select>
+            </div>
+            <div style="display:grid;grid-template-columns:0.8fr 1fr 0.9fr 0.8fr auto;gap:8px;">
+              <input id="spCraftNum" placeholder="Boat/Tag #" />
+              <input id="spPack" value="Pack 307" placeholder="Pack #" />
+              <select id="spRank">${CUB_RANKS.map((r) => `<option>${escapeHtml(r)}</option>`).join('')}</select>
+              <input id="spMetric" type="number" min="0" step="0.1" placeholder="Ft / In" />
+              <button type="button" class="primary" id="addSpringEntryBtn">+ Entry</button>
+            </div>
+            <div class="row-between">
+              <span class="muted">${(cubSpring.entries || []).length} Checked-In Craft / Tag(s) (Zero Youth PII)</span>
+              <button type="button" class="emerald" id="nextSpringRoundBtn" ${(cubSpring.entries || []).length >= 2 && openSpringMatches.length === 0 ? '' : 'disabled'}>⚡ Next Double-Elim Round</button>
+            </div>
+            ${openSpringMatches.length ? `
+              <div class="subtile">
+                <strong>Active Double-Elimination Heats (Tap Winner)</strong>
+                ${openSpringMatches.map((m) => `
+                  <div class="row-between">
+                    <span>M#${m.matchNumber} (R${m.roundNumber} ${escapeHtml(m.bracketSide)}):</span>
+                    <div style="display:flex;gap:6px;">
+                      <button type="button" class="primary" data-sp-match="${m.matchNumber}" data-sp-win="${escapeHtml(m.craftA)}">#${escapeHtml(m.craftA)} Wins</button>
+                      <button type="button" class="primary" data-sp-match="${m.matchNumber}" data-sp-win="${escapeHtml(m.craftB)}">#${escapeHtml(m.craftB)} Wins</button>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            ` : ''}
+            <div style="display:grid;gap:6px;">
+              ${springStandings.slice(0, 8).map((sp, idx) => `
+                <div class="subtile"><div class="row-between"><strong>#${idx + 1} #${escapeHtml(sp.craftNumber)} (${escapeHtml(sp.unitLabel)} • ${escapeHtml(sp.rankLabel)})</strong><span class="pill good">${sp.wins || 0}W – ${sp.losses || 0}L${Number(sp.bestMetric) > 0 ? ` • ${Number(sp.bestMetric).toFixed(1)}` : ''}</span></div></div>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+
         <div class="card">
           <div class="row-between">
             <div>
@@ -2238,6 +2999,115 @@ function render() {
         }
       };
     }
+
+    canvas.querySelectorAll('[data-fire-disp]').forEach((btn) => {
+      btn.onclick = () => {
+        const code = btn.dataset.fireDisp;
+        const stationLabel = document.getElementById('dispStation').value.trim() || 'HQ / Ch 1';
+        const msgMap = {
+          MEDICAL: `Medical / Health Officer requested at ${stationLabel} (Ch 3 Medical)`,
+          HYDRATION: `Water & ice igloo resupply requested at ${stationLabel}`,
+          TRACK_READY: `Track & staging table ready at ${stationLabel} — next heat report now`,
+          GATE_CLEAR: `Gate arrival check-in verified complete at ${stationLabel}`,
+        };
+        const message = msgMap[code] || `Dispatch from ${stationLabel}`;
+        if (code === 'TRACK_READY') speakBrowserPa(`Attention Frontier District racers and patrols! ${message}.`);
+        ensureSignedInAndSave((st) => {
+          st.tacticalDispatches = st.tacticalDispatches || [];
+          st.tacticalDispatches.push({
+            id: `disp-${Date.now()}`,
+            code,
+            stationLabel,
+            message,
+            sourceDevice: 'WEB_HQ',
+            createdAtLabel: new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
+            resolved: false,
+          });
+        });
+      };
+    });
+
+    canvas.querySelectorAll('[data-resolve-disp]').forEach((btn) => {
+      btn.onclick = () => {
+        const id = btn.dataset.resolveDisp;
+        ensureSignedInAndSave((st) => {
+          st.tacticalDispatches = (st.tacticalDispatches || []).map((d) => (d.id === id ? { ...d, resolved: true } : d));
+        });
+      };
+    });
+
+    document.getElementById('saveKlondikeBtn').onclick = () => {
+      const patrolName = document.getElementById('klPatrol').value.trim();
+      if (!patrolName) return;
+      const unitLabel = document.getElementById('klUnit').value.trim() || 'Troop';
+      const sledInspectionPoints = Math.min(28, Math.max(0, Number(document.getElementById('klSled').value) || 0));
+      const goldNuggetsBonus = Math.min(25, Math.max(0, Number(document.getElementById('klNuggets').value) || 0));
+      const sledRaceElapsedSec = Math.max(0, Number(document.getElementById('klSprintSec').value) || 0);
+      const townSkillPoints = {};
+      canvas.querySelectorAll('[data-kl-town]').forEach((inp) => {
+        townSkillPoints[inp.dataset.klTown] = Math.min(20, Math.max(0, Number(inp.value) || 0));
+      });
+      ensureSignedInAndSave((st) => {
+        st.klondikeDerby = st.klondikeDerby || { patrolRuns: [] };
+        st.klondikeDerby.patrolRuns = (st.klondikeDerby.patrolRuns || []).filter(
+          (r) => !(String(r.unitLabel).toLowerCase() === unitLabel.toLowerCase() && String(r.patrolName).toLowerCase() === patrolName.toLowerCase())
+        );
+        st.klondikeDerby.patrolRuns.push({
+          id: `kl-${Date.now()}`,
+          unitLabel,
+          patrolName,
+          sledInspectionPoints,
+          townSkillPoints,
+          goldNuggetsBonus,
+          sledRaceElapsedSec,
+        });
+      });
+    };
+
+    document.getElementById('springModeSelect').onchange = (e) => {
+      const mode = e.target.value;
+      ensureSignedInAndSave((st) => {
+        st.cubSpringDerby = st.cubSpringDerby || { entries: [], matches: [] };
+        st.cubSpringDerby.eventMode = mode;
+      });
+    };
+
+    document.getElementById('addSpringEntryBtn').onclick = () => {
+      const craftNumber = document.getElementById('spCraftNum').value.trim();
+      if (!craftNumber) return;
+      const unitLabel = document.getElementById('spPack').value.trim() || 'Pack';
+      const rankLabel = document.getElementById('spRank').value;
+      const bestMetric = Math.max(0, Number(document.getElementById('spMetric').value) || 0);
+      ensureSignedInAndSave((st) => {
+        st.cubSpringDerby = st.cubSpringDerby || { eventMode: 'RAINGUTTER_REGATTA', entries: [], matches: [] };
+        st.cubSpringDerby.entries = (st.cubSpringDerby.entries || []).filter((x) => x.craftNumber.toLowerCase() !== craftNumber.toLowerCase());
+        st.cubSpringDerby.entries.push({
+          id: `sp-${Date.now()}`,
+          craftNumber,
+          unitLabel,
+          rankLabel,
+          wins: 0,
+          losses: 0,
+          bestMetric,
+        });
+      });
+    };
+
+    document.getElementById('nextSpringRoundBtn').onclick = () => {
+      ensureSignedInAndSave((st) => {
+        st.cubSpringDerby = V700.generateNextSpringRound(st.cubSpringDerby || {});
+      });
+    };
+
+    canvas.querySelectorAll('[data-sp-match]').forEach((btn) => {
+      btn.onclick = () => {
+        const matchNum = Number(btn.dataset.spMatch);
+        const winCraft = btn.dataset.spWin;
+        ensureSignedInAndSave((st) => {
+          st.cubSpringDerby = V700.recordSpringMatchWinner(st.cubSpringDerby || {}, matchNum, winCraft);
+        });
+      };
+    });
 
     document.getElementById('toggleWxHoldBtn').onclick = () => {
       ensureSignedInAndSave((st) => {
@@ -2427,7 +3297,7 @@ function render() {
     }
   } else {
     const rt = computeSecondWednesdaySchedule();
-    const reportMode = window.__fahReportMode || 'COUNCIL';
+    const reportMode = window.__fahReportMode || 'MASTER_BINDER';
     const years = Array.from(new Set([...(appState.activities || []).map((a) => a.cycleYear), yr])).sort();
     const trendRows = years.map((y) => {
       const acts = (appState.activities || []).filter((a) => a.cycleYear === y);
@@ -2450,10 +3320,47 @@ function render() {
 
     const totalHours = (appState.teamMembers || []).reduce((s, m) => s + (Number(m.serviceHours) || 0), 0);
     const nextEventGate = yrActs.map((a) => a.targetDate).filter(Boolean).sort()[0] || '';
+    const openDcRoles = (appState.dayCampSupport || []).filter((r) => (Number(r.filledCount) || 0) < (Number(r.neededCount) || 1));
+    const ledgerRows = appState.expenseLedger || [];
+    const totalReceipts = ledgerRows.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+
+    const buildMasterBinderText = () => [
+      `HAWK MOUNTAIN COUNCIL • FRONTIER DISTRICT MASTER COUNCIL & ROUNDTABLE BINDER (${yr})`,
+      `Prepared by: ${appState.profile?.name || 'Chad D. Geist'} (BSA ID ${appState.profile?.bsaId || '14690091'} • ${appState.profile?.roleTitle || 'District Activities Lead'})`,
+      `Beaver Family Service Center • 5027 Pottsville Pike, Reading, PA 19605 • (610) 926-3406`,
+      `════════════════════════════════════════════════════════════`,
+      `SECTION 1 — DE REGISTRATION & 18-MONTH COUNCIL LOCKS (Abby Rose Wertman, ext. 1233)`,
+      ...yrActs.map((a) => {
+        const gps = V700.lookupVenueGps(a.venue || '');
+        return `• ${a.title}: ${a.targetDate || 'Date TBA'} [${a.dateLockStatus}] @ ${a.venue || 'Venue TBA'} (GPS ${gps.hqLat.toFixed(4)}, ${gps.hqLon.toFixed(4)} • Fee $${Number(a.feePerYouth || 0).toFixed(2)} • ${a.checkedInYouth || 0}Y/${a.checkedInAdults || 0}A)`;
+      }),
+      ``,
+      `SECTION 2 — STATION ROTATION, SCORING & EVENT-DAY READINESS`,
+      `• Active Rotation Schedule: ${appState.rotationConfig?.blockMinutes || 25}m blocks + ${appState.rotationConfig?.passingMinutes ?? 5}m transition`,
+      `• Scored Patrols & Entries: ${standings.length} First Aid Patrol(s) • ${klondikeStandings.length} Klondike Patrol(s) • ${appState.derbyAndCheckIn?.carsPassedInspection || 0} Pinewood Car(s) • ${springStandings.length} Spring Craft/Tag(s)`,
+      ``,
+      `SECTION 3 — SAFE, HEALTH OFFICER & ADULT YPT READINESS (Andrew Clifford Heizmann)`,
+      `• Confirmed Support Team: ${confirmedTeam} adult volunteer(s) • ${totalHours} logged service hours • ${(appState.safetyIncidents || []).length} zero-PII safety case(s)`,
+      ...((appState.teamMembers || []).length === 0
+        ? [`• Adult Support Team recruiting open via Volunteer Shift QR.`]
+        : (appState.teamMembers || []).map((m) => {
+            const v = evaluateMemberYpt(m, nextEventGate);
+            return `• ${m.name} (${m.roleTitle}, ${m.radioChannel || 'Ch 1 HQ'}) — [${v.badge}]`;
+          })),
+      ``,
+      `SECTION 4 — 2ND WEDNESDAY ROUNDTABLE PACKET (${rt.nextDate} • Andrew Rimby & Elizabeth Jane Witters)`,
+      ...(openDcRoles.length ? openDcRoles.map((r) => `• Day Camp Supplemental Ask: ${r.title} (${r.filledCount || 0}/${r.neededCount || 2} filled)`) : [`• Day Camp Supplemental Roles Filled ✓`]),
+      `• Frontier Units to Nudge Tonight: ${inactiveUnits.map((u) => u.unitLabel).join(', ') || 'All tracked Frontier Packs & Troops active!'}`,
+      ``,
+      `SECTION 5 — FINANCIAL CLOSEOUT & RECEIPT LEDGER (Linda Preston, Accounting Manager ext. 1212)`,
+      `• Itemized Receipts Logged: ${ledgerRows.length} item(s) totaling $${totalReceipts.toFixed(2)}`,
+      ...(ledgerRows.length ? ledgerRows.map((e) => `  - ${e.date} | ${e.category} | $${Number(e.amount || 0).toFixed(2)} | ${e.description} (${e.reimbursed ? 'Reimbursed ✓' : `Payee: ${e.payee}`})`) : [`  - No itemized receipts logged yet.`]),
+    ].join('\n');
 
     let reportBody = '';
-    if (reportMode === 'RT_PACKET') {
-      const openDcRoles = (appState.dayCampSupport || []).filter((r) => (Number(r.filledCount) || 0) < (Number(r.neededCount) || 1));
+    if (reportMode === 'MASTER_BINDER') {
+      reportBody = buildMasterBinderText();
+    } else if (reportMode === 'RT_PACKET') {
       reportBody = [
         `FRONTIER DISTRICT • TONIGHT'S 2ND WEDNESDAY ROUNDTABLE PACKET (${rt.nextDate})`,
         `Prepared by: ${appState.profile?.name || 'Chad D. Geist'} (${appState.profile?.roleTitle || 'District Activities Lead'})`,
@@ -2493,7 +3400,7 @@ function render() {
         ...yrActs.map((a) => `• ${a.title}: ${a.targetDate || 'Date Pending'} [${a.dateLockStatus}] ${a.venue ? '@ ' + a.venue : ''}`),
         ``,
         `Support Team: ${confirmedTeam} Confirmed • ${totalHours} Logged Volunteer Service Hours`,
-        `First Aid Meet Ranked Patrols: ${standings.length} • Pinewood Cars Inspected: ${appState.derbyAndCheckIn?.carsPassedInspection || 0}`,
+        `First Aid Meet Ranked Patrols: ${standings.length} • Klondike Patrols: ${klondikeStandings.length} • Pinewood Cars: ${appState.derbyAndCheckIn?.carsPassedInspection || 0}`,
         `Zero-PII Safety Cases Logged: ${(appState.safetyIncidents || []).length}`,
         `Units Needing Commissioner/Membership Outreach (Andrew Rimby & Elizabeth Jane Witters): ${inactiveUnits.map((u) => u.unitLabel).join(', ') || 'All units active!'}`
       ].join('\n');
@@ -2501,16 +3408,32 @@ function render() {
 
     canvas.innerHTML = `
       <div style="display:grid;gap:18px;">
-        <div class="card">
-          <div class="row-between">
-            <div>
-              <h3>2nd Wednesday Frontier Roundtable Auto-Countdown</h3>
-              <div class="muted">Partnering with District Commissioner <strong>Andrew Rimby</strong> &amp; District Ambassador to promote upcoming Frontier activities.</div>
+        <div class="grid-2">
+          <div class="card">
+            <div class="row-between">
+              <div>
+                <h3>Two-Way <code>Frontier Fieldhouse</code> Cloud Sync Bridge</h3>
+                <div class="muted">Syncs your ${yr} Frontier District Activities, locked dates &amp; unit roster two-way with <strong>Frontier Fieldhouse</strong> (<code>frontier-fieldhouse-db</code>) on your Google account.</div>
+              </div>
+              <span class="pill ${appState.lastFieldhouseSyncIso ? 'good' : ''}">${appState.lastFieldhouseSyncIso ? 'Linked ✓' : 'Ready'}</span>
             </div>
-            <span class="pill ${rt.daysUntil <= 7 ? 'warn' : 'good'}">${rt.daysUntil === 0 ? 'TONIGHT!' : `In ${rt.daysUntil} day(s) • ${rt.nextDate}`}</span>
+            <div class="row-between">
+              <span id="fhSyncStatus" class="muted">${appState.lastFieldhouseSyncIso ? `Last synced: ${escapeHtml(new Date(appState.lastFieldhouseSyncIso).toLocaleString())}` : 'Sign in with Google and click Sync to merge with Frontier Fieldhouse.'}</span>
+              <button type="button" class="emerald" id="syncFieldhouseBtn">⇄ Sync with Frontier Fieldhouse</button>
+            </div>
           </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            ${rt.upcomingSix.map((d, i) => `<span class="pill ${i === 0 ? 'good' : ''}">${i === 0 ? `Next RT: ${escapeHtml(d)}` : escapeHtml(d)}</span>`).join('')}
+
+          <div class="card">
+            <div class="row-between">
+              <div>
+                <h3>2nd Wednesday Frontier Roundtable Auto-Countdown</h3>
+                <div class="muted">Partnering with District Commissioner <strong>Andrew Rimby</strong> &amp; District Ambassador to promote upcoming Frontier activities.</div>
+              </div>
+              <span class="pill ${rt.daysUntil <= 7 ? 'warn' : 'good'}">${rt.daysUntil === 0 ? 'TONIGHT!' : `In ${rt.daysUntil} day(s) • ${rt.nextDate}`}</span>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              ${rt.upcomingSix.map((d, i) => `<span class="pill ${i === 0 ? 'good' : ''}">${i === 0 ? `Next RT: ${escapeHtml(d)}` : escapeHtml(d)}</span>`).join('')}
+            </div>
           </div>
         </div>
 
@@ -2540,18 +3463,21 @@ function render() {
         <div class="card">
           <div class="row-between">
             <div>
-              <h3>Council, Roundtable &amp; Training Chair Report Compiler</h3>
+              <h3>Master Council &amp; Roundtable Binder Publisher (Google Docs / Drive &amp; PDF)</h3>
               <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
-                <button type="button" class="${reportMode === 'COUNCIL' ? 'primary' : ''}" data-rep-mode="COUNCIL">Council &amp; Nominating Dossier</button>
-                <button type="button" class="${reportMode === 'RT_PACKET' ? 'primary' : ''}" data-rep-mode="RT_PACKET">Tonight's Roundtable Packet</button>
-                <button type="button" class="${reportMode === 'YPT_BRIEF' ? 'primary' : ''}" data-rep-mode="YPT_BRIEF">Training Chair YPT Brief</button>
+                <button type="button" class="${reportMode === 'MASTER_BINDER' ? 'primary' : ''}" data-rep-mode="MASTER_BINDER">5-Section Master Binder</button>
+                <button type="button" class="${reportMode === 'COUNCIL' ? 'primary' : ''}" data-rep-mode="COUNCIL">Council &amp; Nominating</button>
+                <button type="button" class="${reportMode === 'RT_PACKET' ? 'primary' : ''}" data-rep-mode="RT_PACKET">Tonight's RT Packet</button>
+                <button type="button" class="${reportMode === 'YPT_BRIEF' ? 'primary' : ''}" data-rep-mode="YPT_BRIEF">Training Chair YPT</button>
               </div>
             </div>
-            <div style="display:flex;gap:8px;">
-              <button type="button" class="primary" id="openGdocBtn">Copy &amp; Open New Google Doc</button>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              <button type="button" class="gsi-material-button" id="publishWorkspaceDocBtn">${V700.getGoogleGButtonSvg()}<span>Publish Binder to Google Docs</span></button>
+              <button type="button" id="openGdocBtn">Copy &amp; docs.new</button>
               <button type="button" onclick="window.print()">Print / Save PDF</button>
             </div>
           </div>
+          <div id="wsResultNotice" class="alert-banner" role="alert" style="display:none;margin-top:4px;"></div>
           <pre class="subtile" style="white-space:pre-wrap;margin:0;">${escapeHtml(reportBody)}</pre>
         </div>
       </div>
@@ -2560,6 +3486,53 @@ function render() {
     canvas.querySelectorAll('[data-rep-mode]').forEach((btn) => {
       btn.onclick = () => { window.__fahReportMode = btn.dataset.repMode; render(); };
     });
+
+    document.getElementById('syncFieldhouseBtn').onclick = async () => {
+      const statusEl = document.getElementById('fhSyncStatus');
+      if (!auth) return;
+      if (!auth.currentUser) {
+        try { await signInWithPopup(auth, new GoogleAuthProvider()); } catch { showBanner('Sign in with Google first to sync with Frontier Fieldhouse.', true); return; }
+      }
+      if (!auth.currentUser) return;
+      statusEl.textContent = 'Syncing two-way with Frontier Fieldhouse...';
+      try {
+        const msg = await V700.syncTwoWayWithFrontierFieldhouse(firebaseAppInstance, auth.currentUser, appState);
+        await ensureSignedInAndSave(() => {});
+        const refreshedEl = document.getElementById('fhSyncStatus');
+        if (refreshedEl) refreshedEl.textContent = msg;
+      } catch (err) {
+        statusEl.textContent = `Fieldhouse Sync notice: ${err?.message || err}`;
+      }
+    };
+
+    document.getElementById('publishWorkspaceDocBtn').onclick = () => {
+      const wsDialog = document.getElementById('workspaceConfirmDialog');
+      const docTitle = `Frontier District Master Council & Roundtable Binder (${yr})`;
+      const binderPayload = buildMasterBinderText();
+      document.getElementById('wsConfirmSummary').textContent =
+        `Create a new Google Doc titled "${docTitle}" in your Google Drive containing all 5 sections: (1) Abby Rose Wertman's DE Setup Sheet, (2) Station Rotation & Scoring Summary, (3) Andrew Clifford Heizmann's SAFE & YPT Readiness, (4) Andrew Rimby's 2nd-Wed Roundtable Packet, and (5) Linda Preston's Accounting Closeout Ledger ($${totalReceipts.toFixed(2)}).`;
+      document.getElementById('wsCancelTopBtn').onclick = () => wsDialog.close();
+      document.getElementById('wsCancelBtn').onclick = () => wsDialog.close();
+      document.getElementById('wsConfirmBtn').onclick = async () => {
+        wsDialog.close();
+        const noticeEl = document.getElementById('wsResultNotice');
+        noticeEl.style.display = 'flex';
+        noticeEl.textContent = 'Authorizing with Google Identity Services & publishing Google Doc...';
+        try {
+          const docUrl = await V700.createMasterBinderGoogleDoc(mapsServerConfig?.googleClientId || '', docTitle, binderPayload);
+          noticeEl.innerHTML = `<span><strong>Master Binder Created in Google Docs ✓</strong></span><a class="btn-link primary" href="${escapeHtml(docUrl)}" target="_blank" rel="noopener noreferrer">Open Google Doc</a>`;
+        } catch (err) {
+          const msg = String(err?.message || err);
+          if (msg.includes('GOOGLE_CLIENT_ID_MISSING')) {
+            await navigator.clipboard.writeText(binderPayload).catch(() => {});
+            noticeEl.innerHTML = `<span><strong>Master Binder copied to clipboard!</strong> Direct Google Docs API creation requires an OAuth Web Client ID (<code>GOOGLE_CLIENT_ID</code>); click to paste straight into a fresh Google Doc:</span><a class="btn-link primary" href="https://docs.new" target="_blank" rel="noopener noreferrer">Open docs.new</a>`;
+          } else {
+            noticeEl.textContent = `Google Workspace API notice: ${msg}`;
+          }
+        }
+      };
+      wsDialog.showModal();
+    };
 
     document.getElementById('openGdocBtn').onclick = async () => {
       await navigator.clipboard.writeText(reportBody).catch(() => {});
@@ -2584,6 +3557,7 @@ document.getElementById('gymTvBtn').onclick = () => {
 document.getElementById('authBtn').onclick = async () => {
   if (!auth) return;
   if (currentUser) {
+    V700.clearWorkspaceAccessToken();
     await signOut(auth);
   } else {
     try {

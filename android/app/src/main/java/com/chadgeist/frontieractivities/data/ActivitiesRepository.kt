@@ -746,6 +746,7 @@ object ActivitiesSeedAndCodec {
                     put("amount", e.amount)
                     put("receiptRef", e.receiptRef)
                     put("reimbursed", e.reimbursed)
+                    put("receiptThumbPath", e.receiptThumbPath)
                 })
             }
         })
@@ -773,6 +774,127 @@ object ActivitiesSeedAndCodec {
                 })
             }
         })
+
+        root.put("volunteerShiftBoard", JSONObject().apply {
+            put("boardCode", state.volunteerShiftBoard.boardCode)
+            put("isOpen", state.volunteerShiftBoard.isOpen)
+            put("focusedActivityId", state.volunteerShiftBoard.focusedActivityId)
+            put("lastSyncedIso", state.volunteerShiftBoard.lastSyncedIso)
+            put("shifts", JSONArray().apply {
+                state.volunteerShiftBoard.shifts.forEach { sh ->
+                    put(JSONObject().apply {
+                        put("id", sh.id)
+                        put("roleTitle", sh.roleTitle)
+                        put("stationLabel", sh.stationLabel)
+                        put("timeWindow", sh.timeWindow)
+                        put("focusTrack", sh.focusTrack)
+                        put("neededCount", sh.neededCount)
+                        put("filledCount", sh.filledCount)
+                    })
+                }
+            })
+            put("pendingClaims", JSONArray().apply {
+                state.volunteerShiftBoard.pendingClaims.forEach { cl ->
+                    put(JSONObject().apply {
+                        put("id", cl.id)
+                        put("shiftId", cl.shiftId)
+                        put("shiftTitle", cl.shiftTitle)
+                        put("volunteerName", cl.volunteerName)
+                        put("unitAffiliation", cl.unitAffiliation)
+                        put("credentialTagsCsv", cl.credentialTagsCsv)
+                        put("yptExpirationDate", cl.yptExpirationDate)
+                        put("contactNote", cl.contactNote)
+                        put("updatedAt", cl.updatedAt)
+                        put("approvedIntoTeam", cl.approvedIntoTeam)
+                    })
+                }
+            })
+        })
+
+        root.put("klondikeDerby", JSONObject().apply {
+            put("meetTitle", state.klondikeDerby.meetTitle)
+            put("towns", JSONArray().apply { state.klondikeDerby.towns.forEach { put(it) } })
+            put("patrolRuns", JSONArray().apply {
+                state.klondikeDerby.patrolRuns.forEach { r ->
+                    put(JSONObject().apply {
+                        put("id", r.id)
+                        put("unitLabel", r.unitLabel)
+                        put("patrolName", r.patrolName)
+                        put("sledInspectionPoints", r.sledInspectionPoints)
+                        put("checkedSledItems", JSONArray().apply { r.checkedSledItems.forEach { put(it) } })
+                        put("townSkillPoints", JSONObject().apply {
+                            r.townSkillPoints.forEach { (k, v) -> put(k, v) }
+                        })
+                        put("goldNuggetsBonus", r.goldNuggetsBonus)
+                        put("sledRaceElapsedSec", r.sledRaceElapsedSec)
+                        put("mayorNotes", r.mayorNotes)
+                    })
+                }
+            })
+        })
+
+        root.put("cubSpringDerby", JSONObject().apply {
+            put("eventMode", state.cubSpringDerby.eventMode)
+            put("entries", JSONArray().apply {
+                state.cubSpringDerby.entries.forEach { e ->
+                    put(JSONObject().apply {
+                        put("id", e.id)
+                        put("craftNumber", e.craftNumber)
+                        put("unitLabel", e.unitLabel)
+                        put("rankLabel", e.rankLabel)
+                        put("wins", e.wins)
+                        put("losses", e.losses)
+                        put("bestMetric", e.bestMetric)
+                    })
+                }
+            })
+            put("matches", JSONArray().apply {
+                state.cubSpringDerby.matches.forEach { m ->
+                    put(JSONObject().apply {
+                        put("matchNumber", m.matchNumber)
+                        put("roundNumber", m.roundNumber)
+                        put("bracketSide", m.bracketSide)
+                        put("craftA", m.craftA)
+                        put("craftB", m.craftB)
+                        put("winnerCraft", m.winnerCraft)
+                    })
+                }
+            })
+        })
+
+        root.put("unitBoardSubmissions", JSONArray().apply {
+            state.unitBoardSubmissions.forEach { u ->
+                put(JSONObject().apply {
+                    put("id", u.id)
+                    put("submissionType", u.submissionType)
+                    put("unitLabel", u.unitLabel)
+                    put("youthCount", u.youthCount)
+                    put("adultCount", u.adultCount)
+                    put("dietarySummary", u.dietarySummary)
+                    put("ratingStars", u.ratingStars)
+                    put("aarKeep", u.aarKeep)
+                    put("aarFix", u.aarFix)
+                    put("updatedAt", u.updatedAt)
+                    put("appliedToActivity", u.appliedToActivity)
+                })
+            }
+        })
+
+        root.put("tacticalDispatches", JSONArray().apply {
+            state.tacticalDispatches.forEach { d ->
+                put(JSONObject().apply {
+                    put("id", d.id)
+                    put("kind", d.kind)
+                    put("zoneLabel", d.zoneLabel)
+                    put("message", d.message)
+                    put("timestampLabel", d.timestampLabel)
+                    put("epochMs", d.epochMs)
+                    put("resolved", d.resolved)
+                })
+            }
+        })
+
+        root.put("lastFieldhouseSyncIso", state.lastFieldhouseSyncIso)
 
         root.put("dayCampSupport", JSONArray().apply {
             state.dayCampSupport.forEach { d ->
@@ -1366,6 +1488,7 @@ object ActivitiesSeedAndCodec {
                             amount = o.optDouble("amount", 0.0),
                             receiptRef = o.optString("receiptRef", ""),
                             reimbursed = o.optBoolean("reimbursed", false),
+                            receiptThumbPath = o.optString("receiptThumbPath", ""),
                         )
                     )
                 }
@@ -1405,6 +1528,210 @@ object ActivitiesSeedAndCodec {
                 }
             }
         } ?: emptyList()
+
+        val vsbObj = root.optJSONObject("volunteerShiftBoard")
+        val volunteerShiftBoard = if (vsbObj != null) {
+            val shifts = vsbObj.optJSONArray("shifts")?.let { sArr ->
+                buildList {
+                    for (i in 0 until sArr.length()) {
+                        val o = sArr.optJSONObject(i) ?: continue
+                        add(
+                            com.chadgeist.frontieractivities.util.VolunteerShiftSlot(
+                                id = o.optString("id", "sh-$i"),
+                                roleTitle = o.optString("roleTitle", ""),
+                                stationLabel = o.optString("stationLabel", ""),
+                                timeWindow = o.optString("timeWindow", ""),
+                                focusTrack = o.optString("focusTrack", ActivityTrack.CUB_SCOUTS),
+                                neededCount = o.optInt("neededCount", 1),
+                                filledCount = o.optInt("filledCount", 0),
+                            )
+                        )
+                    }
+                }
+            }?.takeIf { it.isNotEmpty() } ?: com.chadgeist.frontieractivities.util.V700CommandSuite.defaultVolunteerShifts()
+
+            val claims = vsbObj.optJSONArray("pendingClaims")?.let { cArr ->
+                buildList {
+                    for (i in 0 until cArr.length()) {
+                        val o = cArr.optJSONObject(i) ?: continue
+                        add(
+                            com.chadgeist.frontieractivities.util.VolunteerShiftClaim(
+                                id = o.optString("id", "cl-$i"),
+                                shiftId = o.optString("shiftId", ""),
+                                shiftTitle = o.optString("shiftTitle", ""),
+                                volunteerName = o.optString("volunteerName", ""),
+                                unitAffiliation = o.optString("unitAffiliation", ""),
+                                credentialTagsCsv = o.optString("credentialTagsCsv", "YPT"),
+                                yptExpirationDate = o.optString("yptExpirationDate", ""),
+                                contactNote = o.optString("contactNote", ""),
+                                updatedAt = o.optString("updatedAt", ""),
+                                approvedIntoTeam = o.optBoolean("approvedIntoTeam", false),
+                            )
+                        )
+                    }
+                }
+            } ?: emptyList()
+
+            com.chadgeist.frontieractivities.util.VolunteerShiftBoardState(
+                boardCode = vsbObj.optString("boardCode", ""),
+                isOpen = vsbObj.optBoolean("isOpen", false),
+                focusedActivityId = vsbObj.optString("focusedActivityId", ""),
+                lastSyncedIso = vsbObj.optString("lastSyncedIso", ""),
+                shifts = shifts,
+                pendingClaims = claims,
+            )
+        } else {
+            com.chadgeist.frontieractivities.util.VolunteerShiftBoardState()
+        }
+
+        val klObj = root.optJSONObject("klondikeDerby")
+        val klondikeDerby = if (klObj != null) {
+            val towns = klObj.optJSONArray("towns")?.let { tArr ->
+                buildList {
+                    for (i in 0 until tArr.length()) {
+                        val t = tArr.optString(i, "").trim()
+                        if (t.isNotBlank()) add(t)
+                    }
+                }
+            }?.takeIf { it.isNotEmpty() } ?: com.chadgeist.frontieractivities.util.V700CommandSuite.defaultKlondikeTowns()
+
+            val runs = klObj.optJSONArray("patrolRuns")?.let { rArr ->
+                buildList {
+                    for (i in 0 until rArr.length()) {
+                        val o = rArr.optJSONObject(i) ?: continue
+                        val checkedItems = o.optJSONArray("checkedSledItems")?.let { ciArr ->
+                            buildList {
+                                for (j in 0 until ciArr.length()) {
+                                    val cid = ciArr.optString(j, "")
+                                    if (cid.isNotBlank()) add(cid)
+                                }
+                            }
+                        } ?: emptyList()
+                        val townMap = linkedMapOf<String, Int>()
+                        o.optJSONObject("townSkillPoints")?.let { tm ->
+                            val keys = tm.keys()
+                            while (keys.hasNext()) {
+                                val k = keys.next()
+                                townMap[k] = tm.optInt(k, 0)
+                            }
+                        }
+                        add(
+                            com.chadgeist.frontieractivities.util.KlondikePatrolRun(
+                                id = o.optString("id", "kl-$i"),
+                                unitLabel = o.optString("unitLabel", "Troop"),
+                                patrolName = o.optString("patrolName", "Patrol"),
+                                sledInspectionPoints = o.optInt("sledInspectionPoints", checkedItems.size * 2),
+                                checkedSledItems = checkedItems,
+                                townSkillPoints = townMap,
+                                goldNuggetsBonus = o.optInt("goldNuggetsBonus", 0),
+                                sledRaceElapsedSec = o.optInt("sledRaceElapsedSec", 0),
+                                mayorNotes = o.optString("mayorNotes", ""),
+                            )
+                        )
+                    }
+                }
+            } ?: emptyList()
+
+            com.chadgeist.frontieractivities.util.KlondikeDerbyState(
+                meetTitle = klObj.optString("meetTitle", "Frontier District Klondike Derby & Camporee"),
+                towns = towns,
+                patrolRuns = runs,
+            )
+        } else {
+            com.chadgeist.frontieractivities.util.KlondikeDerbyState()
+        }
+
+        val spObj = root.optJSONObject("cubSpringDerby")
+        val cubSpringDerby = if (spObj != null) {
+            val entries = spObj.optJSONArray("entries")?.let { eArr ->
+                buildList {
+                    for (i in 0 until eArr.length()) {
+                        val o = eArr.optJSONObject(i) ?: continue
+                        add(
+                            com.chadgeist.frontieractivities.util.SpringCraftEntry(
+                                id = o.optString("id", "sp-$i"),
+                                craftNumber = o.optString("craftNumber", ""),
+                                unitLabel = o.optString("unitLabel", "Pack"),
+                                rankLabel = o.optString("rankLabel", "Wolf"),
+                                wins = o.optInt("wins", 0),
+                                losses = o.optInt("losses", 0),
+                                bestMetric = o.optDouble("bestMetric", 0.0),
+                            )
+                        )
+                    }
+                }
+            } ?: emptyList()
+
+            val matches = spObj.optJSONArray("matches")?.let { mArr ->
+                buildList {
+                    for (i in 0 until mArr.length()) {
+                        val o = mArr.optJSONObject(i) ?: continue
+                        add(
+                            com.chadgeist.frontieractivities.util.SpringBracketMatch(
+                                matchNumber = o.optInt("matchNumber", i + 1),
+                                roundNumber = o.optInt("roundNumber", 1),
+                                bracketSide = o.optString("bracketSide", "WINNERS"),
+                                craftA = o.optString("craftA", ""),
+                                craftB = o.optString("craftB", ""),
+                                winnerCraft = o.optString("winnerCraft", ""),
+                            )
+                        )
+                    }
+                }
+            } ?: emptyList()
+
+            com.chadgeist.frontieractivities.util.CubSpringDerbyState(
+                eventMode = spObj.optString("eventMode", com.chadgeist.frontieractivities.util.SpringEventMode.RAINGUTTER_REGATTA),
+                entries = entries,
+                matches = matches,
+            )
+        } else {
+            com.chadgeist.frontieractivities.util.CubSpringDerbyState()
+        }
+
+        val unitBoardSubmissions = root.optJSONArray("unitBoardSubmissions")?.let { arr ->
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    add(
+                        com.chadgeist.frontieractivities.util.UnitBoardSubmission(
+                            id = o.optString("id", "ubs-$i"),
+                            submissionType = o.optString("submissionType", "GATE_CHECKIN"),
+                            unitLabel = o.optString("unitLabel", ""),
+                            youthCount = o.optInt("youthCount", 0),
+                            adultCount = o.optInt("adultCount", 0),
+                            dietarySummary = o.optString("dietarySummary", ""),
+                            ratingStars = o.optInt("ratingStars", 0),
+                            aarKeep = o.optString("aarKeep", ""),
+                            aarFix = o.optString("aarFix", ""),
+                            updatedAt = o.optString("updatedAt", ""),
+                            appliedToActivity = o.optBoolean("appliedToActivity", false),
+                        )
+                    )
+                }
+            }
+        } ?: emptyList()
+
+        val tacticalDispatches = root.optJSONArray("tacticalDispatches")?.let { arr ->
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    add(
+                        com.chadgeist.frontieractivities.util.TacticalDispatchAlert(
+                            id = o.optString("id", "disp-$i"),
+                            kind = o.optString("kind", "TRACK_READY"),
+                            zoneLabel = o.optString("zoneLabel", "HQ"),
+                            message = o.optString("message", ""),
+                            timestampLabel = o.optString("timestampLabel", ""),
+                            epochMs = o.optLong("epochMs", 0L),
+                            resolved = o.optBoolean("resolved", false),
+                        )
+                    )
+                }
+            }
+        } ?: emptyList()
+
+        val lastFieldhouseSyncIso = root.optString("lastFieldhouseSyncIso", "")
 
         val dayCampSupport = root.optJSONArray("dayCampSupport")?.let { arr ->
             buildList {
@@ -1497,6 +1824,12 @@ object ActivitiesSeedAndCodec {
             expenseLedger = expenseLedger,
             publicEventBoard = publicEventBoard,
             safetyIncidents = safetyIncidents,
+            volunteerShiftBoard = volunteerShiftBoard,
+            klondikeDerby = klondikeDerby,
+            cubSpringDerby = cubSpringDerby,
+            unitBoardSubmissions = unitBoardSubmissions,
+            tacticalDispatches = tacticalDispatches,
+            lastFieldhouseSyncIso = lastFieldhouseSyncIso,
             dayCampSupport = dayCampSupport,
             meetingNotes = meetingNotes,
             actionItems = actionItems,

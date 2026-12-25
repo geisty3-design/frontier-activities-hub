@@ -270,18 +270,72 @@ object V500CommandSuite {
         })
 
         root.put("siteMapTitle", matchedVenue?.name.orEmpty())
+        val gpsMeta = V700CommandSuite.lookupVenueGps(matchedVenue?.id?.ifBlank { act?.venue.orEmpty() } ?: act?.venue.orEmpty())
+        root.put("venueGps", JSONObject().apply {
+            put("hqLat", gpsMeta.hqLat)
+            put("hqLon", gpsMeta.hqLon)
+            put("parkingLat", gpsMeta.parkingLat)
+            put("parkingLon", gpsMeta.parkingLon)
+            put("erName", gpsMeta.erName)
+            put("satelliteUrl", V700CommandSuite.buildGoogleMapsSatelliteUrl(gpsMeta.hqLat, gpsMeta.hqLon))
+            put("parkingUrl", V700CommandSuite.buildGoogleMapsPinSearchUrl(gpsMeta.parkingLat, gpsMeta.parkingLon))
+            put("erRouteUrl", V700CommandSuite.buildHospitalErTurnByTurnUrl(gpsMeta))
+        })
         root.put("siteMapPins", JSONArray().apply {
             pins.take(20).forEach { p ->
+                val (pinLat, pinLon) = V700CommandSuite.interpolatePinGps(gpsMeta, p.xPct, p.yPct)
                 put(JSONObject().apply {
                     put("label", p.label)
                     put("category", p.category)
                     put("xPct", p.xPct.toDouble())
                     put("yPct", p.yPct.toDouble())
+                    put("lat", pinLat)
+                    put("lon", pinLon)
                 })
             }
         })
 
-        return root.toString().take(59_500)
+        // v7.0.0 Klondike Derby, Cub Spring Regatta/Rocket, and Tactical Radio Dispatches (Zero PII)
+        val klondikeStandings = V700CommandSuite.computeKlondikeStandings(state.klondikeDerby.patrolRuns)
+        root.put("klondikeStandings", JSONArray().apply {
+            klondikeStandings.take(10).forEach { k ->
+                put(JSONObject().apply {
+                    put("rank", k.rank)
+                    put("unitLabel", k.unitLabel)
+                    put("patrolName", k.patrolName)
+                    put("totalPoints", k.totalPoints)
+                    put("sledTime", V700CommandSuite.formatElapsedMmSs(k.sledRaceElapsedSec))
+                })
+            }
+        })
+
+        val springStandings = V700CommandSuite.computeSpringStandings(state.cubSpringDerby)
+        root.put("springEventMode", SpringEventMode.label(state.cubSpringDerby.eventMode))
+        root.put("springStandings", JSONArray().apply {
+            springStandings.take(10).forEach { sp ->
+                put(JSONObject().apply {
+                    put("craftNumber", sp.craftNumber)
+                    put("unitLabel", sp.unitLabel)
+                    put("rankLabel", sp.rankLabel)
+                    put("wins", sp.wins)
+                    put("losses", sp.losses)
+                    put("bestMetric", sp.bestMetric)
+                })
+            }
+        })
+
+        root.put("activeDispatches", JSONArray().apply {
+            state.tacticalDispatches.filter { !it.resolved }.sortedByDescending { it.epochMs }.take(6).forEach { d ->
+                put(JSONObject().apply {
+                    put("badge", TacticalDispatchKind.badge(d.kind))
+                    put("zoneLabel", d.zoneLabel)
+                    put("message", d.message)
+                    put("timestampLabel", d.timestampLabel)
+                })
+            }
+        })
+
+        return root.toString().take(78_500)
     }
 
     // =========================================================================

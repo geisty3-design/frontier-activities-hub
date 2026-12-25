@@ -292,6 +292,9 @@ object CloudSyncManager {
         }
     }
 
+    internal fun getFreshUidAndIdToken(context: Context): Pair<String, String>? =
+        fetchFreshIdTokenBlocking(context)
+
     fun mergeWorkspaces(local: ActivitiesHubState, remote: ActivitiesHubState): ActivitiesHubState {
         val preferRemoteScalar = remote.updatedAtEpochMs > local.updatedAtEpochMs
         val primary = if (preferRemoteScalar) remote else local
@@ -355,6 +358,27 @@ object CloudSyncManager {
         } else {
             secondary.publicEventBoard
         }
+        val mergedVolunteerBoard = if (primary.volunteerShiftBoard.boardCode.isNotBlank()) {
+            primary.volunteerShiftBoard.copy(
+                pendingClaims = (primary.volunteerShiftBoard.pendingClaims + secondary.volunteerShiftBoard.pendingClaims)
+                    .distinctBy { it.id }
+            )
+        } else {
+            secondary.volunteerShiftBoard.copy(
+                pendingClaims = (primary.volunteerShiftBoard.pendingClaims + secondary.volunteerShiftBoard.pendingClaims)
+                    .distinctBy { it.id }
+            )
+        }
+        val mergedKlondikeRuns = (primary.klondikeDerby.patrolRuns + secondary.klondikeDerby.patrolRuns)
+            .distinctBy { "${it.unitLabel.lowercase()}::${it.patrolName.lowercase()}" }
+        val mergedSpringEntries = (primary.cubSpringDerby.entries + secondary.cubSpringDerby.entries)
+            .distinctBy { it.craftNumber.trim().lowercase() }
+        val mergedSpringMatches = primary.cubSpringDerby.matches.ifEmpty { secondary.cubSpringDerby.matches }
+        val mergedUnitSubmissions = (primary.unitBoardSubmissions + secondary.unitBoardSubmissions).distinctBy { it.id }
+        val mergedDispatches = (primary.tacticalDispatches + secondary.tacticalDispatches)
+            .distinctBy { it.id }
+            .sortedByDescending { it.epochMs }
+            .take(30)
 
         return primary.copy(
             schemaVersion = 5,
@@ -379,8 +403,235 @@ object CloudSyncManager {
             expenseLedger = mergedLedger,
             publicEventBoard = mergedBoard,
             safetyIncidents = mergedIncidents,
+            volunteerShiftBoard = mergedVolunteerBoard,
+            klondikeDerby = primary.klondikeDerby.copy(patrolRuns = mergedKlondikeRuns),
+            cubSpringDerby = primary.cubSpringDerby.copy(
+                entries = mergedSpringEntries,
+                matches = mergedSpringMatches,
+            ),
+            unitBoardSubmissions = mergedUnitSubmissions,
+            tacticalDispatches = mergedDispatches,
+            lastFieldhouseSyncIso = primary.lastFieldhouseSyncIso.ifBlank { secondary.lastFieldhouseSyncIso },
             meetingNotes = mergedNotes,
         )
+    }
+
+    suspend fun publishVolunteerShiftBoard(
+        context: Context,
+        state: ActivitiesHubState,
+        boardCode: String,
+        focusedActivityId: String,
+        isOpen: Boolean,
+    ): Result<com.chadgeist.frontieractivities.util.VolunteerShiftBoardState> = withContext(Dispatchers.IO) {
+        runCatching {
+            val authPair = fetchFreshIdTokenBlocking(context)
+                ?: error("Connect your Google account in Settings first to publish a Volunteer Shift Board.")
+            val (uid, idToken) = authPair
+            val cleanCode = boardCode.trim().uppercase()
+            val act = state.activities.firstOrNull { it.id == focusedActivityId }
+                ?: state.activities.firstOrNull { it.cycleYear == state.selectedCycleYear }
+            val nowIso = Instant.now().toString()
+            val eventTitle = (act?.title ?: "Frontier District Event Volunteer Signup").take(120).ifBlank { "Frontier District Event" }
+            val eventDateLabel = (act?.targetDate ?: "${state.selectedCycleYear}").take(60)
+            val venueLabel = (act?.venue ?: state.profile.districtName).take(160)
+            val shiftsJson = com.chadgeist.frontieractivities.util.V700CommandSuite
+                .encodeVolunteerShiftsJson(state.volunteerShiftBoard.shifts)
+                .take(39_500)
+
+            val url =
+                "https://firestore.googleapis.com/v1/projects/$GCP_PROJECT_ID/databases/$FIRESTORE_DB_ID/documents/publicVolunteerBoards/$cleanCode"
+            val body = JSONObject().apply {
+                put("fields", JSONObject().apply {
+                    put("ownerId", JSONObject().put("stringValue", uid))
+                    put("boardCode", JSONObject().put("stringValue", cleanCode))
+                    put("eventTitle", JSONObject().put("stringValue", eventTitle))
+                    put("eventDateLabel", JSONObject().put("stringValue", eventDateLabel))
+                    put("venueLabel", JSONObject().put("stringValue", venueLabel))
+                    put("shiftsJson", JSONObject().put("stringValue", shiftsJson))
+                    put("isOpen", JSONObject().put("booleanValue", isOpen))
+                    put("updatedAt", JSONObject().put("stringValue", nowIso))
+                })
+            }
+            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                requestMethod = "PATCH"
+                connectTimeout = 10_000
+                readTimeout = 10_000
+                doOutput = true
+                setRequestProperty("Authorization", "Bearer $idToken")
+                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+            }
+            try {
+                conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+                if (conn.responseCode !in 200..299) {
+                    error("Volunteer Board HTTP ${conn.responseCode}")
+                }
+                state.volunteerShiftBoard.copy(
+                    boardCode = cleanCode,
+                    isOpen = isOpen,
+                    focusedActivityId = act?.id.orEmpty(),
+                    lastSyncedIso = nowIso,
+                )
+            } finally {
+                conn.disconnect()
+            }
+        }
+    }
+
+    suspend fun pullVolunteerShiftClaims(
+        context: Context,
+        localState: ActivitiesHubState,
+    ): CloudSyncOutcome = withContext(Dispatchers.IO) {
+        val boardCode = localState.volunteerShiftBoard.boardCode.trim().uppercase()
+        if (boardCode.isBlank()) {
+            return@withContext CloudSyncOutcome(false, null, false, "Open a Volunteer Shift Board first.")
+        }
+        val authPair = fetchFreshIdTokenBlocking(context)
+            ?: return@withContext CloudSyncOutcome(false, null, false, "Connect account in Settings first.")
+        val (uid, idToken) = authPair
+
+        val queryUrl =
+            "https://firestore.googleapis.com/v1/projects/$GCP_PROJECT_ID/databases/$FIRESTORE_DB_ID/documents/publicVolunteerBoards/$boardCode:runQuery"
+        val queryBody = JSONObject().apply {
+            put("structuredQuery", JSONObject().apply {
+                put("from", org.json.JSONArray().put(JSONObject().put("collectionId", "shiftClaims")))
+                put("where", JSONObject().put("fieldFilter", JSONObject().apply {
+                    put("field", JSONObject().put("fieldPath", "boardOwnerId"))
+                    put("op", "EQUAL")
+                    put("value", JSONObject().put("stringValue", uid))
+                }))
+            })
+        }
+        val conn = (URL(queryUrl).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 10_000
+            readTimeout = 10_000
+            doOutput = true
+            setRequestProperty("Authorization", "Bearer $idToken")
+            setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+        }
+        try {
+            conn.outputStream.use { it.write(queryBody.toString().toByteArray(Charsets.UTF_8)) }
+            if (conn.responseCode !in 200..299) {
+                return@withContext CloudSyncOutcome(false, null, false, "Could not query Shift Claims (${conn.responseCode})")
+            }
+            val arr = org.json.JSONArray(conn.inputStream.bufferedReader().use { it.readText() })
+            val existingById = localState.volunteerShiftBoard.pendingClaims.associateBy { it.id }
+            val pulled = mutableListOf<com.chadgeist.frontieractivities.util.VolunteerShiftClaim>()
+            for (i in 0 until arr.length()) {
+                val docObj = arr.optJSONObject(i)?.optJSONObject("document") ?: continue
+                val claimId = docObj.optString("name", "claim-$i").substringAfterLast('/')
+                val f = docObj.optJSONObject("fields") ?: continue
+                val prev = existingById[claimId]
+                pulled += com.chadgeist.frontieractivities.util.VolunteerShiftClaim(
+                    id = claimId,
+                    shiftId = f.optJSONObject("shiftId")?.optString("stringValue", "").orEmpty(),
+                    shiftTitle = f.optJSONObject("shiftTitle")?.optString("stringValue", "").orEmpty(),
+                    volunteerName = f.optJSONObject("volunteerName")?.optString("stringValue", "").orEmpty(),
+                    unitAffiliation = f.optJSONObject("unitAffiliation")?.optString("stringValue", "").orEmpty(),
+                    credentialTagsCsv = f.optJSONObject("credentialTagsCsv")?.optString("stringValue", "YPT").orEmpty(),
+                    yptExpirationDate = f.optJSONObject("yptExpirationDate")?.optString("stringValue", "").orEmpty(),
+                    contactNote = f.optJSONObject("contactNote")?.optString("stringValue", "").orEmpty(),
+                    updatedAt = f.optJSONObject("updatedAt")?.optString("stringValue", "").orEmpty(),
+                    approvedIntoTeam = prev?.approvedIntoTeam ?: false,
+                )
+            }
+            val mergedClaims = (pulled + localState.volunteerShiftBoard.pendingClaims).distinctBy { it.id }
+            val nextState = localState.copy(
+                volunteerShiftBoard = localState.volunteerShiftBoard.copy(
+                    pendingClaims = mergedClaims,
+                    lastSyncedIso = Instant.now().toString(),
+                )
+            )
+            CloudSyncOutcome(
+                success = true,
+                updatedState = nextState,
+                pulledFromCloud = true,
+                message = "Pulled ${pulled.size} volunteer shift signup(s)",
+            )
+        } catch (e: Exception) {
+            CloudSyncOutcome(false, null, false, "Volunteer board offline: ${e.message ?: "no signal"}")
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    suspend fun pullUnitBoardSubmissions(
+        context: Context,
+        localState: ActivitiesHubState,
+        targetActivityId: String,
+    ): CloudSyncOutcome = withContext(Dispatchers.IO) {
+        val boardCode = localState.publicEventBoard.boardCode.trim().uppercase()
+        if (boardCode.isBlank()) {
+            return@withContext CloudSyncOutcome(false, null, false, "Broadcast a Unit Leader Live Event Board first.")
+        }
+        val authPair = fetchFreshIdTokenBlocking(context)
+            ?: return@withContext CloudSyncOutcome(false, null, false, "Connect account in Settings first.")
+        val (uid, idToken) = authPair
+
+        val queryUrl =
+            "https://firestore.googleapis.com/v1/projects/$GCP_PROJECT_ID/databases/$FIRESTORE_DB_ID/documents/publicEventBoards/$boardCode:runQuery"
+        val queryBody = JSONObject().apply {
+            put("structuredQuery", JSONObject().apply {
+                put("from", org.json.JSONArray().put(JSONObject().put("collectionId", "unitSubmissions")))
+                put("where", JSONObject().put("fieldFilter", JSONObject().apply {
+                    put("field", JSONObject().put("fieldPath", "boardOwnerId"))
+                    put("op", "EQUAL")
+                    put("value", JSONObject().put("stringValue", uid))
+                }))
+            })
+        }
+        val conn = (URL(queryUrl).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 10_000
+            readTimeout = 10_000
+            doOutput = true
+            setRequestProperty("Authorization", "Bearer $idToken")
+            setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+        }
+        try {
+            conn.outputStream.use { it.write(queryBody.toString().toByteArray(Charsets.UTF_8)) }
+            if (conn.responseCode !in 200..299) {
+                return@withContext CloudSyncOutcome(false, null, false, "Could not query Unit Check-Ins (${conn.responseCode})")
+            }
+            val arr = org.json.JSONArray(conn.inputStream.bufferedReader().use { it.readText() })
+            var workingState = localState
+            val resolvedActId = targetActivityId.ifBlank {
+                localState.publicEventBoard.focusedActivityId.ifBlank {
+                    localState.activities.firstOrNull { it.cycleYear == localState.selectedCycleYear }?.id.orEmpty()
+                }
+            }
+            var count = 0
+            for (i in 0 until arr.length()) {
+                val docObj = arr.optJSONObject(i)?.optJSONObject("document") ?: continue
+                val subId = docObj.optString("name", "usub-$i").substringAfterLast('/')
+                val f = docObj.optJSONObject("fields") ?: continue
+                val sub = com.chadgeist.frontieractivities.util.UnitBoardSubmission(
+                    id = subId,
+                    submissionType = f.optJSONObject("submissionType")?.optString("stringValue", "GATE_CHECKIN").orEmpty(),
+                    unitLabel = f.optJSONObject("unitLabel")?.optString("stringValue", "Frontier Unit").orEmpty(),
+                    youthCount = f.optJSONObject("youthCount")?.optString("integerValue", "0")?.toIntOrNull() ?: 0,
+                    adultCount = f.optJSONObject("adultCount")?.optString("integerValue", "0")?.toIntOrNull() ?: 0,
+                    dietarySummary = f.optJSONObject("dietarySummary")?.optString("stringValue", "").orEmpty(),
+                    ratingStars = f.optJSONObject("ratingStars")?.optString("integerValue", "0")?.toIntOrNull() ?: 0,
+                    aarKeep = f.optJSONObject("aarKeep")?.optString("stringValue", "").orEmpty(),
+                    aarFix = f.optJSONObject("aarFix")?.optString("stringValue", "").orEmpty(),
+                    updatedAt = f.optJSONObject("updatedAt")?.optString("stringValue", "").orEmpty(),
+                )
+                workingState = com.chadgeist.frontieractivities.util.V700CommandSuite
+                    .applyUnitBoardSubmissionToState(workingState, resolvedActId, sub)
+                count += 1
+            }
+            CloudSyncOutcome(
+                success = true,
+                updatedState = workingState,
+                pulledFromCloud = true,
+                message = "Merged $count Unit Gate Check-In / AAR submission(s) ✓",
+            )
+        } catch (e: Exception) {
+            CloudSyncOutcome(false, null, false, "Unit submissions offline: ${e.message ?: "no signal"}")
+        } finally {
+            conn.disconnect()
+        }
     }
 
     suspend fun syncLiveMeetRoomHeader(

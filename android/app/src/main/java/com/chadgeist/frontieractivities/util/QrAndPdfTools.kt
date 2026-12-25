@@ -709,11 +709,141 @@ object PdfExporter {
         )
     }
 
+    /**
+     * Generates a Multi-Page Master Council & Roundtable Binder PDF (or Accounting Closeout PDF
+     * with embedded OCR Receipt Thumbnails) and optionally routes directly to Google Drive (`com.google.android.apps.docs`).
+     */
+    fun shareMultiPageBinderPdf(
+        context: Context,
+        title: String,
+        subtitle: String,
+        bodyText: String,
+        receiptThumbPaths: List<Pair<String, String>> = emptyList(),
+        fileNameStem: String = "frontier-council-roundtable-binder",
+        preferGoogleDriveApp: Boolean = false,
+    ): Result<Unit> = runCatching {
+        val doc = PdfDocument()
+        val headerFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(13, 33, 40)
+            style = Paint.Style.FILL
+        }
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 16f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(245, 190, 92)
+            textSize = 10.5f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val secPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(13, 33, 40)
+            textSize = 11.5f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(28, 42, 48)
+            textSize = 10f
+        }
+        val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(110, 128, 136)
+            textSize = 8.5f
+        }
+
+        var pageNum = 1
+        var page = doc.startPage(PdfDocument.PageInfo.Builder(612, 792, pageNum).create())
+        var canvas = page.canvas
+
+        fun drawHeaderAndFooter(c: android.graphics.Canvas, pNum: Int) {
+            c.drawRect(0f, 0f, 612f, 76f, headerFill)
+            c.drawText(title.take(62), 36f, 34f, titlePaint)
+            c.drawText("$subtitle • Page $pNum".take(84), 36f, 56f, subPaint)
+            c.drawText(
+                "Hawk Mountain Council • Beaver Family Service Center • 5027 Pottsville Pike, Reading, PA 19605 • (610) 926-3406 • ${LocalDate.now()}",
+                36f,
+                768f,
+                footerPaint,
+            )
+        }
+
+        drawHeaderAndFooter(canvas, pageNum)
+        var y = 102f
+
+        for (rawLine in bodyText.lines()) {
+            val line = rawLine.trimEnd()
+            if (line.isBlank()) {
+                y += 8f
+                continue
+            }
+            val isHeading = line.startsWith("SECTION ") || line.startsWith("===") || (line == line.uppercase() && line.length in 6..72 && line.any { it.isLetter() })
+            val paintToUse = if (isHeading) secPaint else bodyPaint
+            for (seg in wrapLine(line, paintToUse, 536f)) {
+                if (y > 736f) {
+                    doc.finishPage(page)
+                    pageNum += 1
+                    page = doc.startPage(PdfDocument.PageInfo.Builder(612, 792, pageNum).create())
+                    canvas = page.canvas
+                    drawHeaderAndFooter(canvas, pageNum)
+                    y = 102f
+                }
+                canvas.drawText(seg, 38f, y, paintToUse)
+                y += if (isHeading) 15.5f else 13.5f
+            }
+        }
+
+        // Optional OCR Receipt Thumbnails Sheet for Linda Preston (ext. 1212)
+        val validThumbs = receiptThumbPaths.mapNotNull { (caption, path) ->
+            if (path.isBlank()) null
+            else {
+                val f = File(path)
+                if (!f.exists()) null
+                else runCatching { android.graphics.BitmapFactory.decodeFile(f.absolutePath) }.getOrNull()?.let { caption to it }
+            }
+        }
+        if (validThumbs.isNotEmpty()) {
+            doc.finishPage(page)
+            pageNum += 1
+            page = doc.startPage(PdfDocument.PageInfo.Builder(612, 792, pageNum).create())
+            canvas = page.canvas
+            drawHeaderAndFooter(canvas, pageNum)
+            canvas.drawText("ATTACHED OCR RECEIPT THUMBNAILS (ACCOUNTING EXT. 1212)", 38f, 102f, secPaint)
+            var tx = 38f
+            var ty = 120f
+            validThumbs.take(4).forEachIndexed { idx, (caption, bmp) ->
+                val boxW = 250f
+                val boxH = 260f
+                val ratio = minOf(boxW / bmp.width.coerceAtLeast(1), (boxH - 22f) / bmp.height.coerceAtLeast(1))
+                val drawW = bmp.width * ratio
+                val drawH = bmp.height * ratio
+                val dest = RectF(tx, ty + 16f, tx + drawW, ty + 16f + drawH)
+                canvas.drawText(caption.take(42), tx, ty + 11f, bodyPaint)
+                canvas.drawBitmap(bmp, null, dest, null)
+                if (idx % 2 == 0) {
+                    tx = 316f
+                } else {
+                    tx = 38f
+                    ty += 292f
+                }
+            }
+        }
+
+        doc.finishPage(page)
+        shareGeneratedPdf(
+            context = context,
+            doc = doc,
+            fileNameStem = fileNameStem,
+            headline = title,
+            preferGoogleDriveApp = preferGoogleDriveApp,
+        ).getOrThrow()
+    }
+
     private fun shareGeneratedPdf(
         context: Context,
         doc: PdfDocument,
         fileNameStem: String,
         headline: String,
+        preferGoogleDriveApp: Boolean = false,
     ): Result<Unit> = runCatching {
         val exportsDir = File(context.cacheDir, "exports").apply { mkdirs() }
         val safeStem = fileNameStem.replace(Regex("[^A-Za-z0-9_-]+"), "-").trim('-')
@@ -726,13 +856,25 @@ object PdfExporter {
             "${context.packageName}.fileprovider",
             pdfFile,
         )
+        if (preferGoogleDriveApp) {
+            val driveIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/pdf"
+                setPackage("com.google.android.apps.docs")
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, headline)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (runCatching { context.startActivity(driveIntent) }.isSuccess) {
+                return@runCatching
+            }
+        }
         val shareIntent = Intent(Intent.ACTION_SEND).apply {
             type = "application/pdf"
             putExtra(Intent.EXTRA_STREAM, uri)
             putExtra(Intent.EXTRA_SUBJECT, headline)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        val chooser = Intent.createChooser(shareIntent, "Share 1-Page PDF").apply {
+        val chooser = Intent.createChooser(shareIntent, "Share PDF").apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(chooser)

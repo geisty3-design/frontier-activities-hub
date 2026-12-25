@@ -72,6 +72,13 @@ fun TeamTab(
             ),
         )
 
+        // v7.0.0 Zero-Login Volunteer Self-Signup & Station Shift Board (?volunteerBoard=<CODE>)
+        V700VolunteerShiftBoardCard(
+            state = state,
+            onUpdateState = onUpdateState,
+            onShowToast = onShowToast,
+        )
+
         // Recruiting CTA + Official Position Description PDF Share
         BentoCard {
             SectionHeaderRow(

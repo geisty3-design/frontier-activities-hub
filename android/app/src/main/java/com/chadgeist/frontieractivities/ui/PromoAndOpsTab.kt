@@ -182,7 +182,7 @@ fun PromoAndOpsTab(
             }
         }
 
-        // 6-mode segmented sub-navigation
+        // 7-mode segmented sub-navigation
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -193,6 +193,7 @@ fun PromoAndOpsTab(
                 "PROMO" to "Ambassador Promo",
                 "FIRST_AID" to "First Aid Judge",
                 "DERBY" to "Pinewood & Check-In",
+                "KLONDIKE_SPRING" to "Klondike, Regatta & Dispatch",
                 "ROTATION" to "Station Rotations",
                 "DAY_CAMP" to "Day Camp Ops",
                 "TOTES" to "Gear & Totes",
@@ -229,6 +230,12 @@ fun PromoAndOpsTab(
             )
 
             "DERBY" -> DerbyAndCheckInSection(
+                state = state,
+                onUpdateState = onUpdateState,
+                onShowToast = onShowToast,
+            )
+
+            "KLONDIKE_SPRING" -> V700KlondikeSpringAndDispatchSection(
                 state = state,
                 onUpdateState = onUpdateState,
                 onShowToast = onShowToast,
@@ -1737,6 +1744,10 @@ private fun DerbyAndCheckInSection(
                             Text("Apply")
                         }
                     }
+                    V700ScorecardOcrHelperButton(
+                        onApplyDerbyTimerLine = { ocrLine -> activeHeatTimerText = ocrLine },
+                        onShowToast = onShowToast,
+                    )
                 }
             }
         }

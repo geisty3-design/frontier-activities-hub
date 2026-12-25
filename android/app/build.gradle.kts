@@ -12,8 +12,8 @@ android {
         applicationId = "com.chadgeist.frontieractivities"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "6.1.0"
+        versionCode = 11
+        versionName = "7.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -89,13 +89,14 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
 
-    // Jetpack CameraX + On-Device ML Kit QR/Barcode Scanner for Multi-Judge First Aid & Gear Totes
+    // Jetpack CameraX + On-Device ML Kit QR/Barcode & Offline Receipt/Scorecard Text OCR
     val cameraXVersion = "1.4.0"
     implementation("androidx.camera:camera-core:$cameraXVersion")
     implementation("androidx.camera:camera-camera2:$cameraXVersion")
     implementation("androidx.camera:camera-lifecycle:$cameraXVersion")
     implementation("androidx.camera:camera-view:$cameraXVersion")
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
+    implementation("com.google.mlkit:text-recognition:16.0.1")
 
     // Background Wi-Fi Autopilot OTA Update & Offline Deadline Workers (WorkManager)
     implementation("androidx.work:work-runtime-ktx:2.9.1")

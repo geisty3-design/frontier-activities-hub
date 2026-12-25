@@ -179,6 +179,41 @@ object PhoneWearSyncManager {
                 }
         })
 
+        // v7.0.0 Klondike Derby, Active Tactical Dispatch & Gate Arrival summary for Pixel Watch 4
+        val klStandings = com.chadgeist.frontieractivities.util.V700CommandSuite
+            .computeKlondikeStandings(state.klondikeDerby.patrolRuns)
+        val topKl = klStandings.firstOrNull()
+        root.put(
+            "klondikeSummary",
+            if (topKl != null) {
+                "#1 ${topKl.unitLabel} • ${topKl.patrolName} (${topKl.totalPoints} pts)"
+            } else {
+                "No Klondike sleds scored yet"
+            }
+        )
+        root.put("klondikePatrolNames", JSONArray().apply {
+            state.klondikeDerby.patrolRuns.take(12).forEach { r ->
+                put("${r.unitLabel} • ${r.patrolName}")
+            }
+        })
+        val latestDisp = state.tacticalDispatches.firstOrNull { !it.resolved }
+        root.put(
+            "latestDispatchSummary",
+            if (latestDisp != null) {
+                "${com.chadgeist.frontieractivities.util.TacticalDispatchKind.badge(latestDisp.kind)} @ ${latestDisp.zoneLabel} (${latestDisp.timestampLabel})"
+            } else {
+                "Radio Net Clear • Ch 1 HQ"
+            }
+        )
+        val recentGate = state.unitBoardSubmissions
+            .lastOrNull { it.submissionType == "GATE_CHECKIN" }
+        root.put(
+            "latestGateArrival",
+            if (recentGate != null) {
+                "${recentGate.unitLabel}: ${recentGate.youthCount}Y / ${recentGate.adultCount}A ✓"
+            } else ""
+        )
+
         return root.toString()
     }
 
@@ -350,6 +385,55 @@ object PhoneWearSyncManager {
                     stateChanged = false,
                     phoneToDial = phone.takeIf { it.isNotBlank() },
                     summaryLabel = "Opening dialer from Pixel Watch 4",
+                )
+            }
+
+            "SEND_TACTICAL_DISPATCH" -> {
+                val kind = obj.optString("kind", com.chadgeist.frontieractivities.util.TacticalDispatchKind.TRACK_READY)
+                val zone = obj.optString("zone", "Wrist HQ").trim().ifBlank { "Wrist HQ" }
+                val speakPa = obj.optBoolean("speakPa", false)
+                val alert = com.chadgeist.frontieractivities.util.V700CommandSuite.createTacticalDispatch(
+                    kind = kind,
+                    zoneLabel = zone,
+                    nowEpochMs = nowEpochMs,
+                )
+                val updatedList = (listOf(alert) + state.tacticalDispatches).take(30)
+                WatchCommandOutcome(
+                    updatedState = state.copy(tacticalDispatches = updatedList),
+                    stateChanged = true,
+                    paAnnouncementToSpeak = if (speakPa) alert.message else null,
+                    summaryLabel = "${com.chadgeist.frontieractivities.util.TacticalDispatchKind.badge(kind)} @ $zone",
+                )
+            }
+
+            "LOG_KLONDIKE_SPRINT" -> {
+                val elapsedSec = obj.optInt("elapsedSec", 0).coerceAtLeast(1)
+                val patrolLabel = obj.optString("patrolLabel", "").trim()
+                val existingRuns = state.klondikeDerby.patrolRuns
+                val updatedRuns = if (existingRuns.isNotEmpty()) {
+                    val targetRun = existingRuns.firstOrNull {
+                        patrolLabel.isNotBlank() && "${it.unitLabel} • ${it.patrolName}".equals(patrolLabel, ignoreCase = true)
+                    } ?: existingRuns.firstOrNull { it.sledRaceElapsedSec == 0 } ?: existingRuns.first()
+                    existingRuns.map { r ->
+                        if (r.id == targetRun.id) r.copy(sledRaceElapsedSec = elapsedSec) else r
+                    }
+                } else {
+                    listOf(
+                        com.chadgeist.frontieractivities.util.KlondikePatrolRun(
+                            id = "kl-$nowEpochMs",
+                            unitLabel = "Troop 358",
+                            patrolName = "Trail Patrol 1",
+                            sledRaceElapsedSec = elapsedSec,
+                        )
+                    )
+                }
+                val mmSs = com.chadgeist.frontieractivities.util.V700CommandSuite.formatElapsedMmSs(elapsedSec)
+                WatchCommandOutcome(
+                    updatedState = state.copy(
+                        klondikeDerby = state.klondikeDerby.copy(patrolRuns = updatedRuns)
+                    ),
+                    stateChanged = true,
+                    summaryLabel = "Logged Klondike Sled Sprint ($mmSs) from Pixel Watch 4",
                 )
             }
 

@@ -111,7 +111,18 @@ fun FrontierPixelWatch4App() {
 
     // Gate Headcount Clicker Selected Activity Index
     var selectedActIndex by remember { mutableIntStateOf(0) }
+    // v7.0.0 Wrist Klondike Sled Sprint Stopwatch
+    var klRunning by remember { mutableStateOf(false) }
+    var klElapsedSec by remember { mutableIntStateOf(0) }
+    var klPatrolIdx by remember { mutableIntStateOf(0) }
     var nowEpochMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    LaunchedEffect(klRunning) {
+        while (klRunning) {
+            delay(1000L)
+            klElapsedSec += 1
+        }
+    }
 
     fun showWristFeedback(msg: String) {
         wristToast = msg
@@ -817,6 +828,167 @@ fun FrontierPixelWatch4App() {
                             label = { Text("Next →", fontSize = 11.sp) },
                             colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
                             modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+
+            // 5B. v7.0.0 Tactical Radio Dispatch & Klondike Sled Sprint Stopwatch
+            item {
+                val klMins = klElapsedSec / 60
+                val klSecs = klElapsedSec % 60
+                val klPatrols = snapshot.klondikePatrolNames
+                val safeKlIdx = if (klPatrols.isEmpty()) 0 else klPatrolIdx.mod(klPatrols.size)
+                val activeKlPatrol = klPatrols.getOrNull(safeKlIdx) ?: "Trail Patrol"
+                WatchDeckCard(
+                    eyebrow = "📻 HQ DISPATCH & 🛷 KLONDIKE",
+                    accent = WatchAmber,
+                ) {
+                    Text(
+                        text = snapshot.latestDispatchSummary,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (snapshot.latestDispatchSummary.contains("MEDICAL")) WatchCoral else WatchEmerald,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (snapshot.latestGateArrival.isNotBlank()) {
+                        Text(
+                            text = "⛺ Gate: ${snapshot.latestGateArrival}",
+                            fontSize = 10.sp,
+                            color = WatchAmber,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        listOf(
+                            "MEDICAL_NEEDED" to "🚑 Med",
+                            "WATER_REFILL" to "🧊 H2O",
+                        ).forEach { (kind, lbl) ->
+                            CompactChip(
+                                onClick = {
+                                    WatchHaptics.twoMinuteWarning(context)
+                                    scope.launch {
+                                        val sent = WatchStoreAndSync.sendCommandToPhone(
+                                            context,
+                                            JSONObject()
+                                                .put("action", "SEND_TACTICAL_DISPATCH")
+                                                .put("kind", kind)
+                                                .put("zone", focusedAct?.venue?.ifBlank { "Station HQ" } ?: "Station HQ")
+                                                .put("speakPa", kind == "MEDICAL_NEEDED"),
+                                        )
+                                        showWristFeedback(if (sent) "$lbl Dispatched ✓" else "Connect Phone")
+                                    }
+                                },
+                                label = { Text(lbl, fontSize = 10.sp) },
+                                colors = ChipDefaults.secondaryChipColors(
+                                    backgroundColor = if (kind == "MEDICAL_NEEDED") WatchCoral else WatchSurfaceHigh,
+                                    contentColor = if (kind == "MEDICAL_NEEDED") Color.Black else WatchTextPrimary,
+                                ),
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        listOf(
+                            "TRACK_READY" to "🏁 Track",
+                            "GATE_COMPLETE" to "✅ Gate",
+                        ).forEach { (kind, lbl) ->
+                            CompactChip(
+                                onClick = {
+                                    WatchHaptics.tick(context)
+                                    scope.launch {
+                                        val sent = WatchStoreAndSync.sendCommandToPhone(
+                                            context,
+                                            JSONObject()
+                                                .put("action", "SEND_TACTICAL_DISPATCH")
+                                                .put("kind", kind)
+                                                .put("zone", "Main Track / Gate")
+                                                .put("speakPa", kind == "TRACK_READY"),
+                                        )
+                                        showWristFeedback(if (sent) "$lbl Sent ✓" else "Connect Phone")
+                                    }
+                                },
+                                label = { Text(lbl, fontSize = 10.sp) },
+                                colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                    Text(
+                        text = "🛷 %02d:%02d • %s".format(klMins, klSecs, activeKlPatrol.take(14)),
+                        fontSize = 12.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (klRunning) WatchEmerald else WatchAmber,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        text = snapshot.klondikeSummary,
+                        fontSize = 9.sp,
+                        color = WatchTextMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        CompactChip(
+                            onClick = {
+                                WatchHaptics.tick(context)
+                                klRunning = !klRunning
+                            },
+                            label = { Text(if (klRunning) "Stop" else "🛷 Go", fontSize = 10.sp) },
+                            colors = ChipDefaults.primaryChipColors(backgroundColor = WatchEmerald, contentColor = Color.Black),
+                            modifier = Modifier.weight(1f),
+                        )
+                        CompactChip(
+                            onClick = {
+                                WatchHaptics.tick(context)
+                                klRunning = false
+                                val recorded = klElapsedSec.coerceAtLeast(1)
+                                scope.launch {
+                                    val sent = WatchStoreAndSync.sendCommandToPhone(
+                                        context,
+                                        JSONObject()
+                                            .put("action", "LOG_KLONDIKE_SPRINT")
+                                            .put("elapsedSec", recorded)
+                                            .put("patrolLabel", activeKlPatrol),
+                                    )
+                                    if (klPatrols.isNotEmpty()) {
+                                        klPatrolIdx = (safeKlIdx + 1) % klPatrols.size
+                                    }
+                                    klElapsedSec = 0
+                                    showWristFeedback(if (sent) "Logged Sled Time ✓" else "Connect Phone")
+                                }
+                            },
+                            label = { Text("Save", fontSize = 10.sp) },
+                            colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchCopper, contentColor = Color.Black),
+                            modifier = Modifier.weight(1f),
+                        )
+                        CompactChip(
+                            onClick = {
+                                WatchHaptics.tick(context)
+                                klRunning = false
+                                klElapsedSec = 0
+                            },
+                            label = { Text("0:00", fontSize = 10.sp) },
+                            colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
                         )
                     }
                 }

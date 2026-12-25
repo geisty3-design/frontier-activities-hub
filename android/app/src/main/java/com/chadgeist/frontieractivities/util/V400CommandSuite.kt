@@ -136,6 +136,7 @@ data class ExpenseLedgerItem(
     val amount: Double,
     val receiptRef: String = "",
     val reimbursed: Boolean = false,
+    val receiptThumbPath: String = "",
 )
 
 data class CycleYearAnalyticsPoint(

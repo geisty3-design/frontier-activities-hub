@@ -1,5 +1,5 @@
-const CACHE_NAME = 'frontier-activities-hub-v6.1.0';
-const ASSETS = ['/', '/index.html', '/styles.css', '/app.js', '/icon.svg', '/manifest.webmanifest'];
+const CACHE_NAME = 'frontier-activities-hub-v7.0.0';
+const ASSETS = ['/', '/index.html', '/styles.css', '/app.js', '/v700.js', '/icon.svg', '/manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();

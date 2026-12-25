@@ -396,6 +396,15 @@ data class ActivitiesHubState(
     val publicEventBoard: com.chadgeist.frontieractivities.util.PublicEventBoardState =
         com.chadgeist.frontieractivities.util.PublicEventBoardState(),
     val safetyIncidents: List<com.chadgeist.frontieractivities.util.SafetyIncidentEntry> = emptyList(),
+    val volunteerShiftBoard: com.chadgeist.frontieractivities.util.VolunteerShiftBoardState =
+        com.chadgeist.frontieractivities.util.VolunteerShiftBoardState(),
+    val klondikeDerby: com.chadgeist.frontieractivities.util.KlondikeDerbyState =
+        com.chadgeist.frontieractivities.util.KlondikeDerbyState(),
+    val cubSpringDerby: com.chadgeist.frontieractivities.util.CubSpringDerbyState =
+        com.chadgeist.frontieractivities.util.CubSpringDerbyState(),
+    val unitBoardSubmissions: List<com.chadgeist.frontieractivities.util.UnitBoardSubmission> = emptyList(),
+    val tacticalDispatches: List<com.chadgeist.frontieractivities.util.TacticalDispatchAlert> = emptyList(),
+    val lastFieldhouseSyncIso: String = "",
     val dayCampSupport: List<DayCampSupportItem> = emptyList(),
     val meetingNotes: List<MeetingNote> = emptyList(),
     val actionItems: List<CommitteeActionItem> = emptyList(),

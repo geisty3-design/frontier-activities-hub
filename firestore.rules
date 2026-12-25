@@ -1,7 +1,7 @@
 rules_version = '2';
 
 // ===============================================================
-// Assumed Data Model (Frontier Activities Hub v5.0.0)
+// Assumed Data Model (Frontier Activities Hub v7.0.0)
 // ===============================================================
 //
 // This security rules file assumes the following data structures:
@@ -10,7 +10,7 @@ rules_version = '2';
 //    Document ID: {workspaceId} (must equal request.auth.uid, 1..128 chars)
 //    Fields (strictly 4 required fields, no extraneous fields permitted):
 //      - ownerId: string (required, immutable on update, 1..128 chars, must equal request.auth.uid and workspaceId) - Firebase Auth UID of the workspace owner
-//      - payloadJson: string (required, mutable, 2..600000 chars) - JSON-serialized zero-youth-PII ActivitiesHubState (v5.0.0) workspace
+//      - payloadJson: string (required, mutable, 2..600000 chars) - JSON-serialized zero-youth-PII ActivitiesHubState (v7.0.0) workspace
 //      - schemaVersion: int (required, mutable, 1..100) - Workspace JSON schema version integer
 //      - updatedAt: string (required, mutable, 10..40 chars, ISO-8601 timestamp) - ISO-8601 UTC timestamp of last workspace modification
 //
@@ -50,9 +50,60 @@ rules_version = '2';
 //      - eventTitle: string (required, mutable, 1..120 chars) - Public display title of the Frontier District activity
 //      - venueSummary: string (required, mutable, 0..200 chars) - Public venue name, address, and rain shelter summary
 //      - weatherBanner: string (required, mutable, 0..200 chars) - Active 30m Weather Hold or normal trail status banner
-//      - boardJson: string (required, mutable, 2..60000 chars) - JSON-serialized zero-PII public schedule, rotation period, on-track/on-deck Car #s, patrol standings, and tactical map pins
+//      - boardJson: string (required, mutable, 2..80000 chars) - JSON-serialized zero-PII public schedule, rotation period, on-track/on-deck Car #s, patrol standings, and tactical map pins
 //      - isLive: bool (required, mutable) - Whether unit leaders holding {boardCode} may currently fetch this board without signing in
 //      - updatedAt: string (required, mutable, 10..40 chars, ISO-8601 timestamp) - ISO-8601 UTC timestamp of last board broadcast
+//
+// 5. Subcollection: publicEventBoards/{boardCode}/unitSubmissions
+//    Two-Way Unit Gate Check-In & Instant Unit AAR Survey submitted by authenticated Cubmasters/Scoutmasters
+//    viewing ?eventBoard=<CODE>. Zero youth PII (unit labels and aggregate headcounts/allergy counts only),
+//    privately readable only by the board owner and the submitting unit leader.
+//    Document ID: {submissionId} (1..128 chars)
+//    Fields (strictly 11 required fields, no extraneous fields permitted):
+//      - boardOwnerId: string (required, immutable on update, 1..128 chars, must match parent PublicEventBoard ownerId on create)
+//      - submitterUid: string (required, immutable on update, 1..128 chars, must equal request.auth.uid on create)
+//      - submissionType: string (required, immutable on update, enum in ['GATE_CHECKIN', 'UNIT_AAR'])
+//      - unitLabel: string (required, mutable, 1..40 chars) - Pack/Troop unit label only (zero youth PII)
+//      - youthCount: int (required, mutable, 0..500) - Aggregate youth headcount at gate arrival
+//      - adultCount: int (required, mutable, 0..200) - Aggregate adult leader headcount at gate arrival
+//      - dietarySummary: string (required, mutable, 0..200 chars) - Anonymous aggregate allergy/dietary counts only (zero youth PII)
+//      - ratingStars: int (required, mutable, 0..5; 0 when submissionType == 'GATE_CHECKIN', 1..5 when submissionType == 'UNIT_AAR')
+//      - aarKeep: string (required, mutable, 0..400 chars) - What worked well / keep for next year
+//      - aarFix: string (required, mutable, 0..400 chars) - What needs improvement / fix for next year
+//      - updatedAt: string (required, mutable, 10..40 chars, ISO-8601 timestamp) - ISO-8601 UTC timestamp of submission
+//
+// 6. Collection: publicVolunteerBoards
+//    Explicitly requested zero-login-wall read-only "Volunteer Self-Signup & Station Shift Board" QR
+//    (?volunteerBoard=<CODE>) for adult Scouters/parents at Roundtable. Contains strictly zero PII
+//    (open shift definitions and counts only; adult volunteer claims and contact notes live exclusively
+//    in the private shiftClaims subcollection).
+//    Document ID: {boardCode} (must match ^[A-Z0-9]{8,16}$)
+//    Fields (strictly 8 required fields, no extraneous fields permitted):
+//      - ownerId: string (required, immutable on update, 1..128 chars, must equal request.auth.uid on create) - Firebase Auth UID of the publishing District Activities Lead
+//      - boardCode: string (required, immutable on update, 8..16 chars matching ^[A-Z0-9]{8,16}$, must equal {boardCode}) - Unguessable QR board code
+//      - eventTitle: string (required, mutable, 1..120 chars) - Public display title of the Frontier District activity
+//      - eventDateLabel: string (required, mutable, 0..60 chars) - Human-readable event date label
+//      - venueLabel: string (required, mutable, 0..160 chars) - Public venue name and location summary
+//      - shiftsJson: string (required, mutable, 2..40000 chars) - JSON list of open non-PII shift definitions (id, roleTitle, timeWindow, stationLabel, neededCount, filledCount)
+//      - isOpen: bool (required, mutable) - Whether adult Scouters holding {boardCode} may view open shifts and submit authenticated claims
+//      - updatedAt: string (required, mutable, 10..40 chars, ISO-8601 timestamp) - ISO-8601 UTC timestamp of last board update
+//
+// 7. Subcollection: publicVolunteerBoards/{boardCode}/shiftClaims
+//    Authenticated adult volunteer station shift claims on ?volunteerBoard=<CODE>. Strictly private to the
+//    board owner (District Activities Lead) and the individual claimant volunteer (claimantUid) so adult
+//    contact notes and YPT dates never leak across volunteers or to unauthenticated viewers.
+//    Document ID: {claimId} (1..128 chars)
+//    Fields (strictly 10 required fields, no extraneous fields permitted):
+//      - boardOwnerId: string (required, immutable on update, 1..128 chars, must match parent PublicVolunteerBoard ownerId on create)
+//      - claimantUid: string (required, immutable on update, 1..128 chars, must equal request.auth.uid on create)
+//      - shiftId: string (required, mutable, 1..80 chars) - Identifier of the claimed station shift
+//      - shiftTitle: string (required, mutable, 1..120 chars) - Display title of the claimed station shift
+//      - volunteerName: string (required, mutable, 1..80 chars) - Adult volunteer / OA staff display name
+//      - unitAffiliation: string (required, mutable, 0..40 chars) - Optional unit or district affiliation (e.g. "Troop 358" or "District")
+//      - credentialTagsCsv: string (required, mutable, 0..120 chars) - Comma-separated adult credential tags (e.g. "YPT,EMT_WFA")
+//      - yptExpirationDate: string (required, mutable, 0..20 chars) - Optional YPT expiration date string
+//      - contactNote: string (required, mutable, 0..160 chars) - Adult email/phone visible ONLY to boardOwnerId and claimantUid
+//      - updatedAt: string (required, mutable, 10..40 chars, ISO-8601 timestamp) - ISO-8601 UTC timestamp of claim
 //
 // ===============================================================
 // Access Matrix
@@ -86,7 +137,28 @@ rules_version = '2';
 //    - update: authenticated board owner (resource.data.ownerId == request.auth.uid) on existing doc with valid PublicEventBoard schema, ownerId == request.auth.uid, boardCode == {boardCode}, and immutable ['ownerId', 'boardCode']
 //    - delete: authenticated board owner (resource.data.ownerId == request.auth.uid) on existing doc
 //
-// 5. Default Catch-All (/{document=**}):
+// 5. publicEventBoards/{boardCode}/unitSubmissions/{submissionId}
+//    - get: authenticated board owner (boardOwnerId == request.auth.uid) or submitting unit leader (submitterUid == request.auth.uid), safely handling resource == null
+//    - list: authenticated board owner (where('boardOwnerId', '==', uid)) or submitting unit leader (where('submitterUid', '==', uid))
+//    - create: authenticated unit leader when parent board exists and isLive == true, boardOwnerId matches parent board ownerId, submitterUid == request.auth.uid, and valid UnitBoardSubmission schema
+//    - update: authenticated submitting unit leader or board owner when parent board exists and isLive == true, immutable ['boardOwnerId', 'submitterUid', 'submissionType'], and valid UnitBoardSubmission schema
+//    - delete: authenticated board owner, or submitting unit leader while parent board is live (isLive == true)
+//
+// 6. publicVolunteerBoards/{boardCode}
+//    - get: explicitly requested zero-login-wall read-only single-doc fetch by unguessable {boardCode} (^[A-Z0-9]{8,16}$) for adult Scouters ONLY when resource == null, or (resource.data.boardCode == boardCode && resource.data.isOpen == true), or authenticated owner (resource.data.ownerId == request.auth.uid); zero PII stored
+//    - list: denied (if false; strictly prevents enumerating or scraping volunteer shift boards)
+//    - create: authenticated owner creating a volunteer shift board with valid PublicVolunteerBoard schema, ownerId == request.auth.uid, and boardCode == {boardCode}
+//    - update: authenticated board owner (resource.data.ownerId == request.auth.uid) on existing doc with valid PublicVolunteerBoard schema, ownerId == request.auth.uid, boardCode == {boardCode}, and immutable ['ownerId', 'boardCode']
+//    - delete: authenticated board owner (resource.data.ownerId == request.auth.uid) on existing doc
+//
+// 7. publicVolunteerBoards/{boardCode}/shiftClaims/{claimId}
+//    - get: authenticated board owner (boardOwnerId == request.auth.uid) or claiming volunteer (claimantUid == request.auth.uid), safely handling resource == null (strictly isolates contactNote PII from all other volunteers)
+//    - list: authenticated board owner (where('boardOwnerId', '==', uid)) or claiming volunteer (where('claimantUid', '==', uid))
+//    - create: authenticated volunteer when parent volunteer board exists and isOpen == true, boardOwnerId matches parent board ownerId, claimantUid == request.auth.uid, and valid VolunteerShiftClaim schema
+//    - update: authenticated claiming volunteer or board owner when parent volunteer board exists and isOpen == true, immutable ['boardOwnerId', 'claimantUid'], and valid VolunteerShiftClaim schema
+//    - delete: authenticated board owner, or claiming volunteer while parent volunteer board is open (isOpen == true)
+//
+// 8. Default Catch-All (/{document=**}):
 //    - read, write: denied (if false)
 //
 // ===============================================================
@@ -150,6 +222,24 @@ service cloud.firestore {
     function isLiveMeetRoomOpen(roomCode) {
       return exists(liveMeetRoomPath(roomCode))
         && get(liveMeetRoomPath(roomCode)).data.get('isOpen', false) == true;
+    }
+
+    function publicEventBoardPath(boardCode) {
+      return /databases/$(database)/documents/publicEventBoards/$(boardCode);
+    }
+
+    function isPublicEventBoardLive(boardCode) {
+      return exists(publicEventBoardPath(boardCode))
+        && get(publicEventBoardPath(boardCode)).data.get('isLive', false) == true;
+    }
+
+    function publicVolunteerBoardPath(boardCode) {
+      return /databases/$(database)/documents/publicVolunteerBoards/$(boardCode);
+    }
+
+    function isPublicVolunteerBoardOpen(boardCode) {
+      return exists(publicVolunteerBoardPath(boardCode))
+        && get(publicVolunteerBoardPath(boardCode)).data.get('isOpen', false) == true;
     }
 
     // ===============================================================
@@ -262,8 +352,129 @@ service cloud.firestore {
         && data.weatherBanner.size() <= 200
         && data.boardJson is string
         && data.boardJson.size() >= 2
-        && data.boardJson.size() <= 60000
+        && data.boardJson.size() <= 80000
         && data.isLive is bool
+        && isValidIsoTimestamp(data.updatedAt);
+    }
+
+    function isValidUnitBoardSubmission(data) {
+      let allowedKeys = [
+        'boardOwnerId',
+        'submitterUid',
+        'submissionType',
+        'unitLabel',
+        'youthCount',
+        'adultCount',
+        'dietarySummary',
+        'ratingStars',
+        'aarKeep',
+        'aarFix',
+        'updatedAt'
+      ];
+      return hasRequiredFields(data, allowedKeys)
+        && hasOnlyAllowedFields(data, allowedKeys)
+        && data.boardOwnerId is string
+        && data.boardOwnerId.size() >= 1
+        && data.boardOwnerId.size() <= 128
+        && data.submitterUid is string
+        && data.submitterUid.size() >= 1
+        && data.submitterUid.size() <= 128
+        && data.submissionType is string
+        && data.submissionType in ['GATE_CHECKIN', 'UNIT_AAR']
+        && data.unitLabel is string
+        && data.unitLabel.size() >= 1
+        && data.unitLabel.size() <= 40
+        && data.youthCount is int
+        && data.youthCount >= 0
+        && data.youthCount <= 500
+        && data.adultCount is int
+        && data.adultCount >= 0
+        && data.adultCount <= 200
+        && data.dietarySummary is string
+        && data.dietarySummary.size() <= 200
+        && data.ratingStars is int
+        && data.ratingStars >= 0
+        && data.ratingStars <= 5
+        && (
+          (data.submissionType == 'GATE_CHECKIN' && data.ratingStars == 0)
+          || (data.submissionType == 'UNIT_AAR' && data.ratingStars >= 1 && data.ratingStars <= 5)
+        )
+        && data.aarKeep is string
+        && data.aarKeep.size() <= 400
+        && data.aarFix is string
+        && data.aarFix.size() <= 400
+        && isValidIsoTimestamp(data.updatedAt);
+    }
+
+    function isValidPublicVolunteerBoard(data) {
+      let allowedKeys = [
+        'ownerId',
+        'boardCode',
+        'eventTitle',
+        'eventDateLabel',
+        'venueLabel',
+        'shiftsJson',
+        'isOpen',
+        'updatedAt'
+      ];
+      return hasRequiredFields(data, allowedKeys)
+        && hasOnlyAllowedFields(data, allowedKeys)
+        && data.ownerId is string
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && isValidRoomCode(data.boardCode)
+        && data.eventTitle is string
+        && data.eventTitle.size() >= 1
+        && data.eventTitle.size() <= 120
+        && data.eventDateLabel is string
+        && data.eventDateLabel.size() <= 60
+        && data.venueLabel is string
+        && data.venueLabel.size() <= 160
+        && data.shiftsJson is string
+        && data.shiftsJson.size() >= 2
+        && data.shiftsJson.size() <= 40000
+        && data.isOpen is bool
+        && isValidIsoTimestamp(data.updatedAt);
+    }
+
+    function isValidVolunteerShiftClaim(data) {
+      let allowedKeys = [
+        'boardOwnerId',
+        'claimantUid',
+        'shiftId',
+        'shiftTitle',
+        'volunteerName',
+        'unitAffiliation',
+        'credentialTagsCsv',
+        'yptExpirationDate',
+        'contactNote',
+        'updatedAt'
+      ];
+      return hasRequiredFields(data, allowedKeys)
+        && hasOnlyAllowedFields(data, allowedKeys)
+        && data.boardOwnerId is string
+        && data.boardOwnerId.size() >= 1
+        && data.boardOwnerId.size() <= 128
+        && data.claimantUid is string
+        && data.claimantUid.size() >= 1
+        && data.claimantUid.size() <= 128
+        && data.shiftId is string
+        && data.shiftId.size() >= 1
+        && data.shiftId.size() <= 80
+        && data.shiftTitle is string
+        && data.shiftTitle.size() >= 1
+        && data.shiftTitle.size() <= 120
+        && data.volunteerName is string
+        && data.volunteerName.size() >= 1
+        && data.volunteerName.size() <= 80
+        && data.unitAffiliation is string
+        && data.unitAffiliation.size() <= 40
+        && data.credentialTagsCsv is string
+        && data.credentialTagsCsv.size() <= 120
+        && data.yptExpirationDate is string
+        && data.yptExpirationDate.size() <= 20
+        && data.contactNote is string
+        && data.contactNote.size() <= 160
         && isValidIsoTimestamp(data.updatedAt);
     }
 
@@ -409,6 +620,146 @@ service cloud.firestore {
         && isValidRoomCode(boardCode)
         && resource != null
         && resource.data.get('ownerId', '') == request.auth.uid;
+
+      // Authenticated Two-Way Unit Gate Check-In & Instant Unit AAR Survey submissions (zero youth PII)
+      match /unitSubmissions/{submissionId} {
+        allow get: if isAuthenticated()
+          && isValidRoomCode(boardCode)
+          && isValidSubmissionId(submissionId)
+          && (
+            resource == null
+            || resource.data.get('boardOwnerId', '') == request.auth.uid
+            || resource.data.get('submitterUid', '') == request.auth.uid
+          );
+
+        allow list: if isAuthenticated()
+          && isValidRoomCode(boardCode)
+          && (
+            resource.data.boardOwnerId == request.auth.uid
+            || resource.data.submitterUid == request.auth.uid
+          );
+
+        allow create: if isAuthenticated()
+          && isValidRoomCode(boardCode)
+          && isValidSubmissionId(submissionId)
+          && isPublicEventBoardLive(boardCode)
+          && isValidUnitBoardSubmission(request.resource.data)
+          && request.resource.data.boardOwnerId == get(publicEventBoardPath(boardCode)).data.get('ownerId', '')
+          && request.resource.data.submitterUid == request.auth.uid;
+
+        allow update: if isAuthenticated()
+          && isValidRoomCode(boardCode)
+          && isValidSubmissionId(submissionId)
+          && resource != null
+          && (
+            resource.data.get('submitterUid', '') == request.auth.uid
+            || resource.data.get('boardOwnerId', '') == request.auth.uid
+          )
+          && isPublicEventBoardLive(boardCode)
+          && areImmutableFieldsUnchanged(['boardOwnerId', 'submitterUid', 'submissionType'])
+          && isValidUnitBoardSubmission(request.resource.data);
+
+        allow delete: if isAuthenticated()
+          && isValidRoomCode(boardCode)
+          && isValidSubmissionId(submissionId)
+          && resource != null
+          && (
+            resource.data.get('boardOwnerId', '') == request.auth.uid
+            || (
+              resource.data.get('submitterUid', '') == request.auth.uid
+              && isPublicEventBoardLive(boardCode)
+            )
+          );
+      }
+    }
+
+    // Explicitly requested zero-login-wall, zero-PII read-only Volunteer Shift Board (?volunteerBoard=<CODE>)
+    match /publicVolunteerBoards/{boardCode} {
+      allow get: if isValidRoomCode(boardCode)
+        && (
+          resource == null
+          || (
+            resource.data.get('boardCode', '') == boardCode
+            && resource.data.get('isOpen', false) == true
+          )
+          || (
+            isAuthenticated()
+            && resource.data.get('ownerId', '') == request.auth.uid
+          )
+        );
+
+      allow list: if false;
+
+      allow create: if isAuthenticated()
+        && isValidRoomCode(boardCode)
+        && isValidPublicVolunteerBoard(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.boardCode == boardCode;
+
+      allow update: if isAuthenticated()
+        && isValidRoomCode(boardCode)
+        && resource != null
+        && resource.data.get('ownerId', '') == request.auth.uid
+        && isValidPublicVolunteerBoard(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.boardCode == boardCode
+        && areImmutableFieldsUnchanged(['ownerId', 'boardCode']);
+
+      allow delete: if isAuthenticated()
+        && isValidRoomCode(boardCode)
+        && resource != null
+        && resource.data.get('ownerId', '') == request.auth.uid;
+
+      // Authenticated Volunteer Station Shift Claims (adult contactNote isolated strictly to boardOwnerId & claimantUid)
+      match /shiftClaims/{claimId} {
+        allow get: if isAuthenticated()
+          && isValidRoomCode(boardCode)
+          && isValidSubmissionId(claimId)
+          && (
+            resource == null
+            || resource.data.get('boardOwnerId', '') == request.auth.uid
+            || resource.data.get('claimantUid', '') == request.auth.uid
+          );
+
+        allow list: if isAuthenticated()
+          && isValidRoomCode(boardCode)
+          && (
+            resource.data.boardOwnerId == request.auth.uid
+            || resource.data.claimantUid == request.auth.uid
+          );
+
+        allow create: if isAuthenticated()
+          && isValidRoomCode(boardCode)
+          && isValidSubmissionId(claimId)
+          && isPublicVolunteerBoardOpen(boardCode)
+          && isValidVolunteerShiftClaim(request.resource.data)
+          && request.resource.data.boardOwnerId == get(publicVolunteerBoardPath(boardCode)).data.get('ownerId', '')
+          && request.resource.data.claimantUid == request.auth.uid;
+
+        allow update: if isAuthenticated()
+          && isValidRoomCode(boardCode)
+          && isValidSubmissionId(claimId)
+          && resource != null
+          && (
+            resource.data.get('claimantUid', '') == request.auth.uid
+            || resource.data.get('boardOwnerId', '') == request.auth.uid
+          )
+          && isPublicVolunteerBoardOpen(boardCode)
+          && areImmutableFieldsUnchanged(['boardOwnerId', 'claimantUid'])
+          && isValidVolunteerShiftClaim(request.resource.data);
+
+        allow delete: if isAuthenticated()
+          && isValidRoomCode(boardCode)
+          && isValidSubmissionId(claimId)
+          && resource != null
+          && (
+            resource.data.get('boardOwnerId', '') == request.auth.uid
+            || (
+              resource.data.get('claimantUid', '') == request.auth.uid
+              && isPublicVolunteerBoardOpen(boardCode)
+            )
+          );
+      }
     }
 
     // Default-deny catch-all for all other collections and subcollections

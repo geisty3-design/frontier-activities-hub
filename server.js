@@ -5,6 +5,11 @@ import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+try {
+  process.loadEnvFile?.(path.join(__dirname, '.env'));
+} catch (err) {
+  if (err?.code !== 'ENOENT') throw err;
+}
 
 const port = Number(process.env.PORT || 8080);
 const host = process.env.K_SERVICE ? '0.0.0.0' : '127.0.0.1';
@@ -30,7 +35,20 @@ const server = http.createServer((req, res) => {
 
   if (pathname === '/api/health') {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-    res.end(JSON.stringify({ status: 'ok', app: 'Frontier Activities Hub', version: '6.1.0' }));
+    res.end(JSON.stringify({ status: 'ok', app: 'Frontier Activities Hub', version: '7.0.0' }));
+    return;
+  }
+
+  if (pathname === '/api/maps-config') {
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+    });
+    res.end(JSON.stringify({
+      apiKey: process.env.GOOGLE_MAPS_CLIENT_KEY || '',
+      mapId: process.env.GOOGLE_MAPS_MAP_ID || 'DEMO_MAP_ID',
+      googleClientId: process.env.GOOGLE_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID || '',
+    }));
     return;
   }
 

@@ -56,40 +56,50 @@ class WatchStoreCodecTest {
     fun watchOtaParserSelectsPixelWatch4AssetAndNeverPhoneApk() {
         val sampleGithubJson = """
             {
-              "tag_name": "v6.1.0",
-              "html_url": "https://github.com/geisty3-design/frontier-activities-hub/releases/tag/v6.1.0",
-              "body": "Pixel Watch 4 Built-In Wi-Fi & Bluetooth OTA Auto-Updater",
+              "tag_name": "v7.0.0",
+              "html_url": "https://github.com/geisty3-design/frontier-activities-hub/releases/tag/v7.0.0",
+              "body": "v7.0.0 Wrist Tactical Radio Dispatch, Klondike Sled Stopwatch & All 8 Flagship Upgrades",
               "assets": [
                 {
                   "name": "FrontierActivitiesHub-pixel10.apk",
-                  "browser_download_url": "https://github.com/geisty3-design/frontier-activities-hub/releases/download/v6.1.0/FrontierActivitiesHub-pixel10.apk"
+                  "browser_download_url": "https://github.com/geisty3-design/frontier-activities-hub/releases/download/v7.0.0/FrontierActivitiesHub-pixel10.apk"
                 },
                 {
                   "name": "FrontierActivitiesHub-pixelwatch4.apk",
-                  "browser_download_url": "https://github.com/geisty3-design/frontier-activities-hub/releases/download/v6.1.0/FrontierActivitiesHub-pixelwatch4.apk"
+                  "browser_download_url": "https://github.com/geisty3-design/frontier-activities-hub/releases/download/v7.0.0/FrontierActivitiesHub-pixelwatch4.apk"
                 },
                 {
                   "name": "FrontierActivitiesHub.aab",
-                  "browser_download_url": "https://github.com/geisty3-design/frontier-activities-hub/releases/download/v6.1.0/FrontierActivitiesHub.aab"
+                  "browser_download_url": "https://github.com/geisty3-design/frontier-activities-hub/releases/download/v7.0.0/FrontierActivitiesHub.aab"
                 },
                 {
                   "name": "FrontierActivitiesHub-wear.aab",
-                  "browser_download_url": "https://github.com/geisty3-design/frontier-activities-hub/releases/download/v6.1.0/FrontierActivitiesHub-wear.aab"
+                  "browser_download_url": "https://github.com/geisty3-design/frontier-activities-hub/releases/download/v7.0.0/FrontierActivitiesHub-wear.aab"
                 }
               ]
             }
         """.trimIndent()
 
-        val updateFrom600 = WatchOtaUpdater.parseWatchReleaseFromGithubJson(sampleGithubJson, currentVersion = "6.0.0")
-        assertEquals("v6.1.0", updateFrom600.tagName)
-        assertEquals("6.1.0", updateFrom600.versionClean)
-        assertTrue(updateFrom600.isNewer)
-        assertTrue(updateFrom600.watchApkDownloadUrl.endsWith("FrontierActivitiesHub-pixelwatch4.apk"))
-        assertFalse(updateFrom600.watchApkDownloadUrl.contains("pixel10.apk"))
+        val updateFrom610 = WatchOtaUpdater.parseWatchReleaseFromGithubJson(sampleGithubJson, currentVersion = "6.1.0")
+        assertEquals("v7.0.0", updateFrom610.tagName)
+        assertEquals("7.0.0", updateFrom610.versionClean)
+        assertTrue(updateFrom610.isNewer)
+        assertTrue(updateFrom610.watchApkDownloadUrl.endsWith("FrontierActivitiesHub-pixelwatch4.apk"))
+        assertFalse(updateFrom610.watchApkDownloadUrl.contains("pixel10.apk"))
 
-        val currentOn610 = WatchOtaUpdater.parseWatchReleaseFromGithubJson(sampleGithubJson, currentVersion = "6.1.0")
-        assertFalse(currentOn610.isNewer)
-        assertTrue(currentOn610.watchApkDownloadUrl.endsWith("FrontierActivitiesHub-pixelwatch4.apk"))
+        val currentOn700 = WatchOtaUpdater.parseWatchReleaseFromGithubJson(sampleGithubJson, currentVersion = "7.0.0")
+        assertFalse(currentOn700.isNewer)
+
+        val snapV7 = WatchStoreAndSync.defaultSnapshot(LocalDate.of(2026, 12, 25)).copy(
+            klondikeSummary = "#1 Troop 358 • Raven Patrol (95 pts)",
+            klondikePatrolNames = listOf("Troop 358 • Raven Patrol"),
+            latestDispatchSummary = "🚑 MEDICAL ASSIST @ Station 2 (10:15 AM)",
+            latestGateArrival = "Pack 307: 18Y / 5A ✓",
+        )
+        val decodedV7 = WatchStoreAndSync.decodeSnapshot(WatchStoreAndSync.encodeSnapshot(snapV7))
+        assertEquals("#1 Troop 358 • Raven Patrol (95 pts)", decodedV7.klondikeSummary)
+        assertEquals(listOf("Troop 358 • Raven Patrol"), decodedV7.klondikePatrolNames)
+        assertEquals("Pack 307: 18Y / 5A ✓", decodedV7.latestGateArrival)
     }
 }
 

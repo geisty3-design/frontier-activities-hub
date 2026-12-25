@@ -691,7 +691,191 @@ class ActivitiesDomainAndCodecTest {
     fun qrCodeAndOtaVersionChecksWork() {
         val matrix = QrCodeGenerator.encodeMatrix("https://hmc-bsa.org/frontier-first-aid-meet")
         assertTrue(matrix.size >= 21)
-        assertTrue(AppUpdater.isRemoteVersionNewer("v6.1.0", "6.0.0"))
-        assertFalse(AppUpdater.isRemoteVersionNewer("v6.1.0", "6.1.0"))
+        assertTrue(AppUpdater.isRemoteVersionNewer("v7.0.0", "6.1.0"))
+        assertFalse(AppUpdater.isRemoteVersionNewer("v7.0.0", "7.0.0"))
+    }
+
+    @Test
+    fun v700FlagshipEnginesOcrMapsFieldhouseAndWatchDispatchWorkCleanly() {
+        val base = ActivitiesSeedAndCodec.createCleanBaselineState()
+        val fallAct = base.activities.first()
+
+        // 1. Volunteer Shift Board & 1-Tap Claim Approval into Ad-Hoc Support Team
+        val vbCode = V700CommandSuite.generateVolunteerBoardCode()
+        assertTrue(vbCode.startsWith("VB") && vbCode.length == 10)
+        val vbUrl = V700CommandSuite.buildVolunteerBoardJoinUrl(
+            "https://frontier-activities-hub-160011858577.us-east1.run.app/",
+            vbCode,
+        )
+        assertEquals("https://frontier-activities-hub-160011858577.us-east1.run.app/?volunteerBoard=$vbCode", vbUrl)
+
+        val claim = VolunteerShiftClaim(
+            id = "cl-101",
+            shiftId = "sh-health",
+            shiftTitle = "Designated Event Health Officer & First Aid Tent",
+            volunteerName = "Casey Medic",
+            unitAffiliation = "Troop 358",
+            credentialTagsCsv = "YPT, EMT_WFA",
+            yptExpirationDate = "2028-10-31",
+            contactNote = "casey.medic@example.org",
+        )
+        val withClaimState = base.copy(
+            volunteerShiftBoard = base.volunteerShiftBoard.copy(
+                boardCode = vbCode,
+                isOpen = true,
+                pendingClaims = listOf(claim),
+            )
+        )
+        val approvedState = V700CommandSuite.approveVolunteerClaimIntoTeam(withClaimState, claim, fallAct.id)
+        val addedMember = approvedState.teamMembers.first { it.name == "Casey Medic" }
+        assertEquals("Ch 3 Medical", addedMember.radioChannel)
+        assertTrue(addedMember.credentialTags.contains("EMT_WFA"))
+        assertEquals(1, approvedState.volunteerShiftBoard.shifts.first { it.id == "sh-health" }.filledCount)
+
+        // 2. Klondike Derby 14-Point Sled + Town Checkpoints + Sprint Bonus Standings
+        val klRuns = listOf(
+            KlondikePatrolRun(
+                id = "kl-1",
+                unitLabel = "Troop 358",
+                patrolName = "Raven Patrol",
+                sledInspectionPoints = 28,
+                townSkillPoints = mapOf("Town 1: Skagway First Aid" to 19, "Town 2: Chilkoot Knots & Lashings" to 18),
+                goldNuggetsBonus = 15,
+                sledRaceElapsedSec = 132,
+            ),
+            KlondikePatrolRun(
+                id = "kl-2",
+                unitLabel = "Troop 585",
+                patrolName = "Timberwolf Patrol",
+                sledInspectionPoints = 26,
+                townSkillPoints = mapOf("Town 1: Skagway First Aid" to 17, "Town 2: Chilkoot Knots & Lashings" to 16),
+                goldNuggetsBonus = 12,
+                sledRaceElapsedSec = 155,
+            ),
+        )
+        val klStandings = V700CommandSuite.computeKlondikeStandings(klRuns)
+        assertEquals("Raven Patrol", klStandings.first().patrolName)
+        assertEquals(95, klStandings.first().totalPoints) // 28 + 37 + 15 + 15 sprint 1st-place bonus
+        assertEquals("02:12", V700CommandSuite.formatElapsedMmSs(132))
+
+        // 3. Cub Spring Raingutter Regatta Double-Elimination Bracket Engine
+        val regattaInit = CubSpringDerbyState(
+            eventMode = SpringEventMode.RAINGUTTER_REGATTA,
+            entries = (1..4).map { idx ->
+                SpringCraftEntry("sp-$idx", "B-10$idx", "Pack 307", "Wolf")
+            },
+        )
+        val r1 = V700CommandSuite.generateNextDoubleEliminationRound(regattaInit)
+        assertEquals(2, r1.matches.size)
+        val r1Scored = V700CommandSuite.recordSpringMatchWinner(
+            V700CommandSuite.recordSpringMatchWinner(r1, 1, "B-101"),
+            2,
+            "B-103",
+        )
+        val r2 = V700CommandSuite.generateNextDoubleEliminationRound(r1Scored)
+        assertEquals(4, r2.matches.size) // 1 Winners match (101 vs 103) + 1 Consolation match (102 vs 104)
+        assertTrue(r2.matches.any { it.bracketSide == "CONSOLATION" })
+
+        // 4. Two-Way Unit Gate Check-In & Post-Event Unit AAR Survey
+        val gateSub = UnitBoardSubmission(
+            id = "sub-gate-1",
+            submissionType = UnitBoardSubmissionType.GATE_CHECKIN,
+            unitLabel = "Pack 307",
+            youthCount = 18,
+            adultCount = 5,
+            dietarySummary = "2 Gluten-Free",
+        )
+        val aarSub = UnitBoardSubmission(
+            id = "sub-aar-1",
+            submissionType = UnitBoardSubmissionType.UNIT_AAR,
+            unitLabel = "Pack 307",
+            ratingStars = 5,
+            aarKeep = "Scouts loved Archery & BB stations",
+            aarFix = "Open second check-in lane at 8:00 AM",
+        )
+        val afterGate = V700CommandSuite.applyUnitBoardSubmissionToState(approvedState, fallAct.id, gateSub)
+        val afterAar = V700CommandSuite.applyUnitBoardSubmissionToState(afterGate, fallAct.id, aarSub)
+        val updatedFall = afterAar.activities.first { it.id == fallAct.id }
+        assertEquals(18, updatedFall.checkedInYouth)
+        assertEquals(5, updatedFall.checkedInAdults)
+        assertTrue(updatedFall.aarKeep.contains("Pack 307 ★★★★★"))
+        assertTrue(updatedFall.aarFix.contains("Open second check-in lane"))
+
+        // 5. Offline On-Device Receipt & Scorecard OCR Parsers
+        val sampleReceiptText = """
+            HAWK MOUNTAIN SCOUT SHOP
+            5027 Pottsville Pike, Reading PA
+            Date: 10/14/2027
+            Invoice #INV-4821
+            150x Fall Event Patches   225.00
+            SUBTOTAL                  225.00
+            TAX                         0.00
+            GRAND TOTAL              $225.00
+        """.trimIndent()
+        val ocrReceipt = OcrReceiptAndScoreScanner.parseReceiptOcrText(sampleReceiptText)
+        assertEquals("HAWK MOUNTAIN SCOUT SHOP", ocrReceipt.merchantPayee)
+        assertEquals("2027-10-14", ocrReceipt.isoDate)
+        assertEquals(225.00, ocrReceipt.amountUsd, 0.01)
+        assertEquals("INV-4821", ocrReceipt.receiptRef)
+        assertEquals("Patches/Awards", ocrReceipt.suggestedCategory)
+
+        val sampleTimerText = "Heat 4 Lanes: 3.041  3.089  3.115  3.204"
+        val ocrTimer = OcrReceiptAndScoreScanner.parseScorecardOcrText(sampleTimerText)
+        assertEquals("DERBY_TIMER", ocrTimer.detectedMode)
+        assertEquals("3.041, 3.089, 3.115, 3.204", ocrTimer.formattedDerbyTimerLine)
+
+        // 6. Real-World Trailhead GPS, Satellite URL & Emergency ER Navigation
+        val hmsrGps = V700CommandSuite.lookupVenueGps("ven-hmsr")
+        assertEquals(40.5831, hmsrGps.hqLat, 0.001)
+        val (pinLat, pinLon) = V700CommandSuite.interpolatePinGps(hmsrGps, 0.50f, 0.50f)
+        assertEquals(hmsrGps.hqLat, pinLat, 0.0001)
+        assertEquals(hmsrGps.hqLon, pinLon, 0.0001)
+        assertTrue(V700CommandSuite.buildGoogleMapsSatelliteUrl(pinLat, pinLon).contains("basemap=satellite"))
+        assertTrue(V700CommandSuite.buildHospitalErTurnByTurnUrl(hmsrGps).contains("travelmode=driving"))
+
+        // 7. Master Council & Roundtable Binder + Two-Way Frontier Fieldhouse Bridge + Codec Round-Trip
+        val binder = V700CommandSuite.buildMasterCouncilRoundtableBinder(afterAar, updatedFall, LocalDate.of(2026, 12, 25))
+        assertTrue(binder.contains("SECTION 1"))
+        assertTrue(binder.contains("Linda Preston"))
+
+        val sampleFieldhouseJson = """
+            {
+              "schemaVersion": 3,
+              "frontierOnlyFilter": true,
+              "units": [
+                {"id": "pack-999", "name": "Pack 999", "unitType": "Pack"}
+              ],
+              "districtActivities": [],
+              "milestones": []
+            }
+        """.trimIndent()
+        val fhMerged = FieldhouseBridgeManager.mergeWithFieldhousePayload(
+            afterAar.copy(klondikeDerby = afterAar.klondikeDerby.copy(patrolRuns = klRuns), cubSpringDerby = r2),
+            sampleFieldhouseJson,
+        )
+        assertTrue(fhMerged.updatedActivitiesState.frontierUnits.any { it.unitLabel == "Pack 999" })
+        assertTrue(fhMerged.updatedFieldhousePayloadJson.contains("fah-sync-cub_fall-2027"))
+
+        // 8. Watch v7.0.0 Tactical Dispatch & Klondike Wrist Stopwatch Commands + Full JSON Round-Trip
+        val dispCmd = com.chadgeist.frontieractivities.wearsync.PhoneWearSyncManager.applyWatchCommandToState(
+            fhMerged.updatedActivitiesState,
+            """{"action":"SEND_TACTICAL_DISPATCH","kind":"MEDICAL_NEEDED","zone":"Station 2","speakPa":true}""",
+        )
+        assertTrue(dispCmd.stateChanged)
+        assertEquals(1, dispCmd.updatedState.tacticalDispatches.size)
+        assertTrue(dispCmd.paAnnouncementToSpeak!!.contains("Channel 3 Medical"))
+
+        val klCmd = com.chadgeist.frontieractivities.wearsync.PhoneWearSyncManager.applyWatchCommandToState(
+            dispCmd.updatedState,
+            """{"action":"LOG_KLONDIKE_SPRINT","elapsedSec":118,"patrolLabel":"Troop 585 • Timberwolf Patrol"}""",
+        )
+        assertEquals(118, klCmd.updatedState.klondikeDerby.patrolRuns.first { it.patrolName == "Timberwolf Patrol" }.sledRaceElapsedSec)
+
+        val encoded = ActivitiesSeedAndCodec.encodeToJson(klCmd.updatedState)
+        val decoded = ActivitiesSeedAndCodec.decodeFromJson(encoded)
+        assertEquals(2, decoded.klondikeDerby.patrolRuns.size)
+        assertEquals(4, decoded.cubSpringDerby.matches.size)
+        assertEquals(1, decoded.tacticalDispatches.size)
+        assertEquals(vbCode, decoded.volunteerShiftBoard.boardCode)
     }
 }
