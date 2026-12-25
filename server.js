@@ -35,11 +35,13 @@ const server = http.createServer((req, res) => {
 
   if (pathname === '/api/health') {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-    res.end(JSON.stringify({ status: 'ok', app: 'Frontier Activities Hub', version: '7.1.0' }));
+    res.end(JSON.stringify({ status: 'ok', app: 'Frontier Activities Hub', version: '7.2.0' }));
     return;
   }
 
   if (pathname === '/api/maps-config') {
+    const rawClientId = process.env.GOOGLE_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID || '';
+    const googleClientId = rawClientId.startsWith('YOUR_CLIENT_ID') ? '' : rawClientId;
     res.writeHead(200, {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
@@ -47,7 +49,7 @@ const server = http.createServer((req, res) => {
     res.end(JSON.stringify({
       apiKey: process.env.GOOGLE_MAPS_CLIENT_KEY || '',
       mapId: process.env.GOOGLE_MAPS_MAP_ID || 'DEMO_MAP_ID',
-      googleClientId: process.env.GOOGLE_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID || '',
+      googleClientId,
     }));
     return;
   }

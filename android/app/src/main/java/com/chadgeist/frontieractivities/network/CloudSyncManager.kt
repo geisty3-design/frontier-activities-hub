@@ -173,7 +173,7 @@ object CloudSyncManager {
             put("fields", JSONObject().apply {
                 put("ownerId", JSONObject().put("stringValue", uid))
                 put("payloadJson", JSONObject().put("stringValue", ActivitiesSeedAndCodec.encodeToJson(state)))
-                put("schemaVersion", JSONObject().put("integerValue", "5"))
+                put("schemaVersion", JSONObject().put("integerValue", "6"))
                 put("updatedAt", JSONObject().put("stringValue", Instant.now().toString()))
             })
         }
@@ -296,16 +296,21 @@ object CloudSyncManager {
         fetchFreshIdTokenBlocking(context)
 
     fun mergeWorkspaces(local: ActivitiesHubState, remote: ActivitiesHubState): ActivitiesHubState {
-        val preferRemoteScalar = remote.updatedAtEpochMs > local.updatedAtEpochMs
-        val primary = if (preferRemoteScalar) remote else local
-        val secondary = if (preferRemoteScalar) local else remote
+        val normLocal = ActivitiesSeedAndCodec.migrateToUserOnlyV6(local)
+        val normRemote = ActivitiesSeedAndCodec.migrateToUserOnlyV6(remote)
+        val preferRemoteScalar = normRemote.updatedAtEpochMs > normLocal.updatedAtEpochMs
+        val primary = if (preferRemoteScalar) normRemote else normLocal
+        val secondary = if (preferRemoteScalar) normLocal else normRemote
+
+        val unionDeletedIds = (primary.deletedActivityIds + secondary.deletedActivityIds).distinct()
+        val deletedSet = unionDeletedIds.toSet()
 
         val mergedContacts = ActivitiesSeedAndCodec.mergeAndEnrichLeadershipContacts(
             (primary.leadershipContacts + secondary.leadershipContacts).distinctBy { it.id }
         )
         val secondaryActById = secondary.activities.associateBy { it.id }
         val primaryActIds = primary.activities.map { it.id }.toSet()
-        val mergedActivities = primary.activities.map { p ->
+        val mergedActivities = (primary.activities.map { p ->
             val s = secondaryActById[p.id]
             if (s == null) p else p.copy(
                 targetDate = p.targetDate.ifBlank { s.targetDate },
@@ -326,8 +331,10 @@ object CloudSyncManager {
                 aarKeep = p.aarKeep.ifBlank { s.aarKeep },
                 aarFix = p.aarFix.ifBlank { s.aarFix },
                 aarNotes = p.aarNotes.ifBlank { s.aarNotes },
+                googleCalendarEventId = p.googleCalendarEventId.ifBlank { s.googleCalendarEventId },
             )
-        } + secondary.activities.filterNot { it.id in primaryActIds }
+        } + secondary.activities.filterNot { it.id in primaryActIds })
+            .filterNot { it.id in deletedSet }
         val mergedTeam = (primary.teamMembers + secondary.teamMembers).distinctBy { it.id }
         val mergedUnits = (primary.frontierUnits + secondary.frontierUnits).distinctBy { it.unitLabel.lowercase() }
         val mergedScores = (primary.firstAidMeet.patrolScores + secondary.firstAidMeet.patrolScores).distinctBy { it.id }
@@ -381,7 +388,8 @@ object CloudSyncManager {
             .take(30)
 
         return primary.copy(
-            schemaVersion = 5,
+            schemaVersion = 6,
+            deletedActivityIds = unionDeletedIds,
             leadershipContacts = mergedContacts,
             frontierUnits = mergedUnits,
             activities = mergedActivities,

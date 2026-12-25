@@ -15,28 +15,26 @@ class ActivitiesDomainAndCodecTest {
     @Test
     fun cleanBaselineMatchesHawkMountainCouncilPdfTracksAndV400Assets() {
         val state = ActivitiesSeedAndCodec.createCleanBaselineState()
-        assertEquals(5, state.schemaVersion)
+        assertEquals(6, state.schemaVersion)
         assertEquals("Chad D. Geist", state.profile.name)
         assertEquals("14690091", state.profile.bsaId)
         assertEquals("District Activities Lead", state.profile.roleTitle)
-        assertEquals(5, state.activities.size)
-        assertEquals(7, state.frontierUnits.size)
-        assertEquals(6, state.gearTotes.size)
+
+        // v7.2.0 User-Only Baseline: zero pre-seeded events, units, gear totes, orders, day camp roles, or actions
+        assertTrue(state.activities.isEmpty())
+        assertTrue(state.frontierUnits.isEmpty())
+        assertTrue(state.gearTotes.isEmpty())
+        assertTrue(state.procurementItems.isEmpty())
+        assertTrue(state.dayCampSupport.isEmpty())
+        assertTrue(state.actionItems.isEmpty())
+        assertTrue(state.deletedActivityIds.isEmpty())
+
+        // Official reference directories & leadership contacts remain ready
+        assertTrue(state.leadershipContacts.size >= 21)
         assertEquals(12, state.medicalScenarios.size)
         assertEquals(4, state.venueDirectory.size)
-        assertEquals(4, state.procurementItems.size)
         assertTrue(state.venueMapPins.size >= 14)
 
-        val cubEvents = state.activities.filter { it.track == ActivityTrack.CUB_SCOUTS }
-        val bsaEvents = state.activities.filter { it.track == ActivityTrack.SCOUTS_BSA }
-        val dayCampEvents = state.activities.filter { it.track == ActivityTrack.DAY_CAMP }
-
-        assertEquals(3, cubEvents.size)
-        assertEquals(1, bsaEvents.size)
-        assertEquals(1, dayCampEvents.size)
-
-        // Clean baseline: zero fake dates, zero fake scores, zero fake derby cars, zero fake incidents
-        assertTrue(state.activities.all { it.targetDate.isBlank() })
         assertTrue(state.firstAidMeet.patrolScores.isEmpty())
         assertTrue(state.derbyAndCheckIn.derbyCars.isEmpty())
         assertTrue(state.derbyAndCheckIn.perfectNHeats.isEmpty())
@@ -161,8 +159,19 @@ class ActivitiesDomainAndCodecTest {
         assertFalse(outcome.dietarySummary.contains("Liam"))
         assertFalse(outcome.dietarySummary.contains("SampleYouth"))
 
-        val base = ActivitiesSeedAndCodec.createCleanBaselineState()
-        val targetId = base.activities.first().id
+        val userAct = DistrictActivity(
+            id = "custom-fall-2027",
+            title = "Frontier Cub Fall Rally",
+            track = ActivityTrack.CUB_SCOUTS,
+            categoryKey = "CUSTOM",
+            cycleYear = 2027,
+            seasonLabel = "Fall",
+            targetDate = "2027-10-16",
+        )
+        val base = ActivitiesSeedAndCodec.createCleanBaselineState().copy(
+            activities = listOf(userAct),
+        )
+        val targetId = userAct.id
         val applied = V300FieldSuite.applyCsvOutcomeToState(base, targetId, outcome)
         assertTrue(applied.frontierUnits.any { it.unitLabel == "Pack 412" })
         val updatedAct = applied.activities.first { it.id == targetId }
@@ -270,8 +279,18 @@ class ActivitiesDomainAndCodecTest {
         assertTrue(joinUrl.contains("judgeRoom=$code"))
         assertTrue(joinUrl.contains("station=Station+2"))
 
-        val initial = ActivitiesSeedAndCodec.createCleanBaselineState()
-        val fallAct = initial.activities.first()
+        val fallAct = DistrictActivity(
+            id = "custom-fall-2027",
+            title = "Cub Scout Fall Event",
+            track = ActivityTrack.CUB_SCOUTS,
+            categoryKey = "CUB_FALL",
+            cycleYear = 2027,
+            seasonLabel = "Fall",
+        )
+        val initial = ActivitiesSeedAndCodec.createCleanBaselineState().copy(
+            frontierUnits = ActivitiesSeedAndCodec.defaultFrontierUnits(),
+            activities = listOf(fallAct),
+        )
         val local = initial.copy(
             updatedAtEpochMs = 1_000L,
             activities = initial.activities.map {
@@ -315,7 +334,7 @@ class ActivitiesDomainAndCodecTest {
         val rawJson = ActivitiesSeedAndCodec.encodeToJson(merged)
         val decoded = ActivitiesSeedAndCodec.decodeFromJson(rawJson)
 
-        assertEquals(5, decoded.schemaVersion)
+        assertEquals(6, decoded.schemaVersion)
         assertEquals(code, decoded.firstAidMeet.liveRoom.roomCode)
         assertTrue(decoded.firstAidMeet.liveRoom.isOpen)
         assertEquals(1, decoded.derbyAndCheckIn.derbyCars.size)
@@ -331,7 +350,7 @@ class ActivitiesDomainAndCodecTest {
         assertEquals(390.0, yrPt.netSurplus, 0.01)
 
         val atRisk = V400CommandSuite.findAtRiskInactiveUnits(decoded)
-        assertEquals(6, atRisk.size) // 7 default units minus Pack 307 = 6 inactive
+        assertEquals(6, atRisk.size) // 7 units minus Pack 307 = 6 inactive
 
         val closeoutPdf = V400CommandSuite.buildFinancialCloseoutPdfBody(
             decoded.activities.first { it.id == fallAct.id },
@@ -390,7 +409,7 @@ class ActivitiesDomainAndCodecTest {
         }
 
         val state = ActivitiesSeedAndCodec.createCleanBaselineState()
-        val act = state.activities.first()
+        val act = ActivitiesSeedAndCodec.buildActivitiesForYear(2027).first()
         val pdfBody = V400CommandSuite.buildFinancialCloseoutPdfBody(
             activity = act,
             allExpenses = listOf(
@@ -423,7 +442,8 @@ class ActivitiesDomainAndCodecTest {
         )
         assertEquals("https://frontier-activities-hub-160011858577.us-east1.run.app/?eventBoard=$boardCode", url)
 
-        val base = ActivitiesSeedAndCodec.createCleanBaselineState()
+        val userAct = ActivitiesSeedAndCodec.buildActivitiesForYear(2027).first().copy(id = "custom-board-act")
+        val base = ActivitiesSeedAndCodec.createCleanBaselineState().copy(activities = listOf(userAct))
         val withPrivateVolunteerContact = base.copy(
             teamMembers = listOf(
                 SupportTeamMember(
@@ -517,15 +537,14 @@ class ActivitiesDomainAndCodecTest {
         assertTrue(packet.contains("Andrew Rimby"))
         assertTrue(packet.contains("Elizabeth Jane Witters"))
 
-        val src = base.activities.first().copy(
+        val src = ActivitiesSeedAndCodec.buildActivitiesForYear(2027).first().copy(
+            id = "custom-fall-2027",
             venue = "Hawk Mountain Scout Reservation (HMSR)",
             feePerYouth = 16.0,
             checkedInYouth = 52,
             aarFix = "Order 30 extra event patches\nAdd second water igloo at Archery",
         )
-        val baseWithSrc = base.copy(
-            activities = base.activities.map { if (it.id == src.id) src else it }
-        )
+        val baseWithSrc = base.copy(activities = listOf(src))
         val (carriedState, nextYrAct) = V500CommandSuite.carryForwardActivityToNextYear(baseWithSrc, src)
         assertEquals(2028, carriedState.selectedCycleYear)
         assertEquals(2028, nextYrAct.cycleYear)
@@ -575,7 +594,7 @@ class ActivitiesDomainAndCodecTest {
         val merged = CloudSyncManager.mergeWorkspaces(base, v5State.copy(updatedAtEpochMs = base.updatedAtEpochMs + 5000L))
         val encoded = ActivitiesSeedAndCodec.encodeToJson(merged)
         val decoded = ActivitiesSeedAndCodec.decodeFromJson(encoded)
-        assertEquals(5, decoded.schemaVersion)
+        assertEquals(6, decoded.schemaVersion)
         assertEquals("EBTEST2027", decoded.publicEventBoard.boardCode)
         assertTrue(decoded.publicEventBoard.isLive)
         assertEquals(1, decoded.safetyIncidents.size)
@@ -586,7 +605,18 @@ class ActivitiesDomainAndCodecTest {
 
     @Test
     fun pixelWatch4SnapshotAndTwoWayWristCommandsWorkCleanly() {
-        val base = ActivitiesSeedAndCodec.createCleanBaselineState()
+        val userAct = DistrictActivity(
+            id = "gcal-derby-2027",
+            title = "Frontier Pinewood Derby",
+            track = ActivityTrack.CUB_SCOUTS,
+            categoryKey = "PINEWOOD_DERBY",
+            cycleYear = 2027,
+            seasonLabel = "Winter",
+            targetDate = "2027-02-20",
+        )
+        val base = ActivitiesSeedAndCodec.createCleanBaselineState().copy(
+            activities = listOf(userAct),
+        )
         val cars = (1..4).map { idx ->
             DerbyCarEntry("c-$idx", "${300 + idx}", "Pack 307", "Wolf", 4.99, true)
         }
@@ -692,14 +722,24 @@ class ActivitiesDomainAndCodecTest {
     fun qrCodeAndOtaVersionChecksWork() {
         val matrix = QrCodeGenerator.encodeMatrix("https://hmc-bsa.org/frontier-first-aid-meet")
         assertTrue(matrix.size >= 21)
-        assertTrue(AppUpdater.isRemoteVersionNewer("v7.1.0", "7.0.0"))
-        assertFalse(AppUpdater.isRemoteVersionNewer("v7.1.0", "7.1.0"))
+        assertTrue(AppUpdater.isRemoteVersionNewer("v7.2.0", "7.1.0"))
+        assertFalse(AppUpdater.isRemoteVersionNewer("v7.2.0", "7.2.0"))
     }
 
     @Test
     fun v700FlagshipEnginesOcrMapsFieldhouseAndWatchDispatchWorkCleanly() {
-        val base = ActivitiesSeedAndCodec.createCleanBaselineState()
-        val fallAct = base.activities.first()
+        val fallAct = DistrictActivity(
+            id = "custom-fall-2027",
+            title = "Cub Scout Fall Event",
+            track = ActivityTrack.CUB_SCOUTS,
+            categoryKey = "CUB_FALL",
+            cycleYear = 2027,
+            seasonLabel = "Fall",
+            targetDate = "2027-10-16",
+        )
+        val base = ActivitiesSeedAndCodec.createCleanBaselineState().copy(
+            activities = listOf(fallAct),
+        )
 
         // 1. Volunteer Shift Board & 1-Tap Claim Approval into Ad-Hoc Support Team
         val vbCode = V700CommandSuite.generateVolunteerBoardCode()
@@ -878,5 +918,106 @@ class ActivitiesDomainAndCodecTest {
         assertEquals(4, decoded.cubSpringDerby.matches.size)
         assertEquals(1, decoded.tacticalDispatches.size)
         assertEquals(vbCode, decoded.volunteerShiftBoard.boardCode)
+    }
+
+    @Test
+    fun v720UserOnlyMigrationTombstonesAndGoogleCalendarSyncWorkCleanly() {
+        // 1. Simulate a pre-v7.2.0 (schemaVersion = 5) workspace with 5 seeded events where user only edited 1 + added 1 custom event
+        val legacySeeded = ActivitiesSeedAndCodec.buildActivitiesForYear(2027).map { act ->
+            if (act.id == "cub-pinewood-2027") {
+                act.copy(targetDate = "2027-02-20", venue = "Hamburg Fieldhouse")
+            } else {
+                act
+            }
+        }
+        val customUserEvent = DistrictActivity(
+            id = "custom-999",
+            title = "Frontier OA Ice Cream Social",
+            track = ActivityTrack.SCOUTS_BSA,
+            categoryKey = "CUSTOM",
+            cycleYear = 2027,
+            seasonLabel = "Summer",
+            targetDate = "2027-07-14",
+        )
+        val legacyV5 = ActivitiesSeedAndCodec.createCleanBaselineState().copy(
+            schemaVersion = 5,
+            activities = legacySeeded + customUserEvent,
+            frontierUnits = ActivitiesSeedAndCodec.defaultFrontierUnits(),
+            gearTotes = ActivitiesSeedAndCodec.defaultGearTotes(),
+            procurementItems = V400CommandSuite.defaultProcurementItems(),
+        )
+
+        val migrated = ActivitiesSeedAndCodec.migrateToUserOnlyV6(legacyV5)
+        assertEquals(6, migrated.schemaVersion)
+        // Untouched 4 seeded events stripped; user-edited cub-pinewood-2027 + custom-999 preserved!
+        assertEquals(listOf("cub-pinewood-2027", "custom-999"), migrated.activities.map { it.id })
+        assertTrue(migrated.frontierUnits.isEmpty())
+        assertTrue(migrated.gearTotes.isEmpty())
+        assertTrue(migrated.procurementItems.isEmpty())
+        assertTrue(migrated.deletedActivityIds.contains("cub-fall-2027"))
+
+        // 2. Empty activities array survives JSON encode -> decode without resurrecting defaults
+        val cleared = migrated.copy(
+            activities = emptyList(),
+            deletedActivityIds = (migrated.deletedActivityIds + listOf("cub-pinewood-2027", "custom-999")).distinct(),
+        )
+        val decodedEmpty = ActivitiesSeedAndCodec.decodeFromJson(ActivitiesSeedAndCodec.encodeToJson(cleared))
+        assertTrue(decodedEmpty.activities.isEmpty())
+
+        // 3. Tombstones prevent CloudSyncManager.mergeWorkspaces from resurrecting deleted events
+        val mergedAfterDelete = CloudSyncManager.mergeWorkspaces(
+            local = decodedEmpty.copy(updatedAtEpochMs = 5_000L),
+            remote = migrated.copy(updatedAtEpochMs = 4_000L),
+        )
+        assertTrue(mergedAfterDelete.activities.isEmpty())
+
+        // 4. Google Calendar .ics parser + deduplicating sync engine
+        val sampleIcs = """
+            BEGIN:VCALENDAR
+            VERSION:2.0
+            BEGIN:VEVENT
+            UID:frontier-derby-2027@google.com
+            DTSTART;VALUE=DATE:20270306
+            SUMMARY:Frontier District Pinewood Derby
+            LOCATION:Kutztown Elementary Gym
+            DESCRIPTION:Weigh-in starts at 8:30 AM
+            END:VEVENT
+            BEGIN:VEVENT
+            UID:frontier-fa-2027@google.com
+            DTSTART:20271016T130000Z
+            SUMMARY:Scouts BSA Fall First Aid
+              Meet
+            LOCATION:Hawk Mountain Scout Reservation
+            END:VEVENT
+            BEGIN:VEVENT
+            UID:frontier-dc-2027@google.com
+            DTSTART;VALUE=DATE:20270621
+            SUMMARY:Frontier Twilight Day Camp
+            LOCATION:Cabela's Field
+            END:VEVENT
+            END:VCALENDAR
+        """.trimIndent()
+
+        val parsedIcs = GoogleCalendarSyncHelper.parseIcsEvents(sampleIcs)
+        assertEquals(3, parsedIcs.size)
+        assertEquals(ActivityTrack.CUB_SCOUTS, parsedIcs[0].suggestedTrack)
+        assertEquals("2027-03-06", parsedIcs[0].startIsoDate)
+        assertEquals(ActivityTrack.DAY_CAMP, parsedIcs[1].suggestedTrack)
+        assertEquals("Scouts BSA Fall First Aid Meet", parsedIcs[2].title)
+        assertEquals(ActivityTrack.SCOUTS_BSA, parsedIcs[2].suggestedTrack)
+
+        val (syncedOnce, count1) = GoogleCalendarSyncHelper.syncCalendarEventsIntoState(decodedEmpty, parsedIcs)
+        assertEquals(3, count1)
+        assertEquals(3, syncedOnce.activities.size)
+
+        // Mark a checklist item done on synced event, then re-sync: no duplicates & user edits preserved!
+        val withCheckedTask = syncedOnce.copy(
+            activities = syncedOnce.activities.mapIndexed { idx, act ->
+                if (idx == 0) act.copy(checkedInYouth = 44) else act
+            }
+        )
+        val (syncedTwice, _) = GoogleCalendarSyncHelper.syncCalendarEventsIntoState(withCheckedTask, parsedIcs)
+        assertEquals(3, syncedTwice.activities.size)
+        assertEquals(44, syncedTwice.activities.first().checkedInYouth)
     }
 }

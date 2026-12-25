@@ -1077,7 +1077,30 @@ fun FrontierPixelWatch4App() {
             }
 
             // 6. Trailhead Gate Headcount Clicker (Zero PII — Cub Scouts, Scouts BSA, Day Camp)
-            if (focusedAct != null && activeOrgFilter in setOf("CUB_SCOUTS", "SCOUTS_BSA", "DAY_CAMP", "ALL")) {
+            if (focusedAct == null && activeOrgFilter in setOf("CUB_SCOUTS", "SCOUTS_BSA", "DAY_CAMP", "ALL")) {
+                item {
+                    WatchDeckCard(
+                        eyebrow = "📅 YOUR EVENTS & GOOGLE CAL",
+                        accent = WatchAmber,
+                    ) {
+                        Text(
+                            text = "No events in this section yet",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = WatchTextPrimary,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text(
+                            text = "Add events or sync Google Calendar on your Pixel phone, then tap ↻ Sync Phone.",
+                            fontSize = 10.sp,
+                            color = WatchTextMuted,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            } else if (focusedAct != null && activeOrgFilter in setOf("CUB_SCOUTS", "SCOUTS_BSA", "DAY_CAMP", "ALL")) {
                 item {
                     WatchDeckCard(
                         eyebrow = "⛺ GATE HEADCOUNT CLICKER",

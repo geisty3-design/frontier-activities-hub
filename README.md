@@ -8,6 +8,19 @@ Built for **Chad D. Geist** (`BSA ID: 14690091`) • **Frontier District, Hawk M
 
 ---
 
+## What's New in v7.2.0 — User-Only Events & First-Class Google Calendar Sync (Pixel Phone, Pixel Watch 4 & Web HQ)
+
+Clears all pre-seeded / placeholder events and operational sample data so your app only contains events and records **you create or sync in from your Google Calendar**:
+
+1. **Zero Pre-Seeded Events & User-Only Baseline (`schemaVersion = 6`):** Fresh installs and existing workspaces automatically migrate (`v5 → v6`) to strip untouched pre-seeded template events, sample Packs/Troops, sample gear totes, sample Scout Shop orders, and sample Day Camp roles — **while 100% preserving** any custom events, Google Calendar events, or events where you entered a date, venue, fee, check-in, note, or completed task (along with your official Beaver Family Service Center `(610) 926-3406` & Frontier District Committee leadership directory).
+2. **First-Class Google Calendar Sync (`📅 Sync Google Calendar`):**
+   - **Pixel Phone (`READ_CALENDAR` + `CalendarContract`):** Pick one or more on-device Google Calendars, filter by keyword, auto-classify or override event tracks (`Cub Scouts`, `Scouts BSA`, `Day Camp`), enable **Auto-Sync on App Launch**, or import any RFC 5545 `.ics` file / pasted feed with zero duplicates (`googleCalendarEventId`).
+   - **Web & Gym-TV HQ (Client-Side GSI OAuth 2.0):** Connect directly to Google Calendar (`calendar.calendarlist.readonly` + `calendar.events.readonly`), choose calendars & date windows, or import `.ics` feeds straight into your synced Cloud workspace.
+3. **Permanent Deletion Tombstones (`deletedActivityIds`) & `Clear All Events`:** Every event can be permanently deleted (or cleared in bulk via **`🗑 Clear All Events`**) without Cloud Sync or Watch Bluetooth Sync ever resurrecting removed events.
+4. **Pixel Watch 4 Clean Wrist Sync (`v7.2.0`):** Strips legacy fallback stub events on your wrist and shows a clean empty-state prompt whenever a section has no user/calendar events yet.
+
+---
+
 ## What's New in v7.1.0 — Decluttered 5-Organization Workspace Architecture (Pixel Phone, Pixel Watch 4 & Web HQ)
 
 Separates every Scouting organization into its own crisp, uncluttered workspace so nothing feels crowded on your Pixel phone, your Pixel Watch 4 rotary crown, or the live Web HQ:

@@ -1,0 +1,485 @@
+package com.chadgeist.frontieractivities.util
+
+import android.Manifest
+import android.content.ContentUris
+import android.content.Context
+import android.content.pm.PackageManager
+import android.provider.CalendarContract
+import androidx.core.content.ContextCompat
+import com.chadgeist.frontieractivities.model.ActivitiesDomainLogic
+import com.chadgeist.frontieractivities.model.ActivitiesHubState
+import com.chadgeist.frontieractivities.model.ActivityTrack
+import com.chadgeist.frontieractivities.model.ChecklistTask
+import com.chadgeist.frontieractivities.model.DateLockStatus
+import com.chadgeist.frontieractivities.model.DistrictActivity
+import java.security.MessageDigest
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZoneOffset
+
+data class DeviceGoogleCalendar(
+    val id: Long,
+    val displayName: String,
+    val accountName: String,
+    val accountType: String,
+    val isPrimary: Boolean,
+)
+
+data class ExternalCalendarEvent(
+    val uid: String,
+    val title: String,
+    val startIsoDate: String,
+    val location: String = "",
+    val description: String = "",
+    val calendarName: String = "",
+    val suggestedTrack: String = ActivityTrack.CUB_SCOUTS,
+)
+
+object GoogleCalendarSyncHelper {
+
+    private const val PREFS_NAME = "frontier_gcal_sync_prefs"
+    private const val KEY_AUTO_SYNC = "auto_sync_enabled"
+    private const val KEY_SELECTED_CAL_IDS = "selected_calendar_ids"
+    private const val KEY_KEYWORD_FILTER = "keyword_filter"
+
+    fun hasReadCalendarPermission(context: Context): Boolean {
+        return ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.READ_CALENDAR,
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    fun isAutoSyncEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_AUTO_SYNC, false)
+
+    fun setAutoSyncEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_AUTO_SYNC, enabled)
+            .apply()
+    }
+
+    fun getSavedCalendarIds(context: Context): Set<Long> {
+        val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getStringSet(KEY_SELECTED_CAL_IDS, emptySet())
+            .orEmpty()
+        return raw.mapNotNull { it.toLongOrNull() }.toSet()
+    }
+
+    fun setSavedCalendarIds(context: Context, ids: Set<Long>) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putStringSet(KEY_SELECTED_CAL_IDS, ids.map { it.toString() }.toSet())
+            .apply()
+    }
+
+    fun getSavedKeywordFilter(context: Context): String =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_KEYWORD_FILTER, "")
+            .orEmpty()
+
+    fun setSavedKeywordFilter(context: Context, filter: String) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_KEYWORD_FILTER, filter.trim())
+            .apply()
+    }
+
+    fun listDeviceCalendars(context: Context): List<DeviceGoogleCalendar> {
+        if (!hasReadCalendarPermission(context)) return emptyList()
+        val projection = arrayOf(
+            CalendarContract.Calendars._ID,
+            CalendarContract.Calendars.CALENDAR_DISPLAY_NAME,
+            CalendarContract.Calendars.ACCOUNT_NAME,
+            CalendarContract.Calendars.ACCOUNT_TYPE,
+            CalendarContract.Calendars.IS_PRIMARY,
+            CalendarContract.Calendars.VISIBLE,
+        )
+        val out = mutableListOf<DeviceGoogleCalendar>()
+        runCatching {
+            context.contentResolver.query(
+                CalendarContract.Calendars.CONTENT_URI,
+                projection,
+                null,
+                null,
+                null,
+            )?.use { cursor ->
+                val idxId = cursor.getColumnIndex(CalendarContract.Calendars._ID)
+                val idxName = cursor.getColumnIndex(CalendarContract.Calendars.CALENDAR_DISPLAY_NAME)
+                val idxAcct = cursor.getColumnIndex(CalendarContract.Calendars.ACCOUNT_NAME)
+                val idxType = cursor.getColumnIndex(CalendarContract.Calendars.ACCOUNT_TYPE)
+                val idxPrimary = cursor.getColumnIndex(CalendarContract.Calendars.IS_PRIMARY)
+                while (cursor.moveToNext()) {
+                    val id = if (idxId >= 0) cursor.getLong(idxId) else continue
+                    val name = (if (idxName >= 0) cursor.getString(idxName) else null)?.trim().orEmpty()
+                    val acct = (if (idxAcct >= 0) cursor.getString(idxAcct) else null)?.trim().orEmpty()
+                    val type = (if (idxType >= 0) cursor.getString(idxType) else null)?.trim().orEmpty()
+                    val primary = idxPrimary >= 0 && cursor.getInt(idxPrimary) == 1
+                    if (name.isNotBlank()) {
+                        out += DeviceGoogleCalendar(
+                            id = id,
+                            displayName = name,
+                            accountName = acct,
+                            accountType = type,
+                            isPrimary = primary,
+                        )
+                    }
+                }
+            }
+        }
+        return out.sortedWith(
+            compareByDescending<DeviceGoogleCalendar> { it.accountType == "com.google" }
+                .thenByDescending { it.isPrimary }
+                .thenBy { it.displayName.lowercase() }
+        )
+    }
+
+    fun queryCalendarEvents(
+        context: Context,
+        calendarIds: Set<Long>,
+        monthsBack: Long = 1L,
+        monthsForward: Long = 24L,
+        keywordFilter: String = "",
+        fallbackTrack: String = ActivityTrack.CUB_SCOUTS,
+    ): List<ExternalCalendarEvent> {
+        if (!hasReadCalendarPermission(context) || calendarIds.isEmpty()) return emptyList()
+        val zone = ZoneId.systemDefault()
+        val startMs = LocalDate.now().minusMonths(monthsBack).atStartOfDay(zone).toInstant().toEpochMilli()
+        val endMs = LocalDate.now().plusMonths(monthsForward).atStartOfDay(zone).toInstant().toEpochMilli()
+
+        val builder = CalendarContract.Instances.CONTENT_URI.buildUpon()
+        ContentUris.appendId(builder, startMs)
+        ContentUris.appendId(builder, endMs)
+
+        val projection = arrayOf(
+            CalendarContract.Instances.EVENT_ID,
+            CalendarContract.Instances.TITLE,
+            CalendarContract.Instances.BEGIN,
+            CalendarContract.Instances.ALL_DAY,
+            CalendarContract.Instances.EVENT_LOCATION,
+            CalendarContract.Instances.DESCRIPTION,
+            CalendarContract.Instances.CALENDAR_ID,
+            CalendarContract.Instances.CALENDAR_DISPLAY_NAME,
+            CalendarContract.Instances._SYNC_ID,
+        )
+
+        val needle = keywordFilter.trim().lowercase()
+        val results = linkedMapOf<String, ExternalCalendarEvent>()
+
+        runCatching {
+            context.contentResolver.query(
+                builder.build(),
+                projection,
+                null,
+                null,
+                "${CalendarContract.Instances.BEGIN} ASC",
+            )?.use { cursor ->
+                val idxEventId = cursor.getColumnIndex(CalendarContract.Instances.EVENT_ID)
+                val idxTitle = cursor.getColumnIndex(CalendarContract.Instances.TITLE)
+                val idxBegin = cursor.getColumnIndex(CalendarContract.Instances.BEGIN)
+                val idxAllDay = cursor.getColumnIndex(CalendarContract.Instances.ALL_DAY)
+                val idxLoc = cursor.getColumnIndex(CalendarContract.Instances.EVENT_LOCATION)
+                val idxDesc = cursor.getColumnIndex(CalendarContract.Instances.DESCRIPTION)
+                val idxCalId = cursor.getColumnIndex(CalendarContract.Instances.CALENDAR_ID)
+                val idxCalName = cursor.getColumnIndex(CalendarContract.Instances.CALENDAR_DISPLAY_NAME)
+                val idxSyncId = cursor.getColumnIndex(CalendarContract.Instances._SYNC_ID)
+
+                while (cursor.moveToNext()) {
+                    val calId = if (idxCalId >= 0) cursor.getLong(idxCalId) else continue
+                    if (calId !in calendarIds) continue
+
+                    val title = (if (idxTitle >= 0) cursor.getString(idxTitle) else null)?.trim().orEmpty()
+                    if (title.isBlank()) continue
+
+                    val beginMs = if (idxBegin >= 0) cursor.getLong(idxBegin) else 0L
+                    if (beginMs <= 0L) continue
+                    val isAllDay = idxAllDay >= 0 && cursor.getInt(idxAllDay) == 1
+                    val isoDate = Instant.ofEpochMilli(beginMs)
+                        .atZone(if (isAllDay) ZoneOffset.UTC else zone)
+                        .toLocalDate()
+                        .toString()
+
+                    val location = (if (idxLoc >= 0) cursor.getString(idxLoc) else null)?.trim().orEmpty()
+                    val desc = (if (idxDesc >= 0) cursor.getString(idxDesc) else null)?.trim().orEmpty()
+                    val calName = (if (idxCalName >= 0) cursor.getString(idxCalName) else null)?.trim().orEmpty()
+                    val syncId = (if (idxSyncId >= 0) cursor.getString(idxSyncId) else null)?.trim().orEmpty()
+                    val eventId = if (idxEventId >= 0) cursor.getLong(idxEventId) else 0L
+
+                    if (needle.isNotBlank()) {
+                        val hay = "$title $location $desc $calName".lowercase()
+                        if (!hay.contains(needle)) continue
+                    }
+
+                    val baseUid = syncId.ifBlank { "devcal-$calId-$eventId" }
+                    val instanceUid = "$baseUid::$isoDate"
+                    if (instanceUid !in results) {
+                        results[instanceUid] = ExternalCalendarEvent(
+                            uid = instanceUid,
+                            title = title,
+                            startIsoDate = isoDate,
+                            location = location,
+                            description = desc,
+                            calendarName = calName,
+                            suggestedTrack = inferTrackFromText(title, "$desc $calName", fallbackTrack),
+                        )
+                    }
+                }
+            }
+        }
+        return results.values.toList()
+    }
+
+    /**
+     * Pure-Kotlin RFC 5545 .ics (Google Calendar export / feed) parser.
+     */
+    fun parseIcsEvents(
+        rawIcs: String,
+        fallbackTrack: String = ActivityTrack.CUB_SCOUTS,
+    ): List<ExternalCalendarEvent> {
+        if (rawIcs.isBlank()) return emptyList()
+        val unfolded = mutableListOf<String>()
+        rawIcs.replace("\r\n", "\n").replace("\r", "\n").lines().forEach { line ->
+            if ((line.startsWith(" ") || line.startsWith("\t")) && unfolded.isNotEmpty()) {
+                unfolded[unfolded.lastIndex] = unfolded.last() + line.drop(1)
+            } else {
+                unfolded += line
+            }
+        }
+
+        val events = mutableListOf<ExternalCalendarEvent>()
+        var inEvent = false
+        var uid = ""
+        var summary = ""
+        var dtStartRaw = ""
+        var location = ""
+        var description = ""
+
+        fun unescapeIcs(v: String): String =
+            v.replace("\\n", "\n")
+                .replace("\\N", "\n")
+                .replace("\\,", ",")
+                .replace("\\;", ";")
+                .replace("\\\\", "\\")
+                .trim()
+
+        fun parseIcsDateToIso(rawVal: String): String {
+            val clean = rawVal.trim()
+            val digits = Regex("""^(\d{4})(\d{2})(\d{2})""").find(clean) ?: return ""
+            return "${digits.groupValues[1]}-${digits.groupValues[2]}-${digits.groupValues[3]}"
+        }
+
+        for (line in unfolded) {
+            val trimmed = line.trim()
+            when {
+                trimmed.equals("BEGIN:VEVENT", ignoreCase = true) -> {
+                    inEvent = true
+                    uid = ""
+                    summary = ""
+                    dtStartRaw = ""
+                    location = ""
+                    description = ""
+                }
+                trimmed.equals("END:VEVENT", ignoreCase = true) -> {
+                    if (inEvent && summary.isNotBlank()) {
+                        val iso = parseIcsDateToIso(dtStartRaw)
+                        if (iso.isNotBlank()) {
+                            val effectiveUid = uid.ifBlank { "ics-${summary.lowercase()}-$iso" }
+                            events += ExternalCalendarEvent(
+                                uid = "$effectiveUid::$iso",
+                                title = summary,
+                                startIsoDate = iso,
+                                location = location,
+                                description = description,
+                                calendarName = "Google Calendar (.ics)",
+                                suggestedTrack = inferTrackFromText(summary, description, fallbackTrack),
+                            )
+                        }
+                    }
+                    inEvent = false
+                }
+                inEvent -> {
+                    val colonIdx = line.indexOf(':')
+                    if (colonIdx > 0) {
+                        val rawKey = line.substring(0, colonIdx).substringBefore(';').uppercase()
+                        val rawVal = line.substring(colonIdx + 1)
+                        when (rawKey) {
+                            "UID" -> uid = unescapeIcs(rawVal)
+                            "SUMMARY" -> summary = unescapeIcs(rawVal)
+                            "DTSTART" -> dtStartRaw = rawVal.trim()
+                            "LOCATION" -> location = unescapeIcs(rawVal)
+                            "DESCRIPTION" -> description = unescapeIcs(rawVal)
+                        }
+                    }
+                }
+            }
+        }
+        return events.distinctBy { it.uid }.sortedBy { it.startIsoDate }
+    }
+
+    fun inferTrackFromText(
+        title: String,
+        details: String = "",
+        fallbackTrack: String = ActivityTrack.CUB_SCOUTS,
+    ): String {
+        val hay = "$title $details".lowercase()
+        return when {
+            hay.contains("day camp") || hay.contains("twilight camp") -> ActivityTrack.DAY_CAMP
+            hay.contains("pinewood") ||
+                hay.contains("cub") ||
+                hay.contains("pack ") ||
+                hay.contains("regatta") ||
+                hay.contains("raingutter") ||
+                hay.contains("rocket") ||
+                hay.contains("webelos") ||
+                hay.contains("arrow of light") ||
+                hay.contains("spook") -> ActivityTrack.CUB_SCOUTS
+            hay.contains("first aid") ||
+                hay.contains("klondike") ||
+                hay.contains("camporee") ||
+                hay.contains("scouts bsa") ||
+                hay.contains("troop") ||
+                hay.contains("patrol") ||
+                hay.contains("merit badge") ||
+                hay.contains("order of the arrow") -> ActivityTrack.SCOUTS_BSA
+            else -> fallbackTrack
+        }
+    }
+
+    fun inferSeasonFromIsoDate(isoDate: String): String {
+        val date = ActivitiesDomainLogic.parseIsoDate(isoDate) ?: return "Fall"
+        return when (date.monthValue) {
+            3, 4, 5 -> "Spring"
+            6, 7, 8 -> "Summer"
+            9, 10, 11 -> "Fall"
+            else -> "Winter"
+        }
+    }
+
+    fun inferCategoryKey(title: String, track: String): String {
+        val low = title.lowercase()
+        return when {
+            low.contains("pinewood") -> "PINEWOOD_DERBY"
+            low.contains("first aid") -> "BSA_FIRST_AID"
+            track == ActivityTrack.DAY_CAMP -> "DAY_CAMP"
+            track == ActivityTrack.CUB_SCOUTS && (low.contains("spring") || low.contains("regatta") || low.contains("rocket")) -> "CUB_SPRING"
+            track == ActivityTrack.CUB_SCOUTS && low.contains("fall") -> "CUB_FALL"
+            else -> "GCAL_SYNC"
+        }
+    }
+
+    fun stableActivityIdForCalendarUid(uid: String): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(uid.trim().toByteArray(Charsets.UTF_8))
+            .take(10)
+            .joinToString("") { "%02x".format(it) }
+        return "gcal-$digest"
+    }
+
+    /**
+     * Deduplicated upsert of selected Google Calendar / .ics events into ActivitiesHubState.
+     * Preserves any existing checklists, budgets, attendance counts, or user edits on previously synced events.
+     */
+    fun syncCalendarEventsIntoState(
+        state: ActivitiesHubState,
+        events: List<ExternalCalendarEvent>,
+        overrideTrack: String? = null,
+    ): Pair<ActivitiesHubState, Int> {
+        if (events.isEmpty()) return state to 0
+        val currentList = state.activities.toMutableList()
+        val unTombstoned = state.deletedActivityIds.toMutableSet()
+        var affectedCount = 0
+
+        events.forEach { ev ->
+            val titleClean = ev.title.trim()
+            if (titleClean.isBlank()) return@forEach
+            val parsedDate = ActivitiesDomainLogic.parseIsoDate(ev.startIsoDate)
+            val cycleYr = parsedDate?.year ?: state.selectedCycleYear
+            val season = inferSeasonFromIsoDate(ev.startIsoDate)
+            val track = overrideTrack?.takeIf { it in setOf(ActivityTrack.CUB_SCOUTS, ActivityTrack.SCOUTS_BSA, ActivityTrack.DAY_CAMP) }
+                ?: ev.suggestedTrack
+            val stableId = stableActivityIdForCalendarUid(ev.uid)
+            unTombstoned.remove(stableId)
+
+            val existingIdx = currentList.indexOfFirst { existing ->
+                existing.id == stableId ||
+                    (existing.googleCalendarEventId.isNotBlank() && existing.googleCalendarEventId == ev.uid) ||
+                    (existing.title.equals(titleClean, ignoreCase = true) && existing.targetDate == ev.startIsoDate)
+            }
+
+            if (existingIdx >= 0) {
+                val prev = currentList[existingIdx]
+                unTombstoned.remove(prev.id)
+                currentList[existingIdx] = prev.copy(
+                    title = titleClean,
+                    targetDate = ev.startIsoDate.ifBlank { prev.targetDate },
+                    cycleYear = cycleYr,
+                    seasonLabel = season,
+                    venue = ev.location.ifBlank { prev.venue },
+                    promoNotes = prev.promoNotes.ifBlank { ev.description.take(400) },
+                    googleCalendarEventId = ev.uid,
+                )
+                affectedCount += 1
+            } else {
+                val ts = System.currentTimeMillis() + affectedCount
+                currentList += DistrictActivity(
+                    id = stableId,
+                    title = titleClean,
+                    track = track,
+                    categoryKey = inferCategoryKey(titleClean, track),
+                    cycleYear = cycleYr,
+                    seasonLabel = season,
+                    targetDate = ev.startIsoDate,
+                    dateLockStatus = if (track == ActivityTrack.DAY_CAMP) {
+                        DateLockStatus.DAY_CAMP_COUNCIL
+                    } else {
+                        DateLockStatus.NEEDS_DATE
+                    },
+                    venue = ev.location,
+                    promoNotes = ev.description.take(400),
+                    googleCalendarEventId = ev.uid,
+                    checklist = listOf(
+                        ChecklistTask("g1-$ts", "Confirm 18-month date lock with Council Activities Committee"),
+                        ChecklistTask("g2-$ts", "Verify venue reservation, COI & SAFE pre-flight"),
+                        ChecklistTask("g3-$ts", "Assign Support Team Lead & share promo with District Ambassador"),
+                    ),
+                )
+                affectedCount += 1
+            }
+        }
+
+        val sorted = currentList.sortedWith(
+            compareBy<DistrictActivity> { it.targetDate.ifBlank { "9999-99-99" } }
+                .thenBy { it.title.lowercase() }
+        )
+        val nextSelectedYear = if (state.activities.isEmpty() && sorted.isNotEmpty()) {
+            val years = sorted.map { it.cycleYear }
+            if (state.selectedCycleYear in years) state.selectedCycleYear else years.first()
+        } else {
+            state.selectedCycleYear
+        }
+
+        return state.copy(
+            selectedCycleYear = nextSelectedYear,
+            activities = sorted,
+            deletedActivityIds = unTombstoned.toList(),
+        ) to affectedCount
+    }
+
+    fun runAutoSyncIfEnabled(
+        context: Context,
+        state: ActivitiesHubState,
+    ): Pair<ActivitiesHubState, Int> {
+        if (!isAutoSyncEnabled(context) || !hasReadCalendarPermission(context)) return state to 0
+        val savedIds = getSavedCalendarIds(context)
+        if (savedIds.isEmpty()) return state to 0
+        val events = queryCalendarEvents(
+            context = context,
+            calendarIds = savedIds,
+            keywordFilter = getSavedKeywordFilter(context),
+        )
+        if (events.isEmpty()) return state to 0
+        return syncCalendarEventsIntoState(state, events)
+    }
+}

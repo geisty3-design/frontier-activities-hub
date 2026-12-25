@@ -386,10 +386,11 @@ function evaluateMemberYpt(member, refDateStr = '') {
 function buildDefaultState() {
   const year = 2027;
   return {
-    schemaVersion: 5,
+    schemaVersion: 6,
     updatedAtEpochMs: Date.now(),
     selectedCycleYear: year,
     privacyShieldActive: false,
+    deletedActivityIds: [],
     profile: {
       name: 'Chad D. Geist',
       bsaId: '14690091',
@@ -401,22 +402,8 @@ function buildDefaultState() {
       nominatingAppointedDate: ''
     },
     leadershipContacts: DEFAULT_CONTACTS,
-    frontierUnits: [
-      { id: 'pack-307', unitLabel: 'Pack 307', unitType: 'PACK' },
-      { id: 'pack-333', unitLabel: 'Pack 333', unitType: 'PACK' },
-      { id: 'pack-358', unitLabel: 'Pack 358', unitType: 'PACK' },
-      { id: 'pack-585', unitLabel: 'Pack 585', unitType: 'PACK' },
-      { id: 'troop-358', unitLabel: 'Troop 358', unitType: 'TROOP' },
-      { id: 'troop-585', unitLabel: 'Troop 585', unitType: 'TROOP' },
-      { id: 'troop-377', unitLabel: 'Troop 377', unitType: 'TROOP' }
-    ],
-    activities: [
-      { id: `cub-fall-${year}`, title: 'Cub Scout Fall Event', track: 'CUB_SCOUTS', categoryKey: 'CUB_FALL', cycleYear: year, seasonLabel: 'Fall', targetDate: '', dateLockStatus: 'NEEDS_DATE', venue: '', registrationUrl: '', feePerYouth: 0, fixedCostEstimate: 0, perScoutVariableCost: 0, expectedYouthForBudget: 40, promoStage: 'NOT_STARTED', checkedInUnits: 0, checkedInYouth: 0, checkedInAdults: 0, budgetIncome: 0, budgetExpenses: 0, budgetNotes: '', aarKeep: '', aarFix: '', unitParticipation: {}, runOfShow: [], checklist: [{ id: '1', title: 'Lock date ≥18m ahead w/ Council Activities Committee', done: false }] },
-      { id: `cub-pinewood-${year}`, title: 'District Pinewood Derby', track: 'CUB_SCOUTS', categoryKey: 'PINEWOOD_DERBY', cycleYear: year, seasonLabel: 'Winter / Spring', targetDate: '', dateLockStatus: 'NEEDS_DATE', venue: '', registrationUrl: '', feePerYouth: 0, fixedCostEstimate: 0, perScoutVariableCost: 0, expectedYouthForBudget: 50, promoStage: 'NOT_STARTED', checkedInUnits: 0, checkedInYouth: 0, checkedInAdults: 0, budgetIncome: 0, budgetExpenses: 0, budgetNotes: '', aarKeep: '', aarFix: '', unitParticipation: {}, runOfShow: [], checklist: [{ id: '1', title: 'Lock date ≥18m ahead w/ Council Activities Committee', done: false }] },
-      { id: `cub-spring-${year}`, title: 'Cub Scout Spring Event', track: 'CUB_SCOUTS', categoryKey: 'CUB_SPRING', cycleYear: year, seasonLabel: 'Spring', targetDate: '', dateLockStatus: 'NEEDS_DATE', venue: '', registrationUrl: '', feePerYouth: 0, fixedCostEstimate: 0, perScoutVariableCost: 0, expectedYouthForBudget: 40, promoStage: 'NOT_STARTED', checkedInUnits: 0, checkedInYouth: 0, checkedInAdults: 0, budgetIncome: 0, budgetExpenses: 0, budgetNotes: '', aarKeep: '', aarFix: '', unitParticipation: {}, runOfShow: [], checklist: [{ id: '1', title: 'Lock date ≥18m ahead w/ Council Activities Committee', done: false }] },
-      { id: `bsa-first-aid-${year}`, title: 'Scouts BSA First Aid Meet', track: 'SCOUTS_BSA', categoryKey: 'FIRST_AID_MEET', cycleYear: year, seasonLabel: 'Fall', targetDate: '', dateLockStatus: 'NEEDS_DATE', venue: '', registrationUrl: '', feePerYouth: 0, fixedCostEstimate: 0, perScoutVariableCost: 0, expectedYouthForBudget: 45, promoStage: 'NOT_STARTED', checkedInUnits: 0, checkedInYouth: 0, checkedInAdults: 0, budgetIncome: 0, budgetExpenses: 0, budgetNotes: '', aarKeep: '', aarFix: '', unitParticipation: {}, runOfShow: [], checklist: [{ id: '1', title: 'Lock Fall date ≥18m ahead w/ Council Activities Committee', done: false }] },
-      { id: `day-camp-ops-${year}`, title: 'District Day Camp Operations & Support', track: 'DAY_CAMP', categoryKey: 'DAY_CAMP_OPS', cycleYear: year, seasonLabel: 'Summer', targetDate: '', dateLockStatus: 'DAY_CAMP_COUNCIL', venue: '', registrationUrl: '', feePerYouth: 0, fixedCostEstimate: 0, perScoutVariableCost: 0, expectedYouthForBudget: 60, promoStage: 'NOT_STARTED', checkedInUnits: 0, checkedInYouth: 0, checkedInAdults: 0, budgetIncome: 0, budgetExpenses: 0, budgetNotes: '', aarKeep: '', aarFix: '', unitParticipation: {}, runOfShow: [], checklist: [{ id: '1', title: 'Sync supplemental stations & volunteers w/ Day Camp Lead', done: false }] }
-    ],
+    frontierUnits: [],
+    activities: [],
     teamMembers: [],
     firstAidMeet: {
       stationName: 'Station 1',
@@ -468,13 +455,13 @@ function buildDefaultState() {
         'Station 5: First Aid Relay',
         'Station 6: Frontier Field Games'
       ],
-      groupLabels: ['Pack 307', 'Pack 333', 'Pack 358', 'Pack 585', 'Den Group E', 'Den Group F'],
+      groupLabels: ['Group A', 'Group B', 'Group C', 'Group D', 'Group E', 'Group F'],
       startClock: '9:45 AM',
       blockMinutes: 25,
       passingMinutes: 5,
       activePeriodNumber: 1
     },
-    procurementItems: DEFAULT_PROCUREMENT,
+    procurementItems: [],
     venueMapPins: DEFAULT_PINS,
     expenseLedger: [],
     publicEventBoard: {
@@ -507,10 +494,7 @@ function buildDefaultState() {
     safetyIncidents: [],
     medicalScenarios: DEFAULT_SCENARIOS,
     venueDirectory: DEFAULT_VENUES,
-    dayCampSupport: [
-      { id: 'dc-sup-1', title: 'Supplemental Activity Station Lead(s)', category: 'ACTIVITY_STATION', neededCount: 2, filledCount: 0, status: 'OPEN', notes: '' },
-      { id: 'dc-sup-2', title: 'Day Camp Operations / Check-In Volunteers', category: 'OPERATIONS', neededCount: 2, filledCount: 0, status: 'OPEN', notes: '' }
-    ],
+    dayCampSupport: [],
     meetingNotes: [],
     actionItems: [],
     termChecklist: []
@@ -950,9 +934,14 @@ async function initFirebase() {
               const def = buildDefaultState();
               const parsed = JSON.parse(data.payloadJson);
               const venuesRaw = parsed.venueDirectory?.length ? parsed.venueDirectory : DEFAULT_VENUES;
-              appState = {
+              const rawMerged = {
                 ...def,
                 ...parsed,
+                schemaVersion: Number(parsed.schemaVersion) || Number(data.schemaVersion) || 5,
+                deletedActivityIds: Array.isArray(parsed.deletedActivityIds) ? parsed.deletedActivityIds : [],
+                frontierUnits: Array.isArray(parsed.frontierUnits) ? parsed.frontierUnits : [],
+                activities: Array.isArray(parsed.activities) ? parsed.activities : [],
+                dayCampSupport: Array.isArray(parsed.dayCampSupport) ? parsed.dayCampSupport : [],
                 firstAidMeet: { ...def.firstAidMeet, ...(parsed.firstAidMeet || {}), liveRoom: { ...def.firstAidMeet.liveRoom, ...(parsed.firstAidMeet?.liveRoom || {}) } },
                 derbyAndCheckIn: { ...def.derbyAndCheckIn, ...(parsed.derbyAndCheckIn || {}) },
                 rotationConfig: { ...def.rotationConfig, ...(parsed.rotationConfig || {}) },
@@ -968,7 +957,7 @@ async function initFirebase() {
                 unitBoardSubmissions: Array.isArray(parsed.unitBoardSubmissions) ? parsed.unitBoardSubmissions : [],
                 tacticalDispatches: Array.isArray(parsed.tacticalDispatches) ? parsed.tacticalDispatches : [],
                 safetyIncidents: Array.isArray(parsed.safetyIncidents) ? parsed.safetyIncidents : [],
-                procurementItems: parsed.procurementItems?.length ? parsed.procurementItems : DEFAULT_PROCUREMENT,
+                procurementItems: Array.isArray(parsed.procurementItems) ? parsed.procurementItems : [],
                 venueMapPins: parsed.venueMapPins?.length ? parsed.venueMapPins : DEFAULT_PINS,
                 expenseLedger: Array.isArray(parsed.expenseLedger) ? parsed.expenseLedger : [],
                 leadershipContacts: mergeLeadershipContacts(parsed.leadershipContacts),
@@ -977,6 +966,17 @@ async function initFirebase() {
                   v.id === 'ven-hmc' && v.name === 'Hawk Mountain Council Service Center' ? DEFAULT_VENUES[1] : v
                 ),
               };
+              const { state: migratedState, didMigrate } = V700.migrateToUserOnlyV6(rawMerged);
+              appState = migratedState;
+              if (didMigrate) {
+                appState.updatedAtEpochMs = Date.now();
+                setDoc(wsRef, {
+                  ownerId: user.uid,
+                  payloadJson: JSON.stringify(appState),
+                  schemaVersion: 6,
+                  updatedAt: new Date().toISOString(),
+                }).catch(() => {});
+              }
               syncChairLiveRoomSubscription();
               render();
             } catch (err) {
@@ -1015,7 +1015,7 @@ async function ensureSignedInAndSave(mutatorFn) {
   if (!user) return;
 
   mutatorFn(appState);
-  appState.schemaVersion = 5;
+  appState.schemaVersion = 6;
   appState.updatedAtEpochMs = Date.now();
   syncChairLiveRoomSubscription();
   render();
@@ -1025,7 +1025,7 @@ async function ensureSignedInAndSave(mutatorFn) {
     await setDoc(doc(db, 'activitiesWorkspaces', user.uid), {
       ownerId: user.uid,
       payloadJson: JSON.stringify(appState),
-      schemaVersion: 5,
+      schemaVersion: 6,
       updatedAt: new Date().toISOString(),
     });
     const bCode = String(appState.publicEventBoard?.boardCode || '').trim().toUpperCase();
@@ -1912,9 +1912,24 @@ function render() {
   `;
 
   const cycleSwitcherHtml = () => `
-    <div style="display:flex;gap:8px;flex-wrap:wrap;">
-      ${appState.activities.some((x) => x.cycleYear === yr - 1) ? `<button type="button" id="prevYrBtn">← ${yr - 1}</button>` : ''}
-      <button type="button" id="planNextYrBtn">+ Plan ${yr + 1} (18m+)</button>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+      <button type="button" class="emerald" data-open-gcal-sync="1">📅 Sync Google Calendar</button>
+      <button type="button" class="primary" data-open-add-event="1">+ Add Event</button>
+      ${appState.activities.some((x) => x.cycleYear === yr - 1) || yr > 2026 ? `<button type="button" id="prevYrBtn">← ${yr - 1}</button>` : ''}
+      <button type="button" id="planNextYrBtn">${yr + 1} →</button>
+      ${(appState.activities || []).length > 0 ? `<button type="button" data-open-clear-events="1">🗑 Clear All</button>` : ''}
+    </div>
+  `;
+
+  const renderEmptyEventsCardHtml = (orgLabel) => `
+    <div class="card">
+      <div class="eyebrow">User-Only Events • Zero Pre-Filled Dummy Data</div>
+      <h3>No ${escapeHtml(orgLabel)} events for ${yr} yet</h3>
+      <div class="muted">Moving forward, Frontier Activities Hub only shows events that you personally enter or sync in from your Google Calendar.</div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:4px;">
+        <button type="button" class="emerald" data-open-gcal-sync="1">📅 Sync from Google Calendar</button>
+        <button type="button" class="primary" data-open-add-event="1">+ Add Event Manually</button>
+      </div>
     </div>
   `;
 
@@ -1924,7 +1939,10 @@ function render() {
     return `
       <div class="card">
         <div class="row-between">
-          <span class="pill">${escapeHtml(a.seasonLabel)} • ${yr}</span>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            <span class="pill">${escapeHtml(a.seasonLabel)} • ${yr}</span>
+            ${a.googleCalendarEventId ? `<span class="pill good">📅 Google Calendar</span>` : ''}
+          </div>
           <button type="button" class="pill ${pillCls}" data-cycle-lock="${escapeHtml(a.id)}">${escapeHtml(a.dateLockStatus)} ↻</button>
         </div>
         <h3>${escapeHtml(a.title)}</h3>
@@ -1947,6 +1965,7 @@ function render() {
           <a class="btn-link" href="${buildGoogleCalendarUrl(a)}" target="_blank" rel="noopener noreferrer">+ Google Calendar</a>
           <button type="button" data-flyer-act="${escapeHtml(a.id)}">Print 1-Page Flyer</button>
           <button type="button" data-carry-act="${escapeHtml(a.id)}">Carry AAR → ${yr + 1}</button>
+          <button type="button" data-del-act="${escapeHtml(a.id)}" title="Delete this event">🗑 Delete</button>
         </div>
       </div>
     `;
@@ -1962,7 +1981,7 @@ function render() {
         <div class="row-between">
           <div>
             <h3>${escapeHtml(cardTitle)} (${unitsList.length})</h3>
-            <div class="muted">Click any unit chip to cycle status (Not Contacted → Invited → Committed → Registered → Checked In).</div>
+            <div class="muted">${unitsList.length ? 'Click any unit chip to cycle status (Not Contacted → Invited → Committed → Registered → Checked In).' : 'Add your Frontier units below or import a Council Registration CSV.'}</div>
           </div>
           ${scopedActs.length > 1 ? `
             <select data-unit-focus-select="${escapeHtml(unitType)}" style="max-width:230px;">
@@ -2020,9 +2039,9 @@ function render() {
     const openSpringMatches = (cubSpring.matches || []).filter((m) => !m.winnerCraft && m.craftB !== 'BYE');
     const activeCubPacks = packsOnly.filter((p) => cubActs.some((a) => ['REGISTERED', 'CHECKED_IN'].includes((a.unitParticipation || {})[p.id]))).length;
 
-    document.getElementById('heroEyebrow').textContent = `🏕️ Organization 1 of 5 • Cub Scouts & Frontier Packs • v7.1.0`;
+    document.getElementById('heroEyebrow').textContent = `🏕️ Organization 1 of 5 • Cub Scouts & Frontier Packs • v7.2.0`;
     document.getElementById('heroTitle').textContent = `Cub Scout Yearly Events, Frontier Packs & Derby / Regatta HQ`;
-    document.getElementById('heroSub').textContent = `Fall Event • District Pinewood Derby • Spring Regatta / Rocket / Fishing • Isolated strictly to Cub Scout Packs (Zero Youth PII)`;
+    document.getElementById('heroSub').textContent = `Your Cub Scout events & Google Calendar syncs • Pinewood Derby • Spring Regatta / Rocket / Fishing • Isolated strictly to Cub Scout Packs`;
     document.getElementById('kpiStrip').innerHTML = `
       <div class="kpi"><div class="kpi-label">Cycle Year</div><div class="kpi-val">${yr}</div></div>
       <div class="kpi"><div class="kpi-label">Cub Events Locked</div><div class="kpi-val">${cubActs.filter((a) => a.dateLockStatus === 'COUNCIL_LOCKED').length}/${cubActs.length}</div></div>
@@ -2038,7 +2057,7 @@ function render() {
       </div>
       <div style="display:grid;grid-template-columns:0.8fr 1.1fr 1fr auto;gap:8px;">
         <input id="pwCarNum" placeholder="Car #" />
-        <input id="pwPack" value="Pack 307" placeholder="Pack #" />
+        <input id="pwPack" placeholder="Pack #" />
         <select id="pwRank">${CUB_RANKS.map((r) => `<option>${escapeHtml(r)}</option>`).join('')}</select>
         <button type="button" class="primary" id="addPwCarBtn">+ Car</button>
       </div>
@@ -2080,7 +2099,7 @@ function render() {
       </div>
       <div style="display:grid;grid-template-columns:0.8fr 1fr 0.9fr 0.8fr auto;gap:8px;">
         <input id="spCraftNum" placeholder="Boat/Tag #" />
-        <input id="spPack" value="Pack 307" placeholder="Pack #" />
+        <input id="spPack" placeholder="Pack #" />
         <select id="spRank">${CUB_RANKS.map((r) => `<option>${escapeHtml(r)}</option>`).join('')}</select>
         <input id="spMetric" type="number" min="0" step="0.1" placeholder="Ft / In" />
         <button type="button" class="primary" id="addSpringEntryBtn">+ Entry</button>
@@ -2115,12 +2134,12 @@ function render() {
         <div class="row-between">
           <div>
             <strong style="font-size:16px;">${yr} Cub Scout Activities &amp; Frontier Cub Packs</strong>
-            <div class="muted">3 yearly Cub Scout events + dedicated Frontier Cub Pack participation matrix (Troops separated into Scouts BSA).</div>
+            <div class="muted">Only your Cub Scout events &amp; Google Calendar syncs + Frontier Cub Pack roster (Troops separated into Scouts BSA).</div>
           </div>
           ${cycleSwitcherHtml()}
         </div>
         <div class="grid-2">
-          ${cubActs.map(renderActivityCardHtml).join('')}
+          ${cubActs.length ? cubActs.map(renderActivityCardHtml).join('') : renderEmptyEventsCardHtml('Cub Scout')}
           ${renderUnitRosterCardHtml('PACK', packsOnly, cubActs, 'Frontier Cub Scout Packs Roster', 'Add Frontier Pack (e.g. Pack 412)')}
         </div>
         <div class="org-section-label">Cub Scout Race &amp; Station Drawers (Click to Expand / Collapse)</div>
@@ -2138,9 +2157,9 @@ function render() {
     const activeTroops = troopsOnly.filter((t) => bsaActs.some((a) => ['REGISTERED', 'CHECKED_IN'].includes((a.unitParticipation || {})[t.id]))).length;
     const scenarios = appState.medicalScenarios?.length ? appState.medicalScenarios : DEFAULT_SCENARIOS;
 
-    document.getElementById('heroEyebrow').textContent = `⚜️ Organization 2 of 5 • Scouts BSA & Frontier Troops • v7.1.0`;
+    document.getElementById('heroEyebrow').textContent = `⚜️ Organization 2 of 5 • Scouts BSA & Frontier Troops • v7.2.0`;
     document.getElementById('heroTitle').textContent = `Scouts BSA First Aid Meet, Klondike Derby & Frontier Troops HQ`;
-    document.getElementById('heroSub').textContent = `Multi-Judge Live Room • 100-Pt Clinical Rubric • Klondike 14-Pt Sled & 6 Yukon Towns • Isolated strictly to Scouts BSA Troops`;
+    document.getElementById('heroSub').textContent = `Your Scouts BSA events & Google Calendar syncs • Multi-Judge Live Room • Klondike 14-Pt Sled & 6 Yukon Towns`;
     document.getElementById('kpiStrip').innerHTML = `
       <div class="kpi"><div class="kpi-label">Cycle Year</div><div class="kpi-val">${yr}</div></div>
       <div class="kpi"><div class="kpi-label">Frontier Troops</div><div class="kpi-val">${activeTroops}/${troopsOnly.length} Active</div></div>
@@ -2169,7 +2188,7 @@ function render() {
         ` : ''}
       </div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-        <input id="faUnit" value="Troop 358" placeholder="Troop #" />
+        <input id="faUnit" placeholder="Troop #" />
         <input id="faPatrol" placeholder="Patrol Name (Zero PII)" />
       </div>
       <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;">
@@ -2189,7 +2208,7 @@ function render() {
     const klondikeBody = `
       <div class="muted">Score patrol sled gear inspection (0–28 pts), 6 Yukon town checkpoints (0–20 pts each), Gold Nuggets bonus, and Sled Sprint stopwatch seconds (synced with Pixel Watch 4).</div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-        <input id="klUnit" value="Troop 358" placeholder="Troop #" />
+        <input id="klUnit" placeholder="Troop #" />
         <input id="klPatrol" placeholder="Patrol Name (Zero PII)" />
       </div>
       <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;">
@@ -2239,12 +2258,12 @@ function render() {
         <div class="row-between">
           <div>
             <strong style="font-size:16px;">${yr} Scouts BSA Activities &amp; Frontier Troops</strong>
-            <div class="muted">Fall First Aid Meet + Klondike / Camporee scoring + dedicated Frontier Troops roster (Cub Packs separated).</div>
+            <div class="muted">Only your Scouts BSA events &amp; Google Calendar syncs + Frontier Troops roster (Cub Packs separated).</div>
           </div>
           ${cycleSwitcherHtml()}
         </div>
         <div class="grid-2">
-          ${bsaActs.map(renderActivityCardHtml).join('')}
+          ${bsaActs.length ? bsaActs.map(renderActivityCardHtml).join('') : renderEmptyEventsCardHtml('Scouts BSA')}
           ${renderUnitRosterCardHtml('TROOP', troopsOnly, bsaActs, 'Frontier Scouts BSA Troops Roster', 'Add Frontier Troop (e.g. Troop 415)')}
         </div>
         <div class="org-section-label">Scouts BSA Competition &amp; Medical Scenario Drawers</div>
@@ -2270,12 +2289,12 @@ function render() {
     const hospPlan = computeHospitalityPlan(hospYouth, hospAdults, hospAct.budgetNotes || '');
     const allergyText = Object.entries(hospPlan.allergyBreakdown).map(([k, v]) => `${v} ${k}`).join(' • ') || 'None flagged in CSV notes yet';
 
-    document.getElementById('heroEyebrow').textContent = `☀️ Organization 3 of 5 • District Day Camp Operations • v7.1.0`;
+    document.getElementById('heroEyebrow').textContent = `☀️ Organization 3 of 5 • District Day Camp Operations • v7.2.0`;
     document.getElementById('heroTitle').textContent = `District Day Camp Supplemental Stations, Volunteers & Hydration HQ`;
     document.getElementById('heroSub').textContent = `Partnering with District Day Camp Lead & HMSR Summer Camp Director David McKeown (ext. 1217) on supplemental stations, hydration & rotations`;
     document.getElementById('kpiStrip').innerHTML = `
       <div class="kpi"><div class="kpi-label">Cycle Year</div><div class="kpi-val">${yr}</div></div>
-      <div class="kpi"><div class="kpi-label">Camp Date</div><div class="kpi-val">${escapeHtml(dcAct.targetDate || 'Summer TBA')}</div></div>
+      <div class="kpi"><div class="kpi-label">Camp Date</div><div class="kpi-val">${escapeHtml(dcAct.targetDate || 'Not Set')}</div></div>
       <div class="kpi"><div class="kpi-label">Supplemental Roles</div><div class="kpi-val">${filledRoles}/${neededRoles} Filled</div></div>
       <div class="kpi"><div class="kpi-label">Camp Headcount</div><div class="kpi-val">${hospPlan.youthCount}Y / ${hospPlan.adultAndStaffCount}A</div></div>
       <div class="kpi"><div class="kpi-label">5-Gal Water Igloos</div><div class="kpi-val">${hospPlan.fiveGalIgloosNeeded} Igloos</div></div>
@@ -2301,12 +2320,12 @@ function render() {
         <div class="row-between">
           <div>
             <strong style="font-size:16px;">${yr} District Day Camp Support &amp; Supplemental Station Roles</strong>
-            <div class="muted">Dedicated workspace for Day Camp station coverage, camp hydration, and period bell rotations.</div>
+            <div class="muted">Dedicated workspace for your Day Camp dates, station coverage, camp hydration, and period bell rotations.</div>
           </div>
           ${cycleSwitcherHtml()}
         </div>
         <div class="grid-2">
-          ${dayCampActs.map(renderActivityCardHtml).join('')}
+          ${dayCampActs.length ? dayCampActs.map(renderActivityCardHtml).join('') : renderEmptyEventsCardHtml('District Day Camp')}
           <div class="card">
             <div class="row-between">
               <div>
@@ -2362,7 +2381,7 @@ function render() {
     const venues = appState.venueDirectory?.length ? appState.venueDirectory : DEFAULT_VENUES;
     const allPins = appState.venueMapPins || DEFAULT_PINS;
 
-    document.getElementById('heroEyebrow').textContent = `🧭 Organization 4 of 5 • Frontier District Committee & Support Team • v7.1.0`;
+    document.getElementById('heroEyebrow').textContent = `🧭 Organization 4 of 5 • Frontier District Committee & Support Team • v7.2.0`;
     document.getElementById('heroTitle').textContent = `Frontier District Key 3, Committee Chairs, Support Team & Live Ops`;
     document.getElementById('heroSub').textContent = `Frontier District Key 3 & Committee Directory (isolated from Beaver Center staff) • 2nd-Wed Roundtable • Volunteer QR • Live Unit Board & Venues`;
     document.getElementById('kpiStrip').innerHTML = `
@@ -2621,7 +2640,7 @@ function render() {
   // 5. HAWK MOUNTAIN COUNCIL & BEAVER FAMILY SERVICE CENTER WORKSPACE
   // =========================================================================
   else {
-    const procItems = appState.procurementItems || DEFAULT_PROCUREMENT;
+    const procItems = Array.isArray(appState.procurementItems) ? appState.procurementItems : [];
     const ledger = appState.expenseLedger || [];
     const totalReceipts = ledger.reduce((s, e) => s + (Number(e.amount) || 0), 0);
     const incidents = appState.safetyIncidents || [];
@@ -2654,10 +2673,12 @@ function render() {
       `Beaver Family Service Center • 5027 Pottsville Pike, Reading, PA 19605 • (610) 926-3406`,
       `════════════════════════════════════════════════════════════`,
       `SECTION 1 — DE REGISTRATION & 18-MONTH COUNCIL LOCKS (Abby Rose Wertman, ext. 1233)`,
-      ...yrActs.map((a) => {
-        const gps = V700.lookupVenueGps(a.venue || '');
-        return `• ${a.title}: ${a.targetDate || 'Date TBA'} [${a.dateLockStatus}] @ ${a.venue || 'Venue TBA'} (GPS ${gps.hqLat.toFixed(4)}, ${gps.hqLon.toFixed(4)} • Fee $${Number(a.feePerYouth || 0).toFixed(2)} • ${a.checkedInYouth || 0}Y/${a.checkedInAdults || 0}A)`;
-      }),
+      ...(yrActs.length
+        ? yrActs.map((a) => {
+            const gps = V700.lookupVenueGps(a.venue || '');
+            return `• ${a.title}: ${a.targetDate || 'Date TBA'} [${a.dateLockStatus}] @ ${a.venue || 'Venue TBA'} (GPS ${gps.hqLat.toFixed(4)}, ${gps.hqLon.toFixed(4)} • Fee $${Number(a.feePerYouth || 0).toFixed(2)} • ${a.checkedInYouth || 0}Y/${a.checkedInAdults || 0}A)`;
+          })
+        : [`• No events added or synced for ${yr} yet.`]),
       ``,
       `SECTION 2 — STATION ROTATION, SCORING & EVENT-DAY READINESS`,
       `• Active Rotation Schedule: ${appState.rotationConfig?.blockMinutes || 25}m blocks + ${appState.rotationConfig?.passingMinutes ?? 5}m transition`,
@@ -2690,7 +2711,7 @@ function render() {
         `Prepared by: ${appState.profile?.name || 'Chad D. Geist'} (${appState.profile?.roleTitle || 'District Activities Lead'})`,
         `Partners: Andrew Rimby (District Commissioner) • Elizabeth Jane Witters (Membership Chair) • Abby Rose Wertman (DE, ext. 1233)`,
         `────────────────────────────────────────────────────`,
-        ...yrActs.map((a) => `• ${a.title}: ${a.targetDate || 'Date TBA'} @ ${a.venue || 'Venue TBA'} [${a.dateLockStatus}]`),
+        ...(yrActs.length ? yrActs.map((a) => `• ${a.title}: ${a.targetDate || 'Date TBA'} @ ${a.venue || 'Venue TBA'} [${a.dateLockStatus}]`) : [`• No events scheduled for ${yr} yet.`]),
         `• Frontier Units to Nudge: ${inactiveUnits.map((u) => u.unitLabel).join(', ') || 'All active!'}`
       ].join('\n');
     } else if (reportMode === 'YPT_BRIEF') {
@@ -2712,12 +2733,12 @@ function render() {
         `HAWK MOUNTAIN COUNCIL • COUNCIL ACTIVITIES & NOMINATING REPORT (${yr})`,
         `${appState.profile?.districtName || 'Frontier District'} • Prepared by ${appState.profile?.name || 'Chad D. Geist'} (BSA ID ${appState.profile?.bsaId || '14690091'})`,
         `────────────────────────────────────────────────────`,
-        ...yrActs.map((a) => `• ${a.title}: ${a.targetDate || 'Date Pending'} [${a.dateLockStatus}] ${a.venue ? '@ ' + a.venue : ''}`),
+        ...(yrActs.length ? yrActs.map((a) => `• ${a.title}: ${a.targetDate || 'Date Pending'} [${a.dateLockStatus}] ${a.venue ? '@ ' + a.venue : ''}`) : [`• No events scheduled for ${yr} yet.`]),
         `Support Team: ${confirmedTeam} Confirmed • ${totalHours} Logged Volunteer Service Hours • Zero-PII Safety Cases: ${incidents.length}`,
       ].join('\n');
     }
 
-    document.getElementById('heroEyebrow').textContent = `🦅 Organization 5 of 5 • Hawk Mountain Council & Beaver Family Service Center • v7.1.0`;
+    document.getElementById('heroEyebrow').textContent = `🦅 Organization 5 of 5 • Hawk Mountain Council & Beaver Family Service Center • v7.2.0`;
     document.getElementById('heroTitle').textContent = `Beaver Service Center Staff, 18-Month Date Locks & Council Closeout`;
     document.getElementById('heroSub').textContent = `5027 Pottsville Pike, Reading, PA 19605 • (610) 926-3406 • 18m Council Calendar Locks • Scout Shop (ext. 1210) • Accounting Closeout (ext. 1212)`;
     document.getElementById('kpiStrip').innerHTML = `
@@ -2732,7 +2753,12 @@ function render() {
       <div class="grid-2">
         <div class="subtile">
           <strong>Patch, Trophy &amp; Scout Shop Vault (-45d • Victoria Krott ext. 1210)</strong>
-          ${procItems.map((p) => {
+          <div style="display:grid;grid-template-columns:1.3fr 1fr auto;gap:8px;margin-top:6px;">
+            <input id="newProcTitle" placeholder="Add patch, ribbon, or trophy item..." />
+            <input id="newProcSpec" placeholder="Spec (e.g. 3&quot; embroidered)" />
+            <button type="button" class="primary" id="addProcItemBtn">+ Item</button>
+          </div>
+          ${procItems.length === 0 ? `<div class="muted">No procurement items added yet — add your own patch, ribbon, or trophy orders above.</div>` : procItems.map((p) => {
             const net = Math.max(0, (Number(p.neededQuantity) || 0) - (Number(p.onHandCarryover) || 0));
             return `
               <div class="subtile">
@@ -2881,7 +2907,7 @@ function render() {
               ${cycleSwitcherHtml()}
             </div>
             <div style="display:grid;gap:10px;">
-              ${distActs.map((a) => {
+              ${distActs.length === 0 ? `<div class="muted">No ${yr} district events added yet — click <strong>📅 Sync Google Calendar</strong> or <strong>+ Add Event</strong> above.</div>` : distActs.map((a) => {
                 const pillCls = a.dateLockStatus === 'COUNCIL_LOCKED' ? 'good' : a.dateLockStatus === 'PROPOSED_TO_COUNCIL' ? 'warn' : 'urgent';
                 return `
                   <div class="subtile">
@@ -2968,13 +2994,18 @@ function render() {
   onId('prevYrBtn', () => ensureSignedInAndSave((st) => { st.selectedCycleYear = yr - 1; }));
   onId('planNextYrBtn', () => {
     ensureSignedInAndSave((st) => {
-      const next = (st.selectedCycleYear || 2027) + 1;
-      st.selectedCycleYear = next;
-      if (!st.activities.some((x) => x.cycleYear === next)) {
-        const fresh = buildDefaultState().activities.map((x) => ({ ...x, id: x.id.replace('2027', String(next)), cycleYear: next }));
-        st.activities.push(...fresh);
-      }
+      st.selectedCycleYear = (st.selectedCycleYear || 2027) + 1;
     });
+  });
+
+  canvas.querySelectorAll('[data-open-gcal-sync]').forEach((btn) => {
+    btn.onclick = () => openGoogleCalendarSyncModal();
+  });
+  canvas.querySelectorAll('[data-open-add-event]').forEach((btn) => {
+    btn.onclick = () => openAddEventModal();
+  });
+  canvas.querySelectorAll('[data-open-clear-events]').forEach((btn) => {
+    btn.onclick = () => openClearAllEventsModal();
   });
 
   canvas.querySelectorAll('[data-unit-focus-select]').forEach((sel) => {
@@ -3135,27 +3166,73 @@ function render() {
         const src = st.activities.find((x) => x.id === id);
         if (!src) return;
         const nextYear = (src.cycleYear || 2027) + 1;
-        if (!st.activities.some((x) => x.cycleYear === nextYear)) {
-          const fresh = buildDefaultState().activities.map((x) => ({ ...x, id: x.id.replace('2027', String(nextYear)), cycleYear: nextYear }));
-          st.activities.push(...fresh);
+        let dest = st.activities.find(
+          (x) => x.cycleYear === nextYear && x.title.toLowerCase() === String(src.title || '').toLowerCase()
+        );
+        const fixes = String(src.aarFix || '').split(/[;\n]+/).map((s) => s.trim()).filter(Boolean);
+        if (!dest) {
+          dest = {
+            ...src,
+            id: `carry-${nextYear}-${Date.now()}`,
+            cycleYear: nextYear,
+            targetDate: '',
+            dateLockStatus: src.track === 'DAY_CAMP' ? 'DAY_CAMP_COUNCIL' : 'NEEDS_DATE',
+            googleCalendarEventId: '',
+            checkedInUnits: 0,
+            checkedInYouth: 0,
+            checkedInAdults: 0,
+            budgetIncome: 0,
+            budgetExpenses: 0,
+            aarKeep: '',
+            aarFix: '',
+            aarNotes: '',
+            unitParticipation: {},
+            checklist: (src.checklist || []).map((c) => ({ ...c, done: false })),
+          };
+          st.activities.push(dest);
         }
-        const dest = st.activities.find((x) => x.cycleYear === nextYear && x.categoryKey === src.categoryKey);
-        if (dest) {
-          dest.venue = dest.venue || src.venue;
-          dest.feePerYouth = dest.feePerYouth || src.feePerYouth;
-          dest.fixedCostEstimate = dest.fixedCostEstimate || src.fixedCostEstimate;
-          dest.perScoutVariableCost = dest.perScoutVariableCost || src.perScoutVariableCost;
-          const fixes = String(src.aarFix || '').split(/[;\n]+/).map((s) => s.trim()).filter(Boolean);
-          fixes.forEach((fx, i) => {
-            const title = `AAR Improvement (${src.cycleYear}): ${fx}`;
-            if (!(dest.checklist || []).some((t) => t.title === title)) {
-              dest.checklist = [...(dest.checklist || []), { id: `aar-${Date.now()}-${i}`, title, done: false }];
-            }
-          });
-        }
+        fixes.forEach((fx, i) => {
+          const title = `AAR Improvement (${src.cycleYear}): ${fx}`;
+          if (!(dest.checklist || []).some((t) => t.title === title)) {
+            dest.checklist = [...(dest.checklist || []), { id: `aar-${Date.now()}-${i}`, title, done: false }];
+          }
+        });
         st.selectedCycleYear = nextYear;
       });
     };
+  });
+
+  canvas.querySelectorAll('[data-del-act]').forEach((btn) => {
+    btn.onclick = () => {
+      const id = btn.dataset.delAct;
+      if (!id) return;
+      ensureSignedInAndSave((st) => {
+        st.activities = (st.activities || []).filter((x) => x.id !== id);
+        const delSet = new Set(Array.isArray(st.deletedActivityIds) ? st.deletedActivityIds : []);
+        delSet.add(id);
+        st.deletedActivityIds = Array.from(delSet);
+      });
+    };
+  });
+
+  onId('addProcItemBtn', () => {
+    const title = document.getElementById('newProcTitle')?.value.trim();
+    if (!title) return;
+    const specNotes = document.getElementById('newProcSpec')?.value.trim() || 'Custom event supply / patch';
+    ensureSignedInAndSave((st) => {
+      st.procurementItems = Array.isArray(st.procurementItems) ? st.procurementItems : [];
+      st.procurementItems.push({
+        id: `proc-${Date.now()}`,
+        title,
+        activityCategory: 'CUSTOM',
+        specNotes,
+        neededQuantity: 0,
+        onHandCarryover: 0,
+        unitCost: 0,
+        artworkCutoffDays: 45,
+        status: 'SPEC_DRAFT',
+      });
+    });
   });
 
   canvas.querySelectorAll('[data-cycle-lock]').forEach((btn) => {
@@ -3813,6 +3890,278 @@ document.getElementById('applyCsvBtn').onclick = () => {
       act.unitParticipation = act.unitParticipation || {};
       act.unitParticipation[existing.id] = 'REGISTERED';
     });
+  });
+};
+
+// =========================================================================
+// v7.2.0 GOOGLE CALENDAR SYNC, MANUAL ADD EVENT & CLEAR ALL EVENTS MODALS
+// =========================================================================
+const gcalDialog = document.getElementById('gcalSyncDialog');
+const addEventDialog = document.getElementById('addEventDialog');
+const clearEventsDialog = document.getElementById('clearEventsDialog');
+
+let gcalFetchedEvents = [];
+let gcalSelectedUids = new Set();
+let gcalTrackByUid = new Map();
+
+function defaultTrackForActiveTab() {
+  if (activeTab === 'SCOUTS_BSA') return 'SCOUTS_BSA';
+  if (activeTab === 'DAY_CAMP') return 'DAY_CAMP';
+  return 'CUB_SCOUTS';
+}
+
+function renderGcalEventChecklist() {
+  const kw = (document.getElementById('gcalKeywordInput')?.value || '').trim().toLowerCase();
+  const listEl = document.getElementById('gcalEventChecklist');
+  const applyBtn = document.getElementById('applyGcalSyncBtn');
+  const statusEl = document.getElementById('gcalStatusText');
+  if (!listEl || !applyBtn || !statusEl) return;
+
+  const visible = gcalFetchedEvents.filter((ev) => {
+    if (!kw) return true;
+    return `${ev.title} ${ev.location} ${ev.description}`.toLowerCase().includes(kw);
+  });
+  const selectedVisibleCount = visible.filter((ev) => gcalSelectedUids.has(ev.uid)).length;
+  applyBtn.disabled = selectedVisibleCount === 0;
+  applyBtn.textContent = selectedVisibleCount > 0 ? `Sync Selected Events (${selectedVisibleCount})` : 'Sync Selected Events';
+  if (gcalFetchedEvents.length > 0) {
+    statusEl.textContent = `Showing ${visible.length} event(s) • ${selectedVisibleCount} selected to sync`;
+  }
+
+  listEl.innerHTML = visible.map((ev) => {
+    const checked = gcalSelectedUids.has(ev.uid);
+    const trk = gcalTrackByUid.get(ev.uid) || ev.suggestedTrack || defaultTrackForActiveTab();
+    return `
+      <div class="subtile" style="display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;">
+        <input type="checkbox" data-gcal-chk="${escapeHtml(ev.uid)}" ${checked ? 'checked' : ''} />
+        <div>
+          <strong>${escapeHtml(ev.title)}</strong>
+          <div class="muted">${escapeHtml(ev.startIsoDate)}${ev.location ? ` • ${escapeHtml(ev.location)}` : ''}</div>
+        </div>
+        <select data-gcal-trk="${escapeHtml(ev.uid)}" style="max-width:135px;">
+          <option value="CUB_SCOUTS" ${trk === 'CUB_SCOUTS' ? 'selected' : ''}>🏕️ Cub Scouts</option>
+          <option value="SCOUTS_BSA" ${trk === 'SCOUTS_BSA' ? 'selected' : ''}>⚜️ Scouts BSA</option>
+          <option value="DAY_CAMP" ${trk === 'DAY_CAMP' ? 'selected' : ''}>☀️ Day Camp</option>
+        </select>
+      </div>
+    `;
+  }).join('');
+
+  listEl.querySelectorAll('[data-gcal-chk]').forEach((cb) => {
+    cb.onchange = () => {
+      const uid = cb.dataset.gcalChk;
+      if (cb.checked) gcalSelectedUids.add(uid);
+      else gcalSelectedUids.delete(uid);
+      renderGcalEventChecklist();
+    };
+  });
+  listEl.querySelectorAll('[data-gcal-trk]').forEach((sel) => {
+    sel.onchange = () => {
+      gcalTrackByUid.set(sel.dataset.gcalTrk, sel.value);
+    };
+  });
+}
+
+function loadGcalEventsIntoModal(events, sourceLabel) {
+  gcalFetchedEvents = events;
+  gcalSelectedUids = new Set(events.map((e) => e.uid));
+  gcalTrackByUid = new Map(events.map((e) => [e.uid, e.suggestedTrack || defaultTrackForActiveTab()]));
+  const statusEl = document.getElementById('gcalStatusText');
+  if (statusEl) statusEl.textContent = `Loaded ${events.length} event(s) from ${sourceLabel}.`;
+  renderGcalEventChecklist();
+}
+
+function openGoogleCalendarSyncModal() {
+  const alertEl = document.getElementById('gcalAlertBanner');
+  if (alertEl) alertEl.style.display = 'none';
+  renderGcalEventChecklist();
+  gcalDialog?.showModal();
+}
+
+function openAddEventModal() {
+  const trkSel = document.getElementById('addEvTrack');
+  if (trkSel) trkSel.value = defaultTrackForActiveTab();
+  const titleInp = document.getElementById('addEvTitle');
+  if (titleInp) titleInp.value = '';
+  const dateInp = document.getElementById('addEvDate');
+  if (dateInp) dateInp.value = '';
+  const venueInp = document.getElementById('addEvVenue');
+  if (venueInp) venueInp.value = '';
+  addEventDialog?.showModal();
+}
+
+function openClearAllEventsModal() {
+  const sumEl = document.getElementById('clearEvSummary');
+  if (sumEl) {
+    sumEl.textContent = `This removes all ${(appState.activities || []).length} event(s) currently in Frontier Activities Hub and records deletion tombstones so Cloud Sync won't bring them back. Moving forward, only events you add or sync from Google Calendar will appear.`;
+  }
+  clearEventsDialog?.showModal();
+}
+
+document.getElementById('gcalSyncTopBtn').onclick = () => openGoogleCalendarSyncModal();
+document.getElementById('addEventTopBtn').onclick = () => openAddEventModal();
+document.getElementById('closeGcalDialogBtn').onclick = () => gcalDialog.close();
+document.getElementById('cancelGcalDialogBtn').onclick = () => gcalDialog.close();
+document.getElementById('gcalKeywordInput').oninput = () => renderGcalEventChecklist();
+
+document.getElementById('gcalSelectAllBtn').onclick = () => {
+  gcalFetchedEvents.forEach((e) => gcalSelectedUids.add(e.uid));
+  renderGcalEventChecklist();
+};
+document.getElementById('gcalSelectNoneBtn').onclick = () => {
+  gcalSelectedUids.clear();
+  renderGcalEventChecklist();
+};
+
+document.getElementById('gcalOauthConnectBtn').onclick = async () => {
+  const alertEl = document.getElementById('gcalAlertBanner');
+  const calSel = document.getElementById('gcalCalendarSelect');
+  const statusEl = document.getElementById('gcalStatusText');
+  const clientId = mapsServerConfig?.googleClientId || '';
+  if (alertEl) alertEl.style.display = 'none';
+  if (statusEl) statusEl.textContent = 'Authorizing read-only Google Calendar access...';
+  try {
+    const calendars = await V700.listUserGoogleCalendars(clientId);
+    if (calSel && calendars.length > 0) {
+      calSel.style.display = 'inline-block';
+      calSel.innerHTML = calendars.map((c) => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.summary)}${c.primary ? ' (Primary)' : ''}</option>`).join('');
+      const chosenCalId = calSel.value || 'primary';
+      const evs = await V700.fetchGoogleCalendarEvents(clientId, chosenCalId, defaultTrackForActiveTab());
+      loadGcalEventsIntoModal(evs, calendars.find((c) => c.id === chosenCalId)?.summary || 'Google Calendar');
+      calSel.onchange = async () => {
+        if (statusEl) statusEl.textContent = 'Loading selected calendar...';
+        try {
+          const nextEvs = await V700.fetchGoogleCalendarEvents(clientId, calSel.value, defaultTrackForActiveTab());
+          loadGcalEventsIntoModal(nextEvs, calSel.options[calSel.selectedIndex]?.text || 'Google Calendar');
+        } catch (e2) {
+          if (alertEl) {
+            alertEl.style.display = 'flex';
+            alertEl.textContent = `Google Calendar error: ${e2?.message || e2}`;
+          }
+        }
+      };
+    } else {
+      const evs = await V700.fetchGoogleCalendarEvents(clientId, 'primary', defaultTrackForActiveTab());
+      loadGcalEventsIntoModal(evs, 'Primary Google Calendar');
+    }
+  } catch (err) {
+    const msg = String(err?.message || err);
+    if (alertEl) {
+      alertEl.style.display = 'flex';
+      if (msg.includes('GOOGLE_CLIENT_ID_MISSING')) {
+        alertEl.innerHTML = `<span><strong>Web OAuth Client ID Setup (or use native Pixel Sync / <code>.ics</code> below):</strong> Your Pixel phone app syncs Google Calendar directly on-device with zero setup! To enable 1-click browser Google Calendar API fetch on Web HQ, add an OAuth 2.0 Web Client ID (<code>GOOGLE_CLIENT_ID</code>) with authorized origin <code>${escapeHtml(window.location.origin)}</code> in <a href="https://console.cloud.google.com/auth/clients?project=single-complex-h3x0l&utm_source=antigravity" target="_blank" rel="noopener noreferrer" style="color:var(--emerald);">Google Cloud Console Clients</a> (and test users in <a href="https://console.cloud.google.com/auth/audience?project=single-complex-h3x0l&utm_source=antigravity" target="_blank" rel="noopener noreferrer" style="color:var(--emerald);">OAuth Audience</a>), or import any Google Calendar <code>.ics</code> file below right now.</span>`;
+      } else {
+        alertEl.textContent = `Google Calendar authorization notice: ${msg}`;
+      }
+    }
+    if (statusEl) statusEl.textContent = 'Use .ics File / Feed below or sync from your Pixel phone app.';
+  }
+};
+
+document.getElementById('gcalIcsFileInput').onchange = async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  const text = await file.text();
+  const parsed = V700.parseIcsCalendarEvents(text, defaultTrackForActiveTab());
+  loadGcalEventsIntoModal(parsed, file.name);
+};
+
+document.getElementById('gcalIcsPasteArea').oninput = (e) => {
+  const parsed = V700.parseIcsCalendarEvents(e.target.value, defaultTrackForActiveTab());
+  loadGcalEventsIntoModal(parsed, 'pasted .ics feed');
+};
+
+document.getElementById('applyGcalSyncBtn').onclick = () => {
+  const kw = (document.getElementById('gcalKeywordInput')?.value || '').trim().toLowerCase();
+  const chosen = gcalFetchedEvents
+    .filter((ev) => {
+      if (!gcalSelectedUids.has(ev.uid)) return false;
+      if (!kw) return true;
+      return `${ev.title} ${ev.location} ${ev.description}`.toLowerCase().includes(kw);
+    })
+    .map((ev) => ({
+      ...ev,
+      suggestedTrack: gcalTrackByUid.get(ev.uid) || ev.suggestedTrack || defaultTrackForActiveTab(),
+    }));
+  if (!chosen.length) return;
+  gcalDialog.close();
+  ensureSignedInAndSave((st) => {
+    const syncedCount = V700.upsertCalendarEventsIntoState(st, chosen);
+    showBanner(`Synced ${syncedCount} event(s) from Google Calendar ✓`);
+  });
+};
+
+document.getElementById('addEvDate').onchange = (e) => {
+  const iso = e.target.value;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) {
+    const seasonSel = document.getElementById('addEvSeason');
+    if (seasonSel) seasonSel.value = V700.inferSeasonFromIsoDate(iso);
+  }
+};
+document.getElementById('closeAddEventBtn').onclick = () => addEventDialog.close();
+document.getElementById('cancelAddEventBtn').onclick = () => addEventDialog.close();
+document.getElementById('confirmAddEventBtn').onclick = () => {
+  const title = document.getElementById('addEvTitle')?.value.trim();
+  if (!title) return;
+  const track = document.getElementById('addEvTrack')?.value || 'CUB_SCOUTS';
+  const targetDate = document.getElementById('addEvDate')?.value || '';
+  const seasonLabel = document.getElementById('addEvSeason')?.value || 'Fall';
+  const venue = document.getElementById('addEvVenue')?.value.trim() || '';
+  const cycleYear = /^\d{4}-\d{2}-\d{2}$/.test(targetDate) ? Number(targetDate.slice(0, 4)) : (appState.selectedCycleYear || 2027);
+  addEventDialog.close();
+  ensureSignedInAndSave((st) => {
+    st.activities = Array.isArray(st.activities) ? st.activities : [];
+    st.activities.push({
+      id: `custom-${Date.now()}`,
+      title,
+      track,
+      categoryKey: 'CUSTOM',
+      cycleYear,
+      seasonLabel,
+      targetDate,
+      dateLockStatus: track === 'DAY_CAMP' ? 'DAY_CAMP_COUNCIL' : 'NEEDS_DATE',
+      venue,
+      registrationUrl: '',
+      feePerYouth: 0,
+      fixedCostEstimate: 0,
+      perScoutVariableCost: 0,
+      expectedYouthForBudget: 40,
+      promoStage: 'NOT_STARTED',
+      promoNotes: '',
+      checkedInUnits: 0,
+      checkedInYouth: 0,
+      checkedInAdults: 0,
+      budgetIncome: 0,
+      budgetExpenses: 0,
+      budgetNotes: '',
+      aarKeep: '',
+      aarFix: '',
+      aarNotes: '',
+      googleCalendarEventId: '',
+      unitParticipation: {},
+      runOfShow: [],
+      checklist: [
+        { id: `c1-${Date.now()}`, title: 'Submit date ≥18m ahead w/ Council Activities Committee', done: false },
+        { id: `c2-${Date.now()}`, title: 'Assign Support Team Lead & verify venue COI', done: false },
+      ],
+    });
+    st.selectedCycleYear = cycleYear;
+    if (['CUB_SCOUTS', 'SCOUTS_BSA', 'DAY_CAMP'].includes(track)) {
+      activeTab = track;
+    }
+  });
+};
+
+document.getElementById('closeClearEvBtn').onclick = () => clearEventsDialog.close();
+document.getElementById('cancelClearEvBtn').onclick = () => clearEventsDialog.close();
+document.getElementById('confirmClearEvBtn').onclick = () => {
+  clearEventsDialog.close();
+  ensureSignedInAndSave((st) => {
+    const delSet = new Set(Array.isArray(st.deletedActivityIds) ? st.deletedActivityIds : []);
+    (st.activities || []).forEach((a) => { if (a?.id) delSet.add(a.id); });
+    st.activities = [];
+    st.deletedActivityIds = Array.from(delSet);
+    showBanner('Cleared all events — workspace now only holds events you add or sync from Google Calendar ✓');
   });
 };
 

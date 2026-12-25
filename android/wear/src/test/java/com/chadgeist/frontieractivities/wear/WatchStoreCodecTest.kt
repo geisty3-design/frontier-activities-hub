@@ -14,6 +14,9 @@ class WatchStoreCodecTest {
         assertEquals("2027-01-13", def.nextRoundtableDate)
         assertEquals(DayOfWeek.WEDNESDAY, LocalDate.parse(def.nextRoundtableDate).dayOfWeek)
         assertTrue(def.speedDial.any { it.name == "Abby Rose Wertman" && it.dial == "6109263406,1233" })
+        // v7.2.0: Watch starts with zero pre-seeded fake events and respects empty activities arrays
+        assertTrue(def.activities.isEmpty())
+        assertTrue(WatchStoreAndSync.decodeSnapshot(WatchStoreAndSync.encodeSnapshot(def)).activities.isEmpty())
 
         val modified = def.copy(
             weatherHoldEpochMs = 1_700_000_000_000L,
@@ -23,9 +26,27 @@ class WatchStoreCodecTest {
                 onTrackHeatNumber = 4,
                 onTrackLanes = "L1 #101 • L2 #104 • L3 #208 • L4 #312",
             ),
-            activities = def.activities.mapIndexed { idx, act ->
-                if (idx == 0) act.copy(targetDate = "2027-10-16", checkedInYouth = 48, checkedInAdults = 14) else act
-            },
+            activities = listOf(
+                WatchActivityStub(
+                    id = "gcal-fall-2027",
+                    title = "Cub Scout Fall Event",
+                    targetDate = "2027-10-16",
+                    venue = "Hawk Mountain Scout Reservation",
+                    dateLockStatus = "COUNCIL_LOCKED",
+                    checkedInYouth = 48,
+                    checkedInAdults = 14,
+                ),
+                // Untouched legacy template stub should be automatically stripped on decode
+                WatchActivityStub(
+                    id = "cub-spring-2027",
+                    title = "Cub Scout Spring Event",
+                    targetDate = "",
+                    venue = "",
+                    dateLockStatus = "NEEDS_DATE",
+                    checkedInYouth = 0,
+                    checkedInAdults = 0,
+                ),
+            ),
         )
         val json = WatchStoreAndSync.encodeSnapshot(modified)
         val decoded = WatchStoreAndSync.decodeSnapshot(json)
@@ -33,6 +54,7 @@ class WatchStoreCodecTest {
         assertEquals("EBWATCH400", decoded.eventBoardCode)
         assertEquals(32, decoded.derby.carsPassed)
         assertEquals(4, decoded.derby.onTrackHeatNumber)
+        assertEquals(1, decoded.activities.size)
         assertEquals(48, decoded.activities.first().checkedInYouth)
         assertEquals(14, decoded.activities.first().checkedInAdults)
 
@@ -56,39 +78,39 @@ class WatchStoreCodecTest {
     fun watchOtaParserSelectsPixelWatch4AssetAndNeverPhoneApk() {
         val sampleGithubJson = """
             {
-              "tag_name": "v7.1.0",
-              "html_url": "https://github.com/geisty3-design/frontier-activities-hub/releases/tag/v7.1.0",
-              "body": "v7.1.0 Decluttered 5-Organization Sections across Pixel Phone, Pixel Watch 4, and Web HQ",
+              "tag_name": "v7.2.0",
+              "html_url": "https://github.com/geisty3-design/frontier-activities-hub/releases/tag/v7.2.0",
+              "body": "v7.2.0 User-Only Events & First-Class Google Calendar Sync across Pixel Phone, Pixel Watch 4, and Web HQ",
               "assets": [
                 {
                   "name": "FrontierActivitiesHub-pixel10.apk",
-                  "browser_download_url": "https://github.com/geisty3-design/frontier-activities-hub/releases/download/v7.1.0/FrontierActivitiesHub-pixel10.apk"
+                  "browser_download_url": "https://github.com/geisty3-design/frontier-activities-hub/releases/download/v7.2.0/FrontierActivitiesHub-pixel10.apk"
                 },
                 {
                   "name": "FrontierActivitiesHub-pixelwatch4.apk",
-                  "browser_download_url": "https://github.com/geisty3-design/frontier-activities-hub/releases/download/v7.1.0/FrontierActivitiesHub-pixelwatch4.apk"
+                  "browser_download_url": "https://github.com/geisty3-design/frontier-activities-hub/releases/download/v7.2.0/FrontierActivitiesHub-pixelwatch4.apk"
                 },
                 {
                   "name": "FrontierActivitiesHub.aab",
-                  "browser_download_url": "https://github.com/geisty3-design/frontier-activities-hub/releases/download/v7.1.0/FrontierActivitiesHub.aab"
+                  "browser_download_url": "https://github.com/geisty3-design/frontier-activities-hub/releases/download/v7.2.0/FrontierActivitiesHub.aab"
                 },
                 {
                   "name": "FrontierActivitiesHub-wear.aab",
-                  "browser_download_url": "https://github.com/geisty3-design/frontier-activities-hub/releases/download/v7.1.0/FrontierActivitiesHub-wear.aab"
+                  "browser_download_url": "https://github.com/geisty3-design/frontier-activities-hub/releases/download/v7.2.0/FrontierActivitiesHub-wear.aab"
                 }
               ]
             }
         """.trimIndent()
 
-        val updateFrom700 = WatchOtaUpdater.parseWatchReleaseFromGithubJson(sampleGithubJson, currentVersion = "7.0.0")
-        assertEquals("v7.1.0", updateFrom700.tagName)
-        assertEquals("7.1.0", updateFrom700.versionClean)
-        assertTrue(updateFrom700.isNewer)
-        assertTrue(updateFrom700.watchApkDownloadUrl.endsWith("FrontierActivitiesHub-pixelwatch4.apk"))
-        assertFalse(updateFrom700.watchApkDownloadUrl.contains("pixel10.apk"))
+        val updateFrom710 = WatchOtaUpdater.parseWatchReleaseFromGithubJson(sampleGithubJson, currentVersion = "7.1.0")
+        assertEquals("v7.2.0", updateFrom710.tagName)
+        assertEquals("7.2.0", updateFrom710.versionClean)
+        assertTrue(updateFrom710.isNewer)
+        assertTrue(updateFrom710.watchApkDownloadUrl.endsWith("FrontierActivitiesHub-pixelwatch4.apk"))
+        assertFalse(updateFrom710.watchApkDownloadUrl.contains("pixel10.apk"))
 
-        val currentOn710 = WatchOtaUpdater.parseWatchReleaseFromGithubJson(sampleGithubJson, currentVersion = "7.1.0")
-        assertFalse(currentOn710.isNewer)
+        val currentOn720 = WatchOtaUpdater.parseWatchReleaseFromGithubJson(sampleGithubJson, currentVersion = "7.2.0")
+        assertFalse(currentOn720.isNewer)
 
         val snapV7 = WatchStoreAndSync.defaultSnapshot(LocalDate.of(2026, 12, 25)).copy(
             klondikeSummary = "#1 Troop 358 • Raven Patrol (95 pts)",

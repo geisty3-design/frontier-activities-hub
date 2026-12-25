@@ -343,69 +343,174 @@ object ActivitiesSeedAndCodec {
         return mergedDefaults + customExtras
     }
 
+    private val SEEDED_ACTIVITY_ID_REGEX =
+        Regex("""^(cub-fall|cub-pinewood|cub-spring|bsa-first-aid|day-camp-ops)-\d{4}$""")
+    private val LEGACY_SEEDED_UNIT_IDS = setOf(
+        "pack-307",
+        "pack-333",
+        "pack-358",
+        "pack-585",
+        "troop-358",
+        "troop-585",
+        "troop-377",
+    )
+    private val LEGACY_SEEDED_TOTE_IDS = setOf(
+        "tote-track",
+        "tote-scale",
+        "tote-fa-1",
+        "tote-hq",
+        "tote-radios",
+        "tote-awards",
+    )
+    private val LEGACY_SEEDED_PROCUREMENT_IDS = setOf(
+        "proc-fall-patch",
+        "proc-derby-trophies",
+        "proc-fa-ribbons",
+        "proc-spring-patch",
+    )
+    private val LEGACY_SEEDED_DAY_CAMP_IDS = setOf("dc-sup-1", "dc-sup-2")
+    private val LEGACY_SEEDED_ACTION_IDS = setOf("act-init-1", "act-init-2", "act-init-3")
+    private val LEGACY_ROTATION_GROUPS = listOf(
+        "Pack 307",
+        "Pack 333",
+        "Pack 358",
+        "Pack 585",
+        "Den Group E",
+        "Den Group F",
+    )
+
+    fun isUntouchedSeededActivity(act: DistrictActivity): Boolean {
+        if (!SEEDED_ACTIVITY_ID_REGEX.matches(act.id)) return false
+        if (act.googleCalendarEventId.isNotBlank()) return false
+        if (act.targetDate.isNotBlank() || act.councilSubmittedDate.isNotBlank()) return false
+        if (act.venue.isNotBlank() || act.registrationUrl.isNotBlank()) return false
+        if (act.feePerYouth != 0.0 || act.fixedCostEstimate != 0.0 || act.perScoutVariableCost != 0.0) return false
+        if (act.leadMemberId.isNotBlank()) return false
+        if (act.promoStage != PromoStage.NOT_STARTED || act.promoNotes.isNotBlank()) return false
+        if (act.expectedUnits != 0 || act.checkedInUnits != 0 || act.checkedInYouth != 0 || act.checkedInAdults != 0) return false
+        if (act.budgetIncome != 0.0 || act.budgetExpenses != 0.0 || act.budgetNotes.isNotBlank()) return false
+        if (act.unitParticipation.values.any { it != UnitParticipationStage.NONE }) return false
+        if (act.safePreflightChecks.isNotEmpty()) return false
+        if (act.checklist.any { it.done } || act.runOfShow.any { it.done }) return false
+        if (act.aarKeep.isNotBlank() || act.aarFix.isNotBlank() || act.aarNotes.isNotBlank()) return false
+        if (act.dateLockStatus != DateLockStatus.NEEDS_DATE && act.dateLockStatus != DateLockStatus.DAY_CAMP_COUNCIL) {
+            return false
+        }
+        return true
+    }
+
+    /**
+     * Upgrades pre-v7.2.0 (schemaVersion < 6) workspaces to user-only v6:
+     * strips untouched template events and sample units/totes/orders while 100% preserving
+     * any custom events, Google Calendar events, or seeded events where the user entered data.
+     */
+    fun migrateToUserOnlyV6(state: ActivitiesHubState): ActivitiesHubState {
+        val tombstones = state.deletedActivityIds.toMutableSet()
+        if (state.schemaVersion >= 6) {
+            val filtered = state.activities.filterNot { it.id in tombstones }
+            return if (filtered.size == state.activities.size) state else state.copy(activities = filtered)
+        }
+
+        val survivingActivities = mutableListOf<DistrictActivity>()
+        state.activities.forEach { act ->
+            if (act.id in tombstones) {
+                // Already deleted
+            } else if (isUntouchedSeededActivity(act)) {
+                tombstones += act.id
+            } else {
+                survivingActivities += act
+            }
+        }
+
+        val referencedUnitIds = survivingActivities
+            .flatMap { a -> a.unitParticipation.filterValues { it != UnitParticipationStage.NONE }.keys }
+            .toSet()
+        val referencedUnitLabels = buildSet {
+            state.derbyAndCheckIn.unitCheckIns.forEach { add(it.unitLabel.trim().lowercase()) }
+            state.derbyAndCheckIn.derbyCars.forEach { add(it.unitLabel.trim().lowercase()) }
+            state.firstAidMeet.patrolScores.forEach { add(it.unitLabel.trim().lowercase()) }
+            state.klondikeDerby.patrolRuns.forEach { add(it.unitLabel.trim().lowercase()) }
+            state.cubSpringDerby.entries.forEach { add(it.unitLabel.trim().lowercase()) }
+            state.unitBoardSubmissions.forEach { add(it.unitLabel.trim().lowercase()) }
+        }
+
+        val survivingUnits = state.frontierUnits.filter { u ->
+            u.id !in LEGACY_SEEDED_UNIT_IDS ||
+                u.id in referencedUnitIds ||
+                u.unitLabel.trim().lowercase() in referencedUnitLabels
+        }
+
+        val survivingTotes = state.gearTotes.filterNot { t ->
+            t.id in LEGACY_SEEDED_TOTE_IDS &&
+                t.status == GearToteStatus.STORED_READY &&
+                t.holderOrLocation.isBlank()
+        }
+
+        val survivingProcurement = state.procurementItems.filterNot { p ->
+            p.id in LEGACY_SEEDED_PROCUREMENT_IDS &&
+                p.neededQuantity == 0 &&
+                p.onHandCarryover == 0 &&
+                p.unitCost == 0.0 &&
+                p.status == com.chadgeist.frontieractivities.util.ProcurementStatus.SPEC_DRAFT
+        }
+
+        val survivingDayCamp = state.dayCampSupport.filterNot { d ->
+            d.id in LEGACY_SEEDED_DAY_CAMP_IDS &&
+                d.filledCount == 0 &&
+                d.assignedSummary.isBlank()
+        }
+
+        val survivingActions = state.actionItems.filterNot { a ->
+            a.id in LEGACY_SEEDED_ACTION_IDS && !a.done && a.dueDate.isBlank()
+        }
+
+        val updatedRotation = if (state.rotationConfig.groupLabels == LEGACY_ROTATION_GROUPS) {
+            state.rotationConfig.copy(
+                groupLabels = com.chadgeist.frontieractivities.util.RotationMatrixConfig().groupLabels
+            )
+        } else {
+            state.rotationConfig
+        }
+
+        return state.copy(
+            schemaVersion = 6,
+            deletedActivityIds = tombstones.toList(),
+            frontierUnits = survivingUnits,
+            activities = survivingActivities,
+            gearTotes = survivingTotes,
+            procurementItems = survivingProcurement,
+            dayCampSupport = survivingDayCamp,
+            actionItems = survivingActions,
+            rotationConfig = updatedRotation,
+        )
+    }
+
     fun createCleanBaselineState(): ActivitiesHubState {
         return ActivitiesHubState(
-            schemaVersion = 5,
+            schemaVersion = 6,
             updatedAtEpochMs = System.currentTimeMillis(),
             selectedCycleYear = 2027,
             privacyShieldActive = false,
+            deletedActivityIds = emptyList(),
             profile = ChairProfile(),
             leadershipContacts = defaultLeadershipContacts(),
-            frontierUnits = defaultFrontierUnits(),
-            activities = buildActivitiesForYear(2027),
+            frontierUnits = emptyList(),
+            activities = emptyList(),
             teamMembers = emptyList(),
             firstAidMeet = FirstAidMeetState(),
             derbyAndCheckIn = DerbyAndCheckInState(),
-            gearTotes = defaultGearTotes(),
+            gearTotes = emptyList(),
             medicalScenarios = com.chadgeist.frontieractivities.util.V300FieldSuite.defaultMedicalScenarios(),
             venueDirectory = com.chadgeist.frontieractivities.util.V300FieldSuite.defaultFrontierVenues(),
             rotationConfig = com.chadgeist.frontieractivities.util.RotationMatrixConfig(),
-            procurementItems = com.chadgeist.frontieractivities.util.V400CommandSuite.defaultProcurementItems(),
+            procurementItems = emptyList(),
             venueMapPins = com.chadgeist.frontieractivities.util.V400CommandSuite.defaultVenueMapPins(),
             expenseLedger = emptyList(),
             publicEventBoard = com.chadgeist.frontieractivities.util.PublicEventBoardState(),
             safetyIncidents = emptyList(),
-            dayCampSupport = listOf(
-                DayCampSupportItem(
-                    id = "dc-sup-1",
-                    title = "Supplemental Activity Station Lead(s)",
-                    category = "ACTIVITY_STATION",
-                    neededCount = 2,
-                    filledCount = 0,
-                    status = "OPEN",
-                    notes = "Coordinate with District Day Camp Lead on specialty stations needed",
-                ),
-                DayCampSupportItem(
-                    id = "dc-sup-2",
-                    title = "Day Camp Operations / Check-In Volunteers",
-                    category = "OPERATIONS",
-                    neededCount = 2,
-                    filledCount = 0,
-                    status = "OPEN",
-                    notes = "Morning check-in, hydration run, or afternoon dismissal support",
-                ),
-            ),
+            dayCampSupport = emptyList(),
             meetingNotes = emptyList(),
-            actionItems = listOf(
-                CommitteeActionItem(
-                    id = "act-init-1",
-                    title = "Confirm 18-month Frontier activity date proposals for Council Activities Committee",
-                    ownerLabel = "Chad Geist",
-                    done = false,
-                ),
-                CommitteeActionItem(
-                    id = "act-init-2",
-                    title = "Identify Ad-Hoc Support Team prospects across Cubs, First Aid Meet & Day Camp",
-                    ownerLabel = "Chad Geist",
-                    done = false,
-                ),
-                CommitteeActionItem(
-                    id = "act-init-3",
-                    title = "Sync upcoming promotion schedule with Frontier District Ambassador",
-                    ownerLabel = "Chad Geist",
-                    done = false,
-                ),
-            ),
+            actionItems = emptyList(),
             termChecklist = listOf(
                 TermChecklistItem("term-1", "Annual appointment confirmed via District Nominating Committee"),
                 TermChecklistItem("term-2", "18-month Frontier activity dates submitted to Council Activities Committee"),
@@ -437,10 +542,13 @@ object ActivitiesSeedAndCodec {
 
     fun encodeToJson(state: ActivitiesHubState): String {
         val root = JSONObject()
-        root.put("schemaVersion", 5)
+        root.put("schemaVersion", state.schemaVersion.coerceAtLeast(6))
         root.put("updatedAtEpochMs", state.updatedAtEpochMs)
         root.put("selectedCycleYear", state.selectedCycleYear)
         root.put("privacyShieldActive", state.privacyShieldActive)
+        root.put("deletedActivityIds", JSONArray().apply {
+            state.deletedActivityIds.distinct().forEach { if (it.isNotBlank()) put(it) }
+        })
 
         root.put("profile", JSONObject().apply {
             put("name", state.profile.name)
@@ -509,6 +617,7 @@ object ActivitiesSeedAndCodec {
                     put("aarKeep", a.aarKeep)
                     put("aarFix", a.aarFix)
                     put("aarNotes", a.aarNotes)
+                    put("googleCalendarEventId", a.googleCalendarEventId)
                     put("unitParticipation", JSONObject().apply {
                         a.unitParticipation.forEach { (k, v) -> put(k, v) }
                     })
@@ -1031,6 +1140,16 @@ object ActivitiesSeedAndCodec {
         }.orEmpty()
         val contacts = mergeAndEnrichLeadershipContacts(rawContacts)
 
+        val rawSchemaVersion = root.optInt("schemaVersion", 5)
+        val deletedActivityIds = root.optJSONArray("deletedActivityIds")?.let { arr ->
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val id = arr.optString(i, "").trim()
+                    if (id.isNotBlank()) add(id)
+                }
+            }
+        } ?: emptyList()
+
         val frontierUnits = root.optJSONArray("frontierUnits")?.let { arr ->
             buildList {
                 for (i in 0 until arr.length()) {
@@ -1044,7 +1163,7 @@ object ActivitiesSeedAndCodec {
                     )
                 }
             }
-        }?.takeIf { it.isNotEmpty() } ?: baseline.frontierUnits
+        } ?: baseline.frontierUnits
 
         val activities = root.optJSONArray("activities")?.let { arr ->
             buildList {
@@ -1135,11 +1254,12 @@ object ActivitiesSeedAndCodec {
                             aarKeep = o.optString("aarKeep", ""),
                             aarFix = o.optString("aarFix", ""),
                             aarNotes = o.optString("aarNotes", ""),
+                            googleCalendarEventId = o.optString("googleCalendarEventId", ""),
                         )
                     )
                 }
             }
-        }?.takeIf { it.isNotEmpty() } ?: baseline.activities
+        } ?: baseline.activities
 
         val teamMembers = root.optJSONArray("teamMembers")?.let { arr ->
             buildList {
@@ -1355,7 +1475,7 @@ object ActivitiesSeedAndCodec {
                     )
                 }
             }
-        }?.takeIf { it.isNotEmpty() } ?: baseline.gearTotes
+        } ?: baseline.gearTotes
 
         val medicalScenarios = root.optJSONArray("medicalScenarios")?.let { arr ->
             buildList {
@@ -1453,7 +1573,7 @@ object ActivitiesSeedAndCodec {
                     )
                 }
             }
-        }?.takeIf { it.isNotEmpty() } ?: baseline.procurementItems
+        } ?: baseline.procurementItems
 
         val venueMapPins = root.optJSONArray("venueMapPins")?.let { arr ->
             buildList {
@@ -1751,7 +1871,7 @@ object ActivitiesSeedAndCodec {
                     )
                 }
             }
-        }?.takeIf { it.isNotEmpty() } ?: baseline.dayCampSupport
+        } ?: baseline.dayCampSupport
 
         val meetingNotes = root.optJSONArray("meetingNotes")?.let { arr ->
             buildList {
@@ -1803,11 +1923,12 @@ object ActivitiesSeedAndCodec {
             }
         }?.takeIf { it.isNotEmpty() } ?: baseline.termChecklist
 
-        return ActivitiesHubState(
-            schemaVersion = 5,
+        val decodedRaw = ActivitiesHubState(
+            schemaVersion = rawSchemaVersion,
             updatedAtEpochMs = root.optLong("updatedAtEpochMs", System.currentTimeMillis()),
             selectedCycleYear = root.optInt("selectedCycleYear", 2027),
             privacyShieldActive = root.optBoolean("privacyShieldActive", false),
+            deletedActivityIds = deletedActivityIds,
             profile = profile,
             leadershipContacts = contacts,
             frontierUnits = frontierUnits,
@@ -1835,6 +1956,7 @@ object ActivitiesSeedAndCodec {
             actionItems = actionItems,
             termChecklist = termChecklist,
         )
+        return migrateToUserOnlyV6(decodedRaw).copy(schemaVersion = 6)
     }
 }
 
@@ -1861,8 +1983,11 @@ class ActivitiesRepository(private val context: Context) {
             saveState(clean)
             return clean
         }
-        return runCatching { ActivitiesSeedAndCodec.decodeFromJson(raw) }
-            .getOrElse { ActivitiesSeedAndCodec.createCleanBaselineState() }
+        val wasLegacyV5 = !raw.contains("\"schemaVersion\":6")
+        return runCatching {
+            val decoded = ActivitiesSeedAndCodec.decodeFromJson(raw)
+            if (wasLegacyV5) saveState(decoded) else decoded
+        }.getOrElse { ActivitiesSeedAndCodec.createCleanBaselineState() }
     }
 
     fun saveState(state: ActivitiesHubState): ActivitiesHubState {

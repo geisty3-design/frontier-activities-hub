@@ -210,6 +210,7 @@ data class DistrictActivity(
     val aarKeep: String = "",
     val aarFix: String = "",
     val aarNotes: String = "",
+    val googleCalendarEventId: String = "",
 )
 
 data class SupportTeamMember(
@@ -374,10 +375,11 @@ data class TermChecklistItem(
 )
 
 data class ActivitiesHubState(
-    val schemaVersion: Int = 5,
+    val schemaVersion: Int = 6,
     val updatedAtEpochMs: Long = 0L,
     val selectedCycleYear: Int = 2027,
     val privacyShieldActive: Boolean = false,
+    val deletedActivityIds: List<String> = emptyList(),
     val profile: ChairProfile = ChairProfile(),
     val leadershipContacts: List<LeadershipContact> = emptyList(),
     val frontierUnits: List<DistrictUnitEntry> = emptyList(),

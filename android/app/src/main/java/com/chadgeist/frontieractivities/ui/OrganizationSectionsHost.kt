@@ -300,7 +300,7 @@ fun OrganizationSectionsHost(
             // =========================================================================
             OrganizationSectionId.DAY_CAMP -> {
                 val dcFilled = state.dayCampSupport.sumOf { it.filledCount }
-                val dcNeeded = state.dayCampSupport.sumOf { it.neededCount.coerceAtLeast(1) }.coerceAtLeast(1)
+                val dcNeeded = state.dayCampSupport.sumOf { it.neededCount.coerceAtLeast(1) }
                 val dcTeam = state.teamMembers.count { it.focusTrack == ActivityTrack.DAY_CAMP }
                 val periodsCount = V400CommandSuite.generateStationRotationGrid(state.rotationConfig).size
 

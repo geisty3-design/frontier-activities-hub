@@ -78,6 +78,8 @@ fun FrontierActivitiesScreen(
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showOtaQuickDialog by remember { mutableStateOf(false) }
     var showFieldToolsMenu by remember { mutableStateOf(false) }
+    var showTopGoogleCalendarDialog by remember { mutableStateOf(false) }
+    var showTopClearEventsDialog by remember { mutableStateOf(false) }
     var localToast by remember { mutableStateOf<String?>(null) }
 
     // OTA Auto-Update State (shared across launch/resume observer, top banner, Field Tools & Settings)
@@ -173,6 +175,13 @@ fun FrontierActivitiesScreen(
                 val now = System.currentTimeMillis()
                 if (autoCheckUpdates && now - lastAutoCheckEpochMs >= 60_000L) {
                     runOtaCheck(repoOverride = githubRepo, silentIfUpToDate = true)
+                }
+                if (com.chadgeist.frontieractivities.util.GoogleCalendarSyncHelper.isAutoSyncEnabled(context)) {
+                    val (gcalState, syncedCount) =
+                        com.chadgeist.frontieractivities.util.GoogleCalendarSyncHelper.runAutoSyncIfEnabled(context, state)
+                    if (syncedCount > 0 && gcalState.activities != state.activities) {
+                        onUpdateState(gcalState)
+                    }
                 }
                 if (CloudSyncManager.getConnectedAccount(context) != null &&
                     now - lastCloudResumeEpochMs >= 20_000L
@@ -334,6 +343,24 @@ fun FrontierActivitiesScreen(
                                     expanded = showFieldToolsMenu,
                                     onDismissRequest = { showFieldToolsMenu = false },
                                 ) {
+                                    DropdownMenuItem(
+                                        text = { Text("📅 Sync from Google Calendar") },
+                                        leadingIcon = { Icon(Icons.Outlined.CalendarMonth, contentDescription = null) },
+                                        onClick = {
+                                            showFieldToolsMenu = false
+                                            showTopGoogleCalendarDialog = true
+                                        },
+                                    )
+                                    if (state.activities.isNotEmpty()) {
+                                        DropdownMenuItem(
+                                            text = { Text("🗑 Clear All Events (${state.activities.size})") },
+                                            leadingIcon = { Icon(Icons.Outlined.DeleteSweep, contentDescription = null) },
+                                            onClick = {
+                                                showFieldToolsMenu = false
+                                                showTopClearEventsDialog = true
+                                            },
+                                        )
+                                    }
                                     DropdownMenuItem(
                                         text = {
                                             Text(
@@ -618,6 +645,35 @@ fun FrontierActivitiesScreen(
                 ) {
                     Text("Close")
                 }
+            },
+        )
+    }
+
+    if (showTopGoogleCalendarDialog) {
+        val defTrack = when (activeTab) {
+            OrganizationSectionId.SCOUTS_BSA -> ActivityTrack.SCOUTS_BSA
+            OrganizationSectionId.DAY_CAMP -> ActivityTrack.DAY_CAMP
+            else -> ActivityTrack.CUB_SCOUTS
+        }
+        GoogleCalendarSyncDialog(
+            state = state,
+            defaultTrack = defTrack,
+            onDismiss = { showTopGoogleCalendarDialog = false },
+            onApplySyncedState = { nextState, toastMsg ->
+                onUpdateState(nextState)
+                localToast = toastMsg
+            },
+        )
+    }
+
+    if (showTopClearEventsDialog) {
+        ClearAllEventsConfirmDialog(
+            state = state,
+            onDismiss = { showTopClearEventsDialog = false },
+            onConfirmClear = { clearedState ->
+                onUpdateState(clearedState)
+                focusedActivityId = null
+                localToast = "Cleared all events — ready for your events & Google Calendar sync"
             },
         )
     }

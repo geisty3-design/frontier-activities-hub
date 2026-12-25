@@ -78,10 +78,10 @@ data class WatchRotationStub(
     val startClock: String = "9:45 AM",
     val endClock: String = "10:10 AM",
     val assignments: List<WatchRotationAssignment> = listOf(
-        WatchRotationAssignment("Pack 307", "Station 1: Archery Range"),
-        WatchRotationAssignment("Pack 333", "Station 2: BB / Slingshot"),
-        WatchRotationAssignment("Pack 358", "Station 3: Scoutcraft & Knots"),
-        WatchRotationAssignment("Pack 585", "Station 4: Nature & Trail Lore"),
+        WatchRotationAssignment("Group A", "Station 1: Archery Range"),
+        WatchRotationAssignment("Group B", "Station 2: BB / Slingshot"),
+        WatchRotationAssignment("Group C", "Station 3: Scoutcraft & Knots"),
+        WatchRotationAssignment("Group D", "Station 4: Nature & Trail Lore"),
     ),
 )
 
@@ -114,6 +114,8 @@ object WatchStoreAndSync {
 
     private const val PREFS_NAME = "frontier_watch4_store"
     private const val KEY_SNAPSHOT_JSON = "snapshot_json_v1"
+    private val LEGACY_SEEDED_WATCH_IDS =
+        Regex("""^(cub-fall|cub-pinewood|cub-spring|bsa-first-aid|day-camp-ops)-\d{4}$""")
 
     fun computeDefaultRoundtable(today: LocalDate = LocalDate.now()): Pair<String, Long> {
         val thisMonthSecondWed = today.withDayOfMonth(1)
@@ -140,13 +142,7 @@ object WatchStoreAndSync {
             firstAid = WatchFirstAidStub(),
             derby = WatchDerbyStub(),
             rotation = WatchRotationStub(),
-            activities = listOf(
-                WatchActivityStub("cub-fall-2027", "Cub Scout Fall Event", "", "HMSR", "NEEDS_DATE", 0, 0),
-                WatchActivityStub("cub-pinewood-2027", "District Pinewood Derby", "", "", "NEEDS_DATE", 0, 0),
-                WatchActivityStub("cub-spring-2027", "Cub Scout Spring Event", "", "", "NEEDS_DATE", 0, 0),
-                WatchActivityStub("bsa-first-aid-2027", "Scouts BSA First Aid Meet", "", "", "NEEDS_DATE", 0, 0),
-                WatchActivityStub("day-camp-ops-2027", "District Day Camp Ops", "", "", "DAY_CAMP_COUNCIL", 0, 0),
-            ),
+            activities = emptyList(),
             speedDial = listOf(
                 WatchSpeedDialEntry("Abby Rose Wertman", "Frontier DE • ext. 1233", "(610) 926-3406 ext. 1233", "6109263406,1233"),
                 WatchSpeedDialEntry("Cole Mitchell", "HMSR & Camping • ext. 1218", "(610) 926-3406 ext. 1218", "6109263406,1218"),
@@ -184,20 +180,26 @@ object WatchStoreAndSync {
             if (arr != null) {
                 for (i in 0 until arr.length()) {
                     val o = arr.optJSONObject(i) ?: continue
-                    add(
-                        WatchActivityStub(
-                            id = o.optString("id", "act-$i"),
-                            title = o.optString("title", "Frontier Activity"),
-                            targetDate = o.optString("targetDate", ""),
-                            venue = o.optString("venue", ""),
-                            dateLockStatus = o.optString("dateLockStatus", "NEEDS_DATE"),
-                            checkedInYouth = o.optInt("checkedInYouth", 0),
-                            checkedInAdults = o.optInt("checkedInAdults", 0),
-                        )
+                    val stub = WatchActivityStub(
+                        id = o.optString("id", "act-$i"),
+                        title = o.optString("title", "Frontier Activity"),
+                        targetDate = o.optString("targetDate", ""),
+                        venue = o.optString("venue", ""),
+                        dateLockStatus = o.optString("dateLockStatus", "NEEDS_DATE"),
+                        checkedInYouth = o.optInt("checkedInYouth", 0),
+                        checkedInAdults = o.optInt("checkedInAdults", 0),
                     )
+                    val isUntouchedLegacyStub = LEGACY_SEEDED_WATCH_IDS.matches(stub.id) &&
+                        stub.targetDate.isBlank() &&
+                        (stub.venue.isBlank() || stub.venue == "HMSR") &&
+                        stub.checkedInYouth == 0 &&
+                        stub.checkedInAdults == 0
+                    if (!isUntouchedLegacyStub) {
+                        add(stub)
+                    }
                 }
             }
-        }.ifEmpty { def.activities }
+        }
 
         val dials = buildList {
             val arr = root.optJSONArray("speedDial")

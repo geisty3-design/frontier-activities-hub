@@ -19,6 +19,8 @@
         </div>
       </div>
       <div class="top-actions">
+        <button id="gcalSyncTopBtn" class="emerald" type="button">📅 Sync Google Calendar</button>
+        <button id="addEventTopBtn" type="button">+ Add Event</button>
         <button id="gymTvBtn" type="button">Gym-TV Leaderboard</button>
         <button id="csvBtn" type="button">Import Registration CSV</button>
         <a id="pixelApkBtn" class="btn-link" href="https://github.com/geisty3-design/frontier-activities-hub/releases/latest/download/FrontierActivitiesHub-pixel10.apk" target="_blank" rel="noopener noreferrer">Pixel APK</a>
@@ -32,9 +34,9 @@
 
     <section class="hero" id="heroSection">
       <div>
-        <div class="eyebrow" id="heroEyebrow">Frontier District Activities HQ • v7.1.0 (5-Organization Workspace)</div>
+        <div class="eyebrow" id="heroEyebrow">Frontier District Activities HQ • v7.2.0 (Your Events + Google Calendar Sync)</div>
         <h1 id="heroTitle">Cub Scout Yearly Events, Frontier Packs &amp; Derby / Regatta HQ</h1>
-        <div class="muted" id="heroSub">Each Scouting organization lives in its own focused workspace • Pixel + Watch 4 + Fieldhouse Bridge • Strictly Zero Youth PII</div>
+        <div class="muted" id="heroSub">Only your own events &amp; Google Calendar syncs • 5-Organization Workspace • Pixel + Watch 4 + Fieldhouse Bridge • Strictly Zero Youth PII</div>
       </div>
       <div class="kpi-grid" id="kpiStrip"></div>
     </section>
@@ -49,6 +51,107 @@
 
     <main id="mainCanvas"></main>
   </div>
+
+  <!-- v7.2.0 Google Calendar Live Sync & .ics Import Dialog -->
+  <dialog id="gcalSyncDialog" closedby="any" style="max-width:680px;width:94vw;">
+    <div class="row-between">
+      <h3 style="margin:0;">📅 Sync Events from Google Calendar</h3>
+      <button type="button" id="closeGcalDialogBtn">Close</button>
+    </div>
+    <p class="muted" style="margin:8px 0 12px;">
+      Only events you select or enter appear in Frontier Activities Hub. Authorize read-only Google Calendar access below, or drop/paste a Google Calendar <code>.ics</code> export.
+    </p>
+    <div style="display:grid;gap:12px;">
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+        <button type="button" id="gcalOauthConnectBtn" class="gsi-material-button" style="display:inline-flex;align-items:center;gap:10px;padding:10px 16px;border-radius:10px;border:1px solid #3c5a67;background:#0c222b;color:#f1f8fa;font-weight:700;cursor:pointer;">
+          <svg version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" style="width:18px;height:18px;flex-shrink:0;" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
+          <span>Connect &amp; Fetch Google Calendar</span>
+        </button>
+        <select id="gcalCalendarSelect" style="display:none;max-width:260px;"></select>
+        <input id="gcalKeywordInput" placeholder="Filter keyword (optional, e.g. Scout)" style="max-width:220px;" />
+      </div>
+
+      <div id="gcalAlertBanner" class="alert-banner" role="alert" style="display:none;"></div>
+
+      <details class="subtile">
+        <summary style="cursor:pointer;font-weight:700;">Or Import Google Calendar <code>.ics</code> File / Feed (Zero OAuth Setup)</summary>
+        <div style="display:grid;gap:8px;margin-top:10px;">
+          <input type="file" id="gcalIcsFileInput" accept=".ics,text/calendar" />
+          <textarea id="gcalIcsPasteArea" rows="3" placeholder="Or paste BEGIN:VCALENDAR ... END:VCALENDAR content here"></textarea>
+        </div>
+      </details>
+
+      <div class="row-between">
+        <span id="gcalStatusText" class="muted">Select a Google Calendar or .ics file above to preview events.</span>
+        <div style="display:flex;gap:6px;">
+          <button type="button" id="gcalSelectAllBtn">All</button>
+          <button type="button" id="gcalSelectNoneBtn">None</button>
+        </div>
+      </div>
+
+      <div id="gcalEventChecklist" style="display:grid;gap:6px;max-height:260px;overflow-y:auto;"></div>
+
+      <div class="row-between">
+        <button type="button" id="cancelGcalDialogBtn">Cancel</button>
+        <button type="button" class="primary" id="applyGcalSyncBtn" disabled>Sync Selected Events</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- v7.2.0 Manual Add Event Dialog -->
+  <dialog id="addEventDialog" closedby="any" style="max-width:500px;width:92vw;">
+    <div class="row-between">
+      <h3 style="margin:0;">+ Add Frontier Event</h3>
+      <button type="button" id="closeAddEventBtn">Close</button>
+    </div>
+    <div style="display:grid;gap:10px;margin-top:12px;">
+      <label class="muted">Event Title
+        <input id="addEvTitle" placeholder="e.g. Frontier District Pinewood Derby" />
+      </label>
+      <label class="muted">Scouting Organization
+        <select id="addEvTrack">
+          <option value="CUB_SCOUTS">🏕️ Cub Scouts (Frontier Packs)</option>
+          <option value="SCOUTS_BSA">⚜️ Scouts BSA (Frontier Troops)</option>
+          <option value="DAY_CAMP">☀️ District Day Camp</option>
+        </select>
+      </label>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        <label class="muted">Target Date (optional)
+          <input id="addEvDate" type="date" />
+        </label>
+        <label class="muted">Season
+          <select id="addEvSeason">
+            <option>Fall</option>
+            <option>Winter</option>
+            <option>Spring</option>
+            <option>Summer</option>
+          </select>
+        </label>
+      </div>
+      <label class="muted">Venue / Camp (optional)
+        <input id="addEvVenue" placeholder="Hawk Mountain Scout Reservation / Local Gym" />
+      </label>
+      <div class="row-between" style="margin-top:4px;">
+        <button type="button" id="cancelAddEventBtn">Cancel</button>
+        <button type="button" class="primary" id="confirmAddEventBtn">Create Event</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- v7.2.0 Clear All Events Confirmation Dialog -->
+  <dialog id="clearEventsDialog" role="dialog" aria-modal="true" aria-labelledby="clearEvTitle" closedby="any" style="max-width:460px;width:92vw;">
+    <div class="row-between">
+      <h3 id="clearEvTitle" style="margin:0;">Clear All Events?</h3>
+      <button type="button" id="closeClearEvBtn">Cancel</button>
+    </div>
+    <p id="clearEvSummary" class="muted" style="margin:12px 0;">
+      This removes all events currently in your workspace and records deletion tombstones so Cloud Sync won't bring them back. Moving forward, only events you add or sync from Google Calendar will appear.
+    </p>
+    <div class="row-between">
+      <button type="button" id="cancelClearEvBtn">Cancel</button>
+      <button type="button" class="primary" id="confirmClearEvBtn">Clear All Events</button>
+    </div>
+  </dialog>
 
   <!-- Zero-PII Council Registration CSV Importer Dialog -->
   <dialog id="csvDialog" closedby="any">

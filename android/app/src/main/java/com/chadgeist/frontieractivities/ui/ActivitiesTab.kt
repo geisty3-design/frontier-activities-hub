@@ -59,6 +59,8 @@ fun ActivitiesTab(
         )
     }
     var showAddActivityDialog by remember { mutableStateOf(false) }
+    var showGoogleCalendarDialog by remember { mutableStateOf(false) }
+    var showClearEventsDialog by remember { mutableStateOf(false) }
     var showAddUnitDialog by remember { mutableStateOf(false) }
     var showCsvImporterDialog by remember { mutableStateOf(false) }
     var showAddVenueDialog by remember { mutableStateOf(false) }
@@ -241,14 +243,8 @@ fun ActivitiesTab(
                     val nextYr = (availableYears.maxOrNull() ?: 2027) + 1
                     AssistChip(
                         onClick = {
-                            val seeded = ActivitiesSeedAndCodec.buildActivitiesForYear(nextYr)
-                            onUpdateState(
-                                state.copy(
-                                    selectedCycleYear = nextYr,
-                                    activities = state.activities + seeded,
-                                )
-                            )
-                            onShowToast("Added $nextYr cycle for 18-month Council date planning")
+                            onUpdateState(state.copy(selectedCycleYear = nextYr))
+                            onShowToast("Switched to $nextYr cycle — add or sync your Google Calendar events")
                         },
                         label = { Text("+ Plan $nextYr (18m+)") },
                         leadingIcon = {
@@ -276,6 +272,11 @@ fun ActivitiesTab(
                             modifier = Modifier.horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
+                            Button(
+                                onClick = { showGoogleCalendarDialog = true },
+                            ) {
+                                Text("📅 Sync Google Calendar")
+                            }
                             FilledTonalButton(
                                 onClick = {
                                     val proposal = ActivitiesDomainLogic.buildCouncilActivitiesCommitteeReport(state, today)
@@ -299,7 +300,7 @@ fun ActivitiesTab(
                                     }
                                 },
                             ) {
-                                Text("Sync All Dates (.ics)")
+                                Text("Export .ics")
                             }
                         }
                     }
@@ -309,59 +310,108 @@ fun ActivitiesTab(
 
         // Organization-scoped quick action bar or full track filter bar
         if (organizationScope == "CUB_SCOUTS" || organizationScope == "SCOUTS_BSA" || organizationScope == "DAY_CAMP") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = when (organizationScope) {
                         "CUB_SCOUTS" -> "${state.selectedCycleYear} Cub Scout Activities (${filteredActivities.size})"
                         "SCOUTS_BSA" -> "${state.selectedCycleYear} Scouts BSA Activities (${filteredActivities.size})"
-                        else -> "${state.selectedCycleYear} District Day Camp Playbook"
+                        else -> "${state.selectedCycleYear} District Day Camp Activities (${filteredActivities.size})"
                     },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AssistChip(
+                        onClick = { showGoogleCalendarDialog = true },
+                        label = { Text("📅 Sync Google Calendar") },
+                    )
+                    AssistChip(
+                        onClick = { showAddActivityDialog = true },
+                        label = { Text("+ Add Event") },
+                    )
                     AssistChip(
                         onClick = { showCsvImporterDialog = true },
                         label = { Text("Import CSV") },
                     )
-                    AssistChip(
-                        onClick = { showAddActivityDialog = true },
-                        label = { Text("+ Activity") },
-                    )
+                    if (state.activities.isNotEmpty()) {
+                        AssistChip(
+                            onClick = { showClearEventsDialog = true },
+                            label = { Text("Clear All") },
+                        )
+                    }
                 }
             }
         } else if (organizationScope == "ALL") {
-        // Track filter pills + Add custom activity
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val filters = listOf(
-                "ALL" to "All (${yearActivities.size})",
-                ActivityTrack.CUB_SCOUTS to "Cubs (${yearActivities.count { it.track == ActivityTrack.CUB_SCOUTS }})",
-                ActivityTrack.SCOUTS_BSA to "Scouts BSA (${yearActivities.count { it.track == ActivityTrack.SCOUTS_BSA }})",
-                ActivityTrack.DAY_CAMP to "Day Camp",
-                "NEEDS_18M" to "Needs Lock",
-            )
-            filters.forEach { (key, label) ->
-                FilterChip(
-                    selected = trackFilter == key,
-                    onClick = { trackFilter = key },
-                    label = { Text(label) },
+            // Track filter pills + Sync Google Calendar + Add custom activity
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val filters = listOf(
+                    "ALL" to "All (${yearActivities.size})",
+                    ActivityTrack.CUB_SCOUTS to "Cubs (${yearActivities.count { it.track == ActivityTrack.CUB_SCOUTS }})",
+                    ActivityTrack.SCOUTS_BSA to "Scouts BSA (${yearActivities.count { it.track == ActivityTrack.SCOUTS_BSA }})",
+                    ActivityTrack.DAY_CAMP to "Day Camp",
+                    "NEEDS_18M" to "Needs Lock",
                 )
+                filters.forEach { (key, label) ->
+                    FilterChip(
+                        selected = trackFilter == key,
+                        onClick = { trackFilter = key },
+                        label = { Text(label) },
+                    )
+                }
+                AssistChip(
+                    onClick = { showGoogleCalendarDialog = true },
+                    label = { Text("📅 Sync GCal") },
+                )
+                AssistChip(
+                    onClick = { showAddActivityDialog = true },
+                    label = { Text("+ Add Event") },
+                )
+                if (state.activities.isNotEmpty()) {
+                    AssistChip(
+                        onClick = { showClearEventsDialog = true },
+                        label = { Text("Clear All") },
+                    )
+                }
             }
-            AssistChip(
-                onClick = { showAddActivityDialog = true },
-                label = { Text("+ Activity") },
-            )
         }
+
+        // Clean User-Only Empty State Card when no events have been added or synced yet
+        if (filteredActivities.isEmpty() && organizationScope !in setOf("VENUES_ONLY", "COUNCIL_PROCUREMENT")) {
+            BentoCard {
+                Text(
+                    text = "No events in this section yet (${state.selectedCycleYear})",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = "Moving forward, Frontier Activities Hub only holds events that you personally enter or sync in from your Google Calendar.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Button(onClick = { showGoogleCalendarDialog = true }) {
+                        Text("📅 Sync Google Calendar")
+                    }
+                    FilledTonalButton(onClick = { showAddActivityDialog = true }) {
+                        Text("+ Add Event")
+                    }
+                }
+            }
         }
 
         // Activity cards (automatically scoped to active organization)
@@ -607,7 +657,7 @@ fun ActivitiesTab(
         }
 
         // Module 4: Patch, Ribbon, Trophy & Scout Shop Procurement Vault (Victoria Krott ext. 1210 / Linda Preston ext. 1212)
-        val procurementList = state.procurementItems.ifEmpty { V400CommandSuite.defaultProcurementItems() }
+        val procurementList = state.procurementItems
         if (organizationScope == "ALL" || organizationScope == "COUNCIL_PROCUREMENT") {
             if (organizationScope == "COUNCIL_PROCUREMENT" && yearActivities.isNotEmpty()) {
                 var finActId by remember(yearActivities) { mutableStateOf(yearActivities.first().id) }
@@ -672,24 +722,26 @@ fun ActivitiesTab(
                 subtitle = "Track -45d patch specs, tote carryover inventory & 1-Page Scout Shop Order PDF (ext. 1210).",
                 trailing = {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        AssistChip(
-                            onClick = {
-                                val body = V400CommandSuite.buildScoutShopProcurementPdfBody(
-                                    items = procurementList,
-                                    profile = state.profile,
-                                    cycleYear = state.selectedCycleYear,
-                                )
-                                PdfExporter.shareOnePageBriefPdf(
-                                    context = context,
-                                    fileNameStem = "frontier-procurement-order-${state.selectedCycleYear}",
-                                    eyebrow = "Beaver Family Service Center • (610) 926-3406",
-                                    headline = "Patches, Ribbons & Trophies Order",
-                                    subhead = "Victoria Krott (Scout Shop, ext. 1210) • Linda Preston (Acct, ext. 1212)",
-                                    bodyText = body,
-                                ).onFailure { onShowToast("Could not export Procurement PDF") }
-                            },
-                            label = { Text("Order PDF") },
-                        )
+                        if (procurementList.isNotEmpty()) {
+                            AssistChip(
+                                onClick = {
+                                    val body = V400CommandSuite.buildScoutShopProcurementPdfBody(
+                                        items = procurementList,
+                                        profile = state.profile,
+                                        cycleYear = state.selectedCycleYear,
+                                    )
+                                    PdfExporter.shareOnePageBriefPdf(
+                                        context = context,
+                                        fileNameStem = "frontier-procurement-order-${state.selectedCycleYear}",
+                                        eyebrow = "Beaver Family Service Center • (610) 926-3406",
+                                        headline = "Patches, Ribbons & Trophies Order",
+                                        subhead = "Victoria Krott (Scout Shop, ext. 1210) • Linda Preston (Acct, ext. 1212)",
+                                        bodyText = body,
+                                    ).onFailure { onShowToast("Could not export Procurement PDF") }
+                                },
+                                label = { Text("Order PDF") },
+                            )
+                        }
                         AssistChip(
                             onClick = { showAddProcurementDialog = true },
                             label = { Text("+ Item") },
@@ -697,6 +749,14 @@ fun ActivitiesTab(
                     }
                 },
             )
+
+            if (procurementList.isEmpty()) {
+                Text(
+                    text = "No procurement items added yet — tap '+ Item' when you're ready to track patches, ribbons, or trophies.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
 
             procurementList.forEach { item ->
                 val tone = when (item.status) {
@@ -1262,7 +1322,7 @@ fun ActivitiesTab(
         )
     }
 
-    // Add Custom Activity Dialog
+    // Add Event Dialog (with optional Target Date & Venue in 1 step)
     if (showAddActivityDialog) {
         var newTitle by remember { mutableStateOf("") }
         var newTrack by remember(organizationScope) {
@@ -1274,16 +1334,18 @@ fun ActivitiesTab(
                 }
             )
         }
-        var newSeason by remember { mutableStateOf("Spring") }
+        var newTargetDate by remember { mutableStateOf("") }
+        var newVenue by remember { mutableStateOf("") }
+        var newSeason by remember { mutableStateOf("Fall") }
         AlertDialog(
             onDismissRequest = { showAddActivityDialog = false },
-            title = { Text("Add Frontier Activity (${state.selectedCycleYear})") },
+            title = { Text("Add Frontier Event") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedTextField(
                         value = newTitle,
                         onValueChange = { newTitle = it },
-                        label = { Text("Activity Name") },
+                        label = { Text("Event Name") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -1301,6 +1363,26 @@ fun ActivitiesTab(
                         }
                     }
                     OutlinedTextField(
+                        value = newTargetDate,
+                        onValueChange = {
+                            newTargetDate = it
+                            if (ActivitiesDomainLogic.parseIsoDate(it.trim()) != null) {
+                                newSeason = GoogleCalendarSyncHelper.inferSeasonFromIsoDate(it.trim())
+                            }
+                        },
+                        label = { Text("Target Date (YYYY-MM-DD, optional)") },
+                        placeholder = { Text("2027-10-16") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = newVenue,
+                        onValueChange = { newVenue = it },
+                        label = { Text("Venue / Location (optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
                         value = newSeason,
                         onValueChange = { newSeason = it },
                         label = { Text("Season (Fall / Winter / Spring / Summer)") },
@@ -1313,13 +1395,18 @@ fun ActivitiesTab(
                 Button(
                     enabled = newTitle.isNotBlank(),
                     onClick = {
+                        val cleanDate = newTargetDate.trim()
+                        val parsedDate = ActivitiesDomainLogic.parseIsoDate(cleanDate)
+                        val eventYear = parsedDate?.year ?: state.selectedCycleYear
                         val created = DistrictActivity(
                             id = "custom-${System.currentTimeMillis()}",
                             title = newTitle.trim(),
                             track = newTrack,
                             categoryKey = "CUSTOM",
-                            cycleYear = state.selectedCycleYear,
+                            cycleYear = eventYear,
                             seasonLabel = newSeason.trim().ifBlank { "Fall" },
+                            targetDate = if (parsedDate != null) cleanDate else "",
+                            venue = newVenue.trim(),
                             dateLockStatus = if (newTrack == ActivityTrack.DAY_CAMP) {
                                 DateLockStatus.DAY_CAMP_COUNCIL
                             } else {
@@ -1331,7 +1418,12 @@ fun ActivitiesTab(
                                 ChecklistTask("c3-${System.currentTimeMillis()}", "Coordinate promo blurb with District Ambassador"),
                             ),
                         )
-                        onUpdateState(state.copy(activities = state.activities + created))
+                        onUpdateState(
+                            state.copy(
+                                selectedCycleYear = eventYear,
+                                activities = state.activities + created,
+                            )
+                        )
                         showAddActivityDialog = false
                         onSelectActivity(created.id)
                     },
@@ -1341,6 +1433,35 @@ fun ActivitiesTab(
             },
             dismissButton = {
                 TextButton(onClick = { showAddActivityDialog = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    if (showGoogleCalendarDialog) {
+        val defTrack = when (organizationScope) {
+            "SCOUTS_BSA" -> ActivityTrack.SCOUTS_BSA
+            "DAY_CAMP" -> ActivityTrack.DAY_CAMP
+            else -> ActivityTrack.CUB_SCOUTS
+        }
+        GoogleCalendarSyncDialog(
+            state = state,
+            defaultTrack = defTrack,
+            onDismiss = { showGoogleCalendarDialog = false },
+            onApplySyncedState = { nextState, toastMsg ->
+                onUpdateState(nextState)
+                onShowToast(toastMsg)
+            },
+        )
+    }
+
+    if (showClearEventsDialog) {
+        ClearAllEventsConfirmDialog(
+            state = state,
+            onDismiss = { showClearEventsDialog = false },
+            onConfirmClear = { clearedState ->
+                onUpdateState(clearedState)
+                onSelectActivity(null)
+                onShowToast("Cleared all events — ready for your events & Google Calendar sync")
             },
         )
     }
@@ -1364,15 +1485,16 @@ fun ActivitiesTab(
                         )
                     )
                 },
-                onDeleteCustomActivity = if (selectedActivity.categoryKey == "CUSTOM") {
-                    {
-                        onUpdateState(
-                            state.copy(activities = state.activities.filterNot { it.id == selectedActivity.id })
+                onDeleteCustomActivity = {
+                    onUpdateState(
+                        state.copy(
+                            activities = state.activities.filterNot { it.id == selectedActivity.id },
+                            deletedActivityIds = (state.deletedActivityIds + selectedActivity.id).distinct(),
                         )
-                        onSelectActivity(null)
-                        onShowToast("Removed custom activity")
-                    }
-                } else null,
+                    )
+                    onSelectActivity(null)
+                    onShowToast("Deleted ${selectedActivity.title}")
+                },
                 onShowToast = onShowToast,
                 onClose = { onSelectActivity(null) },
             )
@@ -1782,7 +1904,7 @@ private fun ActivityPlaybookSheetContent(
 
                 if (onDeleteCustomActivity != null) {
                     TextButton(onClick = onDeleteCustomActivity) {
-                        Text("Delete Custom Activity", color = MaterialTheme.colorScheme.error)
+                        Text("🗑 Delete Event", color = MaterialTheme.colorScheme.error)
                     }
                 }
             }

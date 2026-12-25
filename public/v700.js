@@ -326,6 +326,8 @@ export function applyUnitSubmissionToState(st, sub, targetActivityId) {
 export const WORKSPACE_SCOPES = [
   'https://www.googleapis.com/auth/documents',
   'https://www.googleapis.com/auth/drive.file',
+  'https://www.googleapis.com/auth/calendar.events.readonly',
+  'https://www.googleapis.com/auth/calendar.calendarlist.readonly',
 ];
 
 let gsiTokenClient = null;
@@ -403,7 +405,7 @@ async function fetchWorkspaceApi(url, clientId, init = {}) {
   const res = await fetch(url, { ...init, headers });
   if (res.status === 401) {
     clearWorkspaceAccessToken();
-    throw new Error('401 Unauthorized: Google Workspace session expired — please click Publish again to re-authorize.');
+    throw new Error('401 Unauthorized: Google Workspace session expired — please authorize again.');
   }
   if (!res.ok) {
     throw new Error(`Google Workspace API (${res.status}): ${(await res.text()) || res.statusText}`);
@@ -433,6 +435,378 @@ export async function createMasterBinderGoogleDoc(clientId, docTitle, binderBody
     }),
   });
   return `https://docs.google.com/document/d/${encodeURIComponent(docId)}/edit`;
+}
+
+// =========================================================================
+// 3B. v7.2.0 GOOGLE CALENDAR REST SYNC, .ICS PARSER & USER-ONLY V6 MIGRATION
+// =========================================================================
+
+export function inferTrackFromCalendarText(title = '', details = '', fallbackTrack = 'CUB_SCOUTS') {
+  const hay = `${title} ${details}`.toLowerCase();
+  if (hay.includes('day camp') || hay.includes('twilight camp')) return 'DAY_CAMP';
+  if (
+    hay.includes('pinewood') ||
+    hay.includes('cub') ||
+    hay.includes('pack ') ||
+    hay.includes('regatta') ||
+    hay.includes('raingutter') ||
+    hay.includes('rocket') ||
+    hay.includes('webelos') ||
+    hay.includes('arrow of light') ||
+    hay.includes('spook')
+  ) {
+    return 'CUB_SCOUTS';
+  }
+  if (
+    hay.includes('first aid') ||
+    hay.includes('klondike') ||
+    hay.includes('camporee') ||
+    hay.includes('scouts bsa') ||
+    hay.includes('troop') ||
+    hay.includes('patrol') ||
+    hay.includes('merit badge') ||
+    hay.includes('order of the arrow')
+  ) {
+    return 'SCOUTS_BSA';
+  }
+  return ['CUB_SCOUTS', 'SCOUTS_BSA', 'DAY_CAMP'].includes(fallbackTrack) ? fallbackTrack : 'CUB_SCOUTS';
+}
+
+export function inferSeasonFromIsoDate(isoDate = '') {
+  const m = Number(String(isoDate).slice(5, 7));
+  if (m >= 3 && m <= 5) return 'Spring';
+  if (m >= 6 && m <= 8) return 'Summer';
+  if (m >= 9 && m <= 11) return 'Fall';
+  return 'Winter';
+}
+
+function inferCategoryKey(title = '', track = 'CUB_SCOUTS') {
+  const low = String(title).toLowerCase();
+  if (low.includes('pinewood')) return 'PINEWOOD_DERBY';
+  if (low.includes('first aid')) return 'FIRST_AID_MEET';
+  if (track === 'DAY_CAMP') return 'DAY_CAMP_OPS';
+  if (track === 'CUB_SCOUTS' && (low.includes('spring') || low.includes('regatta') || low.includes('rocket'))) return 'CUB_SPRING';
+  if (track === 'CUB_SCOUTS' && low.includes('fall')) return 'CUB_FALL';
+  return 'GCAL_SYNC';
+}
+
+function hashStableCalendarId(uid = '') {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  const s = String(uid).trim();
+  for (let i = 0; i < s.length; i += 1) {
+    const c = s.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ (c + i), 0x85ebca6b) >>> 0;
+  }
+  return `gcal-${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}`;
+}
+
+export async function listUserGoogleCalendars(clientId) {
+  const data = await fetchWorkspaceApi(
+    'https://www.googleapis.com/calendar/v3/users/me/calendarList?minAccessRole=reader',
+    clientId
+  );
+  const items = Array.isArray(data?.items) ? data.items : [];
+  return items
+    .map((c) => ({
+      id: c.id || 'primary',
+      summary: c.summaryOverride || c.summary || c.id || 'Google Calendar',
+      primary: Boolean(c.primary),
+    }))
+    .sort((a, b) => Number(b.primary) - Number(a.primary) || a.summary.localeCompare(b.summary));
+}
+
+export async function fetchGoogleCalendarEvents(clientId, calendarId = 'primary', fallbackTrack = 'CUB_SCOUTS') {
+  const minDate = new Date(Date.now() - 30 * 86400000).toISOString();
+  const maxDate = new Date(Date.now() + 730 * 86400000).toISOString();
+  const url =
+    `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events` +
+    `?singleEvents=true&orderBy=startTime&maxResults=250` +
+    `&timeMin=${encodeURIComponent(minDate)}&timeMax=${encodeURIComponent(maxDate)}`;
+  const data = await fetchWorkspaceApi(url, clientId);
+  const items = Array.isArray(data?.items) ? data.items : [];
+  const results = [];
+  items.forEach((ev) => {
+    if (ev.status === 'cancelled') return;
+    const title = String(ev.summary || '').trim();
+    if (!title) return;
+    const rawStart = ev.start?.date || ev.start?.dateTime || '';
+    const startIsoDate = String(rawStart).slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(startIsoDate)) return;
+    const location = String(ev.location || '').trim();
+    const description = String(ev.description || '').trim();
+    const baseUid = ev.iCalUID || ev.id || `${calendarId}-${title}`;
+    const uid = `${baseUid}::${startIsoDate}`;
+    results.push({
+      uid,
+      title,
+      startIsoDate,
+      location,
+      description,
+      suggestedTrack: inferTrackFromCalendarText(title, description, fallbackTrack),
+    });
+  });
+  return results;
+}
+
+export function parseIcsCalendarEvents(rawIcs = '', fallbackTrack = 'CUB_SCOUTS') {
+  if (!String(rawIcs || '').trim()) return [];
+  const unfolded = [];
+  String(rawIcs).replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n').forEach((line) => {
+    if ((line.startsWith(' ') || line.startsWith('\t')) && unfolded.length) {
+      unfolded[unfolded.length - 1] += line.slice(1);
+    } else {
+      unfolded.push(line);
+    }
+  });
+  const unescapeIcs = (v) =>
+    String(v || '')
+      .replace(/\\n/gi, '\n')
+      .replace(/\\,/g, ',')
+      .replace(/\\;/g, ';')
+      .replace(/\\\\/g, '\\')
+      .trim();
+
+  const out = [];
+  let inEv = false;
+  let uid = '';
+  let summary = '';
+  let dtStart = '';
+  let location = '';
+  let description = '';
+
+  unfolded.forEach((line) => {
+    const t = line.trim();
+    if (/^BEGIN:VEVENT$/i.test(t)) {
+      inEv = true;
+      uid = '';
+      summary = '';
+      dtStart = '';
+      location = '';
+      description = '';
+    } else if (/^END:VEVENT$/i.test(t)) {
+      if (inEv && summary) {
+        const m = dtStart.match(/^(\d{4})(\d{2})(\d{2})/);
+        if (m) {
+          const iso = `${m[1]}-${m[2]}-${m[3]}`;
+          const effUid = `${uid || `ics-${summary.toLowerCase()}`}::${iso}`;
+          out.push({
+            uid: effUid,
+            title: summary,
+            startIsoDate: iso,
+            location,
+            description,
+            suggestedTrack: inferTrackFromCalendarText(summary, description, fallbackTrack),
+          });
+        }
+      }
+      inEv = false;
+    } else if (inEv) {
+      const idx = line.indexOf(':');
+      if (idx > 0) {
+        const key = line.slice(0, idx).split(';')[0].toUpperCase();
+        const val = line.slice(idx + 1);
+        if (key === 'UID') uid = unescapeIcs(val);
+        else if (key === 'SUMMARY') summary = unescapeIcs(val);
+        else if (key === 'DTSTART') dtStart = val.trim();
+        else if (key === 'LOCATION') location = unescapeIcs(val);
+        else if (key === 'DESCRIPTION') description = unescapeIcs(val);
+      }
+    }
+  });
+  const seen = new Set();
+  return out
+    .filter((e) => {
+      if (seen.has(e.uid)) return false;
+      seen.add(e.uid);
+      return true;
+    })
+    .sort((a, b) => a.startIsoDate.localeCompare(b.startIsoDate));
+}
+
+export function upsertCalendarEventsIntoState(st, selectedEvents = []) {
+  if (!Array.isArray(selectedEvents) || !selectedEvents.length) return 0;
+  st.activities = Array.isArray(st.activities) ? st.activities : [];
+  const tombstones = new Set(Array.isArray(st.deletedActivityIds) ? st.deletedActivityIds : []);
+  const wasEmpty = st.activities.length === 0;
+  let count = 0;
+
+  selectedEvents.forEach((ev) => {
+    const title = String(ev.title || '').trim();
+    if (!title) return;
+    const iso = String(ev.startIsoDate || '').trim();
+    const yr = /^\d{4}-\d{2}-\d{2}$/.test(iso) ? Number(iso.slice(0, 4)) : (st.selectedCycleYear || 2027);
+    const season = inferSeasonFromIsoDate(iso);
+    const track = ['CUB_SCOUTS', 'SCOUTS_BSA', 'DAY_CAMP'].includes(ev.suggestedTrack) ? ev.suggestedTrack : 'CUB_SCOUTS';
+    const stableId = hashStableCalendarId(ev.uid);
+    tombstones.delete(stableId);
+
+    const existingIdx = st.activities.findIndex(
+      (a) =>
+        a.id === stableId ||
+        (a.googleCalendarEventId && a.googleCalendarEventId === ev.uid) ||
+        (String(a.title || '').toLowerCase() === title.toLowerCase() && a.targetDate === iso)
+    );
+
+    if (existingIdx >= 0) {
+      const prev = st.activities[existingIdx];
+      tombstones.delete(prev.id);
+      st.activities[existingIdx] = {
+        ...prev,
+        title,
+        targetDate: iso || prev.targetDate || '',
+        cycleYear: yr,
+        seasonLabel: season,
+        venue: ev.location || prev.venue || '',
+        promoNotes: prev.promoNotes || String(ev.description || '').slice(0, 400),
+        googleCalendarEventId: ev.uid,
+      };
+      count += 1;
+    } else {
+      st.activities.push({
+        id: stableId,
+        title,
+        track,
+        categoryKey: inferCategoryKey(title, track),
+        cycleYear: yr,
+        seasonLabel: season,
+        targetDate: iso,
+        dateLockStatus: track === 'DAY_CAMP' ? 'DAY_CAMP_COUNCIL' : 'NEEDS_DATE',
+        venue: ev.location || '',
+        registrationUrl: '',
+        feePerYouth: 0,
+        fixedCostEstimate: 0,
+        perScoutVariableCost: 0,
+        expectedYouthForBudget: 40,
+        promoStage: 'NOT_STARTED',
+        promoNotes: String(ev.description || '').slice(0, 400),
+        checkedInUnits: 0,
+        checkedInYouth: 0,
+        checkedInAdults: 0,
+        budgetIncome: 0,
+        budgetExpenses: 0,
+        budgetNotes: '',
+        aarKeep: '',
+        aarFix: '',
+        aarNotes: '',
+        googleCalendarEventId: ev.uid,
+        unitParticipation: {},
+        runOfShow: [],
+        checklist: [
+          { id: `g1-${Date.now()}-${count}`, title: 'Confirm 18-month date lock w/ Council Activities Committee', done: false },
+          { id: `g2-${Date.now()}-${count}`, title: 'Verify venue reservation, COI & SAFE pre-flight', done: false },
+        ],
+      });
+      count += 1;
+    }
+  });
+
+  st.activities.sort((a, b) =>
+    String(a.targetDate || '9999-99-99').localeCompare(String(b.targetDate || '9999-99-99')) ||
+    String(a.title || '').localeCompare(String(b.title || ''))
+  );
+  st.deletedActivityIds = Array.from(tombstones);
+  if (wasEmpty && st.activities.length > 0) {
+    const yrs = st.activities.map((a) => a.cycleYear);
+    if (!yrs.includes(st.selectedCycleYear)) {
+      st.selectedCycleYear = yrs[0];
+    }
+  }
+  return count;
+}
+
+const SEEDED_ACT_RE = /^(cub-fall|cub-pinewood|cub-spring|bsa-first-aid|day-camp-ops)-\d{4}$/;
+const LEGACY_UNIT_IDS = new Set(['pack-307', 'pack-333', 'pack-358', 'pack-585', 'troop-358', 'troop-585', 'troop-377']);
+const LEGACY_TOTE_IDS = new Set(['tote-track', 'tote-scale', 'tote-fa-1', 'tote-hq', 'tote-radios', 'tote-awards']);
+const LEGACY_PROC_IDS = new Set(['proc-fall-patch', 'proc-derby-trophies', 'proc-fa-ribbons', 'proc-first-aid-awards', 'proc-spring-patch']);
+const LEGACY_DC_IDS = new Set(['dc-sup-1', 'dc-sup-2']);
+const LEGACY_ACTION_IDS = new Set(['act-init-1', 'act-init-2', 'act-init-3']);
+
+export function isUntouchedSeededActivity(act = {}) {
+  if (!SEEDED_ACT_RE.test(String(act.id || ''))) return false;
+  if (act.googleCalendarEventId) return false;
+  if (act.targetDate || act.councilSubmittedDate || act.venue || act.registrationUrl) return false;
+  if (Number(act.feePerYouth) || Number(act.fixedCostEstimate) || Number(act.perScoutVariableCost)) return false;
+  if (act.leadMemberId) return false;
+  if ((act.promoStage && act.promoStage !== 'NOT_STARTED') || act.promoNotes) return false;
+  if (Number(act.expectedUnits) || Number(act.checkedInUnits) || Number(act.checkedInYouth) || Number(act.checkedInAdults)) return false;
+  if (Number(act.budgetIncome) || Number(act.budgetExpenses) || act.budgetNotes) return false;
+  if (Object.values(act.unitParticipation || {}).some((v) => v && v !== 'NONE' && v !== 'NOT_CONTACTED')) return false;
+  if (Array.isArray(act.safePreflightChecks) && act.safePreflightChecks.length > 0) return false;
+  if ((act.checklist || []).some((c) => c?.done) || (act.runOfShow || []).some((r) => r?.done)) return false;
+  if (act.aarKeep || act.aarFix || act.aarNotes) return false;
+  if (act.dateLockStatus && act.dateLockStatus !== 'NEEDS_DATE' && act.dateLockStatus !== 'DAY_CAMP_COUNCIL') return false;
+  return true;
+}
+
+export function migrateToUserOnlyV6(rawState = {}) {
+  const st = { ...rawState };
+  const rawVer = Number(st.schemaVersion) || 5;
+  const tombstones = new Set(Array.isArray(st.deletedActivityIds) ? st.deletedActivityIds.filter(Boolean) : []);
+
+  if (rawVer >= 6) {
+    const filtered = (st.activities || []).filter((a) => !tombstones.has(a.id));
+    st.activities = filtered;
+    st.deletedActivityIds = Array.from(tombstones);
+    st.schemaVersion = 6;
+    return { state: st, didMigrate: false };
+  }
+
+  const survivingActs = [];
+  (st.activities || []).forEach((a) => {
+    if (!a || tombstones.has(a.id)) return;
+    if (isUntouchedSeededActivity(a)) {
+      tombstones.add(a.id);
+    } else {
+      survivingActs.push(a);
+    }
+  });
+
+  const refUnitIds = new Set();
+  survivingActs.forEach((a) => {
+    Object.entries(a.unitParticipation || {}).forEach(([uid, stage]) => {
+      if (stage && stage !== 'NONE' && stage !== 'NOT_CONTACTED') refUnitIds.add(uid);
+    });
+  });
+  const refUnitLabels = new Set();
+  const collectLbl = (arr) => (arr || []).forEach((x) => { if (x?.unitLabel) refUnitLabels.add(String(x.unitLabel).trim().toLowerCase()); });
+  collectLbl(st.derbyAndCheckIn?.unitCheckIns);
+  collectLbl(st.derbyAndCheckIn?.derbyCars);
+  collectLbl(st.firstAidMeet?.patrolScores);
+  collectLbl(st.klondikeDerby?.patrolRuns);
+  collectLbl(st.cubSpringDerby?.entries);
+  collectLbl(st.unitBoardSubmissions);
+
+  st.frontierUnits = (st.frontierUnits || []).filter(
+    (u) => !LEGACY_UNIT_IDS.has(u.id) || refUnitIds.has(u.id) || refUnitLabels.has(String(u.unitLabel || '').trim().toLowerCase())
+  );
+  st.gearTotes = (st.gearTotes || []).filter(
+    (t) => !(LEGACY_TOTE_IDS.has(t.id) && (!t.status || t.status === 'Stored Ready') && !t.holderOrLocation)
+  );
+  st.procurementItems = (st.procurementItems || []).filter(
+    (p) => !(LEGACY_PROC_IDS.has(p.id) && !Number(p.neededQuantity) && !Number(p.onHandCarryover) && !Number(p.unitCost) && (!p.status || p.status === 'SPEC_DRAFT'))
+  );
+  st.dayCampSupport = (st.dayCampSupport || []).filter(
+    (d) => !(LEGACY_DC_IDS.has(d.id) && !Number(d.filledCount) && !d.assignedSummary)
+  );
+  st.actionItems = (st.actionItems || []).filter(
+    (a) => !(LEGACY_ACTION_IDS.has(a.id) && !a.done && !a.dueDate)
+  );
+  if (
+    Array.isArray(st.rotationConfig?.groupLabels) &&
+    st.rotationConfig.groupLabels.join('|') === 'Pack 307|Pack 333|Pack 358|Pack 585|Den Group E|Den Group F'
+  ) {
+    st.rotationConfig = {
+      ...st.rotationConfig,
+      groupLabels: ['Group A', 'Group B', 'Group C', 'Group D', 'Group E', 'Group F'],
+    };
+  }
+
+  st.activities = survivingActs;
+  st.deletedActivityIds = Array.from(tombstones);
+  st.schemaVersion = 6;
+  return { state: st, didMigrate: true };
 }
 
 // =========================================================================
