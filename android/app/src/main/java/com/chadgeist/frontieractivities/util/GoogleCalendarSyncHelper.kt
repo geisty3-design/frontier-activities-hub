@@ -162,7 +162,7 @@ object GoogleCalendarSyncHelper {
             CalendarContract.Instances.DESCRIPTION,
             CalendarContract.Instances.CALENDAR_ID,
             CalendarContract.Instances.CALENDAR_DISPLAY_NAME,
-            CalendarContract.Instances._SYNC_ID,
+            CalendarContract.Instances.UID_2445,
         )
 
         val needle = keywordFilter.trim().lowercase()
@@ -184,7 +184,7 @@ object GoogleCalendarSyncHelper {
                 val idxDesc = cursor.getColumnIndex(CalendarContract.Instances.DESCRIPTION)
                 val idxCalId = cursor.getColumnIndex(CalendarContract.Instances.CALENDAR_ID)
                 val idxCalName = cursor.getColumnIndex(CalendarContract.Instances.CALENDAR_DISPLAY_NAME)
-                val idxSyncId = cursor.getColumnIndex(CalendarContract.Instances._SYNC_ID)
+                val idxSyncId = cursor.getColumnIndex(CalendarContract.Instances.UID_2445)
 
                 while (cursor.moveToNext()) {
                     val calId = if (idxCalId >= 0) cursor.getLong(idxCalId) else continue
