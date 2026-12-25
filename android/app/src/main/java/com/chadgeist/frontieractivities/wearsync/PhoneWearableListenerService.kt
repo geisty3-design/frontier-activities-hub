@@ -58,6 +58,14 @@ class PhoneWearableListenerService : WearableListenerService() {
 
         serviceScope.launch(Dispatchers.IO) {
             PhoneWearSyncManager.pushSnapshotToWear(appCtx, finalState)
+            if (outcome.requestBluetoothWatchOta) {
+                PhoneWearSyncManager.notifyLocalUiStateUpdated(appCtx, "Relaying Watch OTA APK to Pixel Watch 4...")
+                PhoneWearSyncManager.pushWatchApkOtaViaBluetooth(
+                    context = appCtx,
+                    repoSlug = com.chadgeist.frontieractivities.network.AppUpdater.getSavedRepo(appCtx),
+                    onProgress = { _, _ -> },
+                )
+            }
             if (outcome.stateChanged && CloudSyncManager.getConnectedAccount(appCtx) != null) {
                 CloudSyncManager.syncWorkspace(
                     context = appCtx,

@@ -1144,7 +1144,7 @@ private fun SettingsAndVaultSheet(
             }
         }
 
-        // Native Pixel Watch 4 Companion (Two-Way Bluetooth Wearable Data Layer Sync)
+        // Native Pixel Watch 4 Companion (Two-Way Bluetooth Wearable Data Layer Sync + Bluetooth Watch OTA Push)
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surfaceContainer,
@@ -1156,6 +1156,8 @@ private fun SettingsAndVaultSheet(
                 mutableStateOf<List<com.chadgeist.frontieractivities.wearsync.ConnectedWatchNode>>(emptyList())
             }
             var watchSyncMsg by remember { mutableStateOf("") }
+            var watchOtaStreaming by remember { mutableStateOf(false) }
+            var watchOtaPct by remember { mutableIntStateOf(0) }
 
             LaunchedEffect(Unit) {
                 connectedWatches = com.chadgeist.frontieractivities.wearsync.PhoneWearSyncManager.listConnectedWatches(watchCtx)
@@ -1171,7 +1173,7 @@ private fun SettingsAndVaultSheet(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "Pixel Watch 4 Companion (Wear OS)",
+                        text = "Pixel Watch 4 Companion & Watch OTA",
                         style = MaterialTheme.typography.titleSmall,
                     )
                     StatusPill(
@@ -1184,10 +1186,17 @@ private fun SettingsAndVaultSheet(
                     )
                 }
                 Text(
-                    text = "Two-way offline Bluetooth sync for remote Bluetooth PA voice triggers, First Aid & Rotation wrist timers, Pinewood On-Track/On-Deck heats, 30m Weather Hold, Gate Headcount Clicker, Watch Tile & Complication.",
+                    text = "Two-way offline Bluetooth sync + built-in Watch OTA Auto-Updater. Stream updates over Bluetooth straight to your paired Pixel Watch 4 with zero ADB after initial install.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (watchOtaStreaming) {
+                    LinearProgressIndicator(
+                        progress = { (watchOtaPct / 100f).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth(),
+                        strokeCap = StrokeCap.Round,
+                    )
+                }
                 if (watchSyncMsg.isNotBlank()) {
                     Text(
                         text = watchSyncMsg,
@@ -1227,6 +1236,40 @@ private fun SettingsAndVaultSheet(
                         Text("Ping Wrist")
                     }
                 }
+                FilledTonalButton(
+                    enabled = !watchOtaStreaming,
+                    onClick = {
+                        watchOtaStreaming = true
+                        watchOtaPct = 0
+                        watchSyncMsg = "Starting Bluetooth Watch OTA push..."
+                        watchScope.launch {
+                            val res = com.chadgeist.frontieractivities.wearsync.PhoneWearSyncManager.pushWatchApkOtaViaBluetooth(
+                                context = watchCtx,
+                                repoSlug = githubRepo,
+                            ) { status, pct ->
+                                watchScope.launch(Dispatchers.Main) {
+                                    watchSyncMsg = status
+                                    watchOtaPct = pct
+                                }
+                            }
+                            watchOtaStreaming = false
+                            res.onSuccess { msg ->
+                                watchSyncMsg = msg
+                            }.onFailure { err ->
+                                watchSyncMsg = "Watch OTA push note: ${err.message}"
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        if (watchOtaStreaming) {
+                            "Streaming Watch OTA via Bluetooth ($watchOtaPct%)..."
+                        } else {
+                            "Push Watch OTA Update via Bluetooth"
+                        }
+                    )
+                }
                 TextButton(
                     onClick = {
                         val watchApkUrl = latestRelease?.watchApkDownloadUrl?.ifBlank { null }
@@ -1238,7 +1281,7 @@ private fun SettingsAndVaultSheet(
                         runCatching { watchCtx.startActivity(viewIntent) }
                     },
                 ) {
-                    Text("Download Pixel Watch 4 APK (FrontierActivitiesHub-pixelwatch4.apk)")
+                    Text("Download Pixel Watch 4 APK (First-Time Install)")
                 }
             }
         }

@@ -30,8 +30,12 @@ import androidx.core.content.ContextCompat
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.material.*
+import com.chadgeist.frontieractivities.wear.ota.WatchOtaUpdater
+import com.chadgeist.frontieractivities.wear.ota.WatchReleaseInfo
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 private val WatchRidgeBlack = Color(0xFF050E12)
@@ -83,6 +87,16 @@ fun FrontierPixelWatch4App() {
     var wristToast by remember { mutableStateOf("") }
     var alsoSpeakOnWrist by remember { mutableStateOf(false) }
 
+    // Built-in Pixel Watch 4 OTA Auto-Updater State
+    var watchAutoCheck by remember { mutableStateOf(WatchOtaUpdater.isAutoCheckEnabled(context)) }
+    var watchAutoPrompt by remember { mutableStateOf(WatchOtaUpdater.isAutoPromptInstallEnabled(context)) }
+    var watchLatestRelease by remember { mutableStateOf<WatchReleaseInfo?>(null) }
+    var watchOtaChecking by remember { mutableStateOf(false) }
+    var watchOtaDownloading by remember { mutableStateOf(false) }
+    var watchOtaProgress by remember { mutableIntStateOf(0) }
+    var watchOtaStatus by remember { mutableStateOf("v${BuildConfig.VERSION_NAME} installed") }
+    var stagedTag by remember { mutableStateOf(WatchOtaUpdater.getPendingStagedTag(context)) }
+
     // Wrist First Aid Meet Stopwatch
     var faRunning by remember { mutableStateOf(false) }
     var faRemainingSec by remember(snapshot.firstAid.problemDurationSec) {
@@ -103,6 +117,74 @@ fun FrontierPixelWatch4App() {
         wristToast = msg
     }
 
+    fun startWatchApkDownloadAndInstall(downloadUrl: String, tagName: String) {
+        if (watchOtaDownloading || downloadUrl.isBlank()) return
+        WatchOtaUpdater.getReadyStagedApk(context)?.takeIf { stagedTag == tagName }?.let { readyFile ->
+            watchOtaStatus = "Opening $tagName installer..."
+            WatchOtaUpdater.commitApkViaPackageInstaller(context, readyFile)
+            return
+        }
+        watchOtaDownloading = true
+        watchOtaProgress = 0
+        watchOtaStatus = "Downloading $tagName..."
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                WatchOtaUpdater.downloadWatchApkToCache(
+                    context = context,
+                    downloadUrl = downloadUrl,
+                    tagName = tagName,
+                ) { pct ->
+                    scope.launch(Dispatchers.Main) {
+                        watchOtaProgress = pct
+                    }
+                }
+            }
+            watchOtaDownloading = false
+            res.onSuccess { apkFile ->
+                stagedTag = tagName
+                watchOtaStatus = "$tagName staged — opening installer..."
+                WatchHaptics.twoMinuteWarning(context)
+                WatchOtaUpdater.commitApkViaPackageInstaller(context, apkFile)
+            }.onFailure { err ->
+                watchOtaStatus = "Wi-Fi dl note: ${err.message?.take(28) ?: "use Phone BT"}"
+                showWristFeedback("Try Phone BT OTA")
+            }
+        }
+    }
+
+    fun runWatchOtaCheck(silentIfCurrent: Boolean) {
+        if (watchOtaChecking || watchOtaDownloading) return
+        watchOtaChecking = true
+        if (!silentIfCurrent) watchOtaStatus = "Checking GitHub..."
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                WatchOtaUpdater.checkLatestWatchRelease(
+                    repoSlug = WatchOtaUpdater.DEFAULT_REPO,
+                    currentVersion = BuildConfig.VERSION_NAME,
+                )
+            }
+            watchOtaChecking = false
+            res.onSuccess { info ->
+                watchLatestRelease = info
+                if (info.isNewer) {
+                    watchOtaStatus = "Update ${info.tagName} ready!"
+                    showWristFeedback("New Watch Update ${info.tagName}!")
+                    if (watchAutoPrompt && info.watchApkDownloadUrl.isNotBlank()) {
+                        startWatchApkDownloadAndInstall(info.watchApkDownloadUrl, info.tagName)
+                    }
+                } else {
+                    watchOtaStatus = "Up to date (v${BuildConfig.VERSION_NAME})"
+                    if (!silentIfCurrent) showWristFeedback("Watch up to date ✓")
+                }
+            }.onFailure {
+                if (!silentIfCurrent) {
+                    watchOtaStatus = "No Wi-Fi — tap Phone BT OTA"
+                    showWristFeedback("Use Phone BT OTA")
+                }
+            }
+        }
+    }
+
     LaunchedEffect(wristToast) {
         if (wristToast.isNotBlank()) {
             delay(2600L)
@@ -110,7 +192,7 @@ fun FrontierPixelWatch4App() {
         }
     }
 
-    // Initial Bluetooth pull + request fresh phone sync
+    // Initial Bluetooth pull + request fresh phone sync + optional Watch OTA auto-check
     LaunchedEffect(Unit) {
         focusRequester.requestFocus()
         phoneConnectedCount = WatchStoreAndSync.countConnectedPhones(context)
@@ -121,15 +203,22 @@ fun FrontierPixelWatch4App() {
             context,
             JSONObject().put("action", "REQUEST_SYNC"),
         )
+        if (watchAutoCheck) {
+            runWatchOtaCheck(silentIfCurrent = true)
+        }
     }
 
-    // Live BroadcastReceiver for Phone -> Watch pushes
+    // Live BroadcastReceiver for Phone -> Watch pushes & Bluetooth OTA completions
     DisposableEffect(Unit) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
                 snapshot = WatchStoreAndSync.loadCachedSnapshot(context)
+                stagedTag = WatchOtaUpdater.getPendingStagedTag(context)
                 val msg = intent?.getStringExtra("toast").orEmpty()
-                if (msg.isNotBlank()) showWristFeedback(msg)
+                if (msg.isNotBlank()) {
+                    watchOtaStatus = msg
+                    showWristFeedback(msg)
+                }
                 scope.launch {
                     phoneConnectedCount = WatchStoreAndSync.countConnectedPhones(context)
                 }
@@ -208,6 +297,7 @@ fun FrontierPixelWatch4App() {
     val acts = snapshot.activities
     val safeIndex = if (acts.isEmpty()) 0 else selectedActIndex.mod(acts.size)
     val focusedAct = acts.getOrNull(safeIndex)
+    val readyStagedFile = WatchOtaUpdater.getReadyStagedApk(context)
 
     Scaffold(
         timeText = { TimeText() },
@@ -239,7 +329,7 @@ fun FrontierPixelWatch4App() {
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        text = "FRONTIER WATCH HQ",
+                        text = "FRONTIER WATCH HQ • v${BuildConfig.VERSION_NAME}",
                         color = WatchAmber,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.ExtraBold,
@@ -276,6 +366,57 @@ fun FrontierPixelWatch4App() {
                         label = { Text("↻ Sync Phone", fontSize = 11.sp) },
                         colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
                     )
+                }
+            }
+
+            // Live Top-of-Wrist OTA Update Banner (shown automatically when a newer release or Bluetooth-staged APK exists)
+            if (readyStagedFile != null || watchLatestRelease?.isNewer == true) {
+                item {
+                    WatchDeckCard(
+                        eyebrow = "⬇ WATCH UPDATE READY",
+                        accent = WatchEmerald,
+                    ) {
+                        val targetTag = stagedTag.ifBlank { watchLatestRelease?.tagName ?: "Latest" }
+                        Text(
+                            text = if (watchOtaDownloading) {
+                                "Downloading $targetTag ($watchOtaProgress%)..."
+                            } else if (readyStagedFile != null) {
+                                "$targetTag staged on wrist!"
+                            } else {
+                                "Release $targetTag available!"
+                            },
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = WatchEmerald,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        CompactChip(
+                            onClick = {
+                                WatchHaptics.tick(context)
+                                if (readyStagedFile != null) {
+                                    WatchOtaUpdater.commitApkViaPackageInstaller(context, readyStagedFile)
+                                } else {
+                                    val rel = watchLatestRelease
+                                    if (rel != null && rel.watchApkDownloadUrl.isNotBlank()) {
+                                        startWatchApkDownloadAndInstall(rel.watchApkDownloadUrl, rel.tagName)
+                                    }
+                                }
+                            },
+                            label = {
+                                Text(
+                                    text = if (!WatchOtaUpdater.canInstallPackages(context) && readyStagedFile != null) {
+                                        "Allow & Install $targetTag"
+                                    } else {
+                                        "Install $targetTag Now"
+                                    },
+                                    fontSize = 11.sp,
+                                )
+                            },
+                            colors = ChipDefaults.primaryChipColors(backgroundColor = WatchEmerald, contentColor = Color.Black),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
             }
 
@@ -885,6 +1026,120 @@ fun FrontierPixelWatch4App() {
                                 },
                                 label = { Text("📱", fontSize = 10.sp) },
                                 colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 8. Built-In Watch OTA Auto-Updater (Direct Wi-Fi/LTE + Phone Bluetooth Relay)
+            item {
+                val canInstall = WatchOtaUpdater.canInstallPackages(context)
+                WatchDeckCard(
+                    eyebrow = "⬇ WATCH OTA AUTO-UPDATER",
+                    accent = WatchCopper,
+                ) {
+                    Text(
+                        text = if (watchOtaDownloading) {
+                            "Downloading ($watchOtaProgress%)..."
+                        } else if (watchOtaChecking) {
+                            "Checking GitHub Releases..."
+                        } else {
+                            watchOtaStatus
+                        },
+                        fontSize = 10.sp,
+                        color = if (watchLatestRelease?.isNewer == true || readyStagedFile != null) WatchEmerald else WatchTextPrimary,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        CompactChip(
+                            onClick = {
+                                WatchHaptics.tick(context)
+                                val rel = watchLatestRelease
+                                if (readyStagedFile != null) {
+                                    WatchOtaUpdater.commitApkViaPackageInstaller(context, readyStagedFile)
+                                } else if (rel != null && rel.isNewer && rel.watchApkDownloadUrl.isNotBlank()) {
+                                    startWatchApkDownloadAndInstall(rel.watchApkDownloadUrl, rel.tagName)
+                                } else {
+                                    runWatchOtaCheck(silentIfCurrent = false)
+                                }
+                            },
+                            label = {
+                                Text(
+                                    text = if (readyStagedFile != null || watchLatestRelease?.isNewer == true) {
+                                        "⬇ Install"
+                                    } else {
+                                        "Wi-Fi OTA"
+                                    },
+                                    fontSize = 10.sp,
+                                )
+                            },
+                            colors = ChipDefaults.primaryChipColors(backgroundColor = WatchEmerald, contentColor = Color.Black),
+                            modifier = Modifier.weight(1f),
+                        )
+                        CompactChip(
+                            onClick = {
+                                WatchHaptics.tick(context)
+                                scope.launch {
+                                    val sent = WatchStoreAndSync.sendCommandToPhone(
+                                        context,
+                                        JSONObject().put("action", "REQUEST_BLUETOOTH_OTA"),
+                                    )
+                                    if (sent) {
+                                        watchOtaStatus = "Pixel streaming Watch OTA via BT..."
+                                        showWristFeedback("Phone Relaying OTA...")
+                                    } else {
+                                        watchOtaStatus = "Connect Pixel Phone or use Wi-Fi OTA"
+                                        showWristFeedback("Connect Phone First")
+                                    }
+                                }
+                            },
+                            label = { Text("Phone BT", fontSize = 10.sp) },
+                            colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        CompactChip(
+                            onClick = {
+                                WatchHaptics.tick(context)
+                                val nextVal = !watchAutoCheck
+                                watchAutoCheck = nextVal
+                                watchAutoPrompt = nextVal
+                                WatchOtaUpdater.setAutoCheckEnabled(context, nextVal)
+                                WatchOtaUpdater.setAutoPromptInstallEnabled(context, nextVal)
+                                showWristFeedback(if (nextVal) "Auto-OTA: ON ✓" else "Auto-OTA: Manual")
+                            },
+                            label = {
+                                Text(
+                                    text = if (watchAutoCheck) "Auto: ON ✓" else "Auto: OFF",
+                                    fontSize = 10.sp,
+                                )
+                            },
+                            colors = ChipDefaults.secondaryChipColors(
+                                backgroundColor = if (watchAutoCheck) WatchCopper else WatchSurfaceHigh,
+                                contentColor = if (watchAutoCheck) Color.Black else WatchTextPrimary,
+                            ),
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (!canInstall) {
+                            CompactChip(
+                                onClick = {
+                                    WatchHaptics.tick(context)
+                                    WatchOtaUpdater.openUnknownSourcesSettings(context)
+                                },
+                                label = { Text("Allow APK", fontSize = 10.sp) },
+                                colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                                modifier = Modifier.weight(1f),
                             )
                         }
                     }

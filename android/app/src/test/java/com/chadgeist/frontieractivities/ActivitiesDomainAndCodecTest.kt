@@ -677,13 +677,21 @@ class ActivitiesDomainAndCodecTest {
             """{"action":"DIAL_ON_PHONE","phone":"(610) 926-3406 ext. 1233"}""",
         )
         assertEquals("(610) 926-3406 ext. 1233", dialOut.phoneToDial)
+
+        // 6. Request Phone -> Watch Bluetooth OTA APK stream from wrist
+        val btOtaOut = com.chadgeist.frontieractivities.wearsync.PhoneWearSyncManager.applyWatchCommandToState(
+            seeded,
+            """{"action":"REQUEST_BLUETOOTH_OTA"}""",
+        )
+        assertFalse(btOtaOut.stateChanged)
+        assertTrue(btOtaOut.requestBluetoothWatchOta)
     }
 
     @Test
     fun qrCodeAndOtaVersionChecksWork() {
         val matrix = QrCodeGenerator.encodeMatrix("https://hmc-bsa.org/frontier-first-aid-meet")
         assertTrue(matrix.size >= 21)
-        assertTrue(AppUpdater.isRemoteVersionNewer("v6.0.0", "5.0.0"))
-        assertFalse(AppUpdater.isRemoteVersionNewer("v6.0.0", "6.0.0"))
+        assertTrue(AppUpdater.isRemoteVersionNewer("v6.1.0", "6.0.0"))
+        assertFalse(AppUpdater.isRemoteVersionNewer("v6.1.0", "6.1.0"))
     }
 }

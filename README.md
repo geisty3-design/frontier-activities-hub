@@ -8,19 +8,28 @@ Built for **Chad D. Geist** (`BSA ID: 14690091`) • **Frontier District, Hawk M
 
 ---
 
+## What's New in v6.1.0 — Built-In Pixel Watch 4 Wi-Fi/LTE & Phone Bluetooth OTA Auto-Updater
+
+Once `FrontierActivitiesHub-pixelwatch4.apk` (`v6.1.0+`) is installed on your Pixel Watch 4 a single time, **all future watch updates happen directly on your wrist with zero ADB and zero third-party tools**:
+
+1. **Standalone On-Watch Wi-Fi / LTE OTA Auto-Updater (`WatchOtaUpdater` + `PackageInstaller.Session`):** Automatically checks GitHub Releases on launch (when `Auto: ON ✓` is enabled), strictly isolates the `FrontierActivitiesHub-pixelwatch4.apk` asset (never downloading the phone APK), surfaces a green **`⬇ WATCH UPDATE READY`** banner at the top of your wrist, and installs in-place via Wear OS's native `PackageInstaller.Session` API.
+2. **Offline Phone → Watch Bluetooth OTA Relay (`Wearable ChannelClient`):** Even at camp with zero Wi-Fi on your watch, tap **`Push Watch OTA Update via Bluetooth`** in your Pixel phone's `Settings → Pixel Watch 4 Companion & Watch OTA` card — or tap **`Phone BT`** right on your Pixel Watch 4 (`Deck 8: ⬇ WATCH OTA AUTO-UPDATER`) — and your Pixel phone downloads the Watch APK over 5G/Wi-Fi and streams it directly over Bluetooth to your wrist, automatically popping up the native Wear OS update prompt.
+
+---
+
 ## What's New in v6.0.0 — Dedicated Native Pixel Watch 4 (Wear OS) App & Two-Way Offline Bluetooth Sync
 
 Built in `:wear` (`FrontierActivitiesHub-pixelwatch4.apk`) with **Jetpack Compose for Wear OS** and signed with the identical package ID (`com.chadgeist.frontieractivities`) & release certificate as your Pixel phone so **Google Play Services Wearable Data Layer** syncs phone ↔ watch two-way over Bluetooth **100% offline** (zero extra sign-in):
 
 1. **Remote Bluetooth PA Trigger Deck (`🔊 Speak on Phone` + Wrist Speaker Fallback):** Tap `🔊 Heat`, `🔊 Bell`, `🔊 1st Aid`, or `🔊 PA Hold` on your Pixel Watch 4 to fire voice announcements out of your Pixel phone's Bluetooth PA speaker across the gym—or toggle `⌚+📱` to also speak from the Pixel Watch 4's built-in hardware speaker.
-2. **Wrist First Aid Meet & Station Rotation Timers (Rotary Crown + 2-Min Haptics):** Spin the Pixel Watch 4 crown to scroll all 7 wrist decks, start/pause/reset First Aid (`10m / 12m / 15m`) & Rotation Bell timers with crisp wrist vibration at `02:00` and `00:00`, and tap **`Next+🔊`** to advance `Period 1 → Period 2` across your Pixel phone, Gym-TV, and the Unit Leader Live Event Board simultaneously.
+2. **Wrist First Aid Meet & Station Rotation Timers (Rotary Crown + 2-Min Haptics):** Spin the Pixel Watch 4 crown to scroll all 8 wrist decks, start/pause/reset First Aid (`10m / 12m / 15m`) & Rotation Bell timers with crisp wrist vibration at `02:00` and `00:00`, and tap **`Next+🔊`** to advance `Period 1 → Period 2` across your Pixel phone, Gym-TV, and the Unit Leader Live Event Board simultaneously.
 3. **Pinewood Derby Pit & Track Glance Card:** Live **On-Track** (`L1–L4 Car #s`) & **On-Deck** heats + current leader car on your wrist, with 1-tap **`🔊 Call`** and **`Next →`** heat advancement.
 4. **1-Tap `⚡ 30m Weather Hold` Wrist Trigger & All-Clear Countdown:** Start or clear a 30-minute GTSS lightning/thunder hold straight from your wrist in the rain, synced two-way with your phone's lock-screen chronometer, widget, and Unit Leader Live Event Board.
 5. **Trailhead Gate Headcount Clicker (`+1 Y`, `+5 Y`, `+1 A`, `-1`):** Cycle through your 5 Frontier activities and tally arriving Youth & Adults at the check-in gate (zero PII), syncing live into `checkedInYouth` and `checkedInAdults` on your phone.
 6. **Pixel Watch 4 Swipeable Tile, Watch-Face Complication & Beaver Center Speed-Dial:** Add the **Frontier Activities HQ Tile** or **Frontier District Pulse** watch-face complication (`SHORT_TEXT` / `LONG_TEXT`), plus 1-tap wrist calling (`⌚`) or phone dialing (`📱`) to **Abby Rose Wertman (`ext. 1233`)**, **Cole Mitchell (`ext. 1218`)**, **Victoria Krott (`ext. 1210`)**, **Linda Preston (`ext. 1212`)**, and **Andrew Nam (`ext. 1225`)**.
 
-### Installing `FrontierActivitiesHub-pixelwatch4.apk` on Your Pixel Watch 4
-- **From Your Pixel Phone (No Computer Needed):** Download `FrontierActivitiesHub-pixelwatch4.apk` onto your Pixel phone and push it over Wi-Fi using **Wear Installer 2** or **Bugjaeger** (enable *Settings → System → About → tap Build Number 7× → Developer Options → Wireless Debugging* on your Pixel Watch 4).
+### One-Time First Install of `FrontierActivitiesHub-pixelwatch4.apk` on Your Pixel Watch 4
+- **From Your Pixel Phone (No Computer Needed):** Download `FrontierActivitiesHub-pixelwatch4.apk` (`v6.1.0`) onto your Pixel phone and push it once over Wi-Fi using **Wear Installer 2** or **Bugjaeger** (enable *Settings → System → About → tap Build Number 7× → Developer Options → Wireless Debugging* on your Pixel Watch 4). After that one-time install, all future watch updates install natively via the built-in **Watch OTA Auto-Updater** or **Phone Bluetooth OTA Relay**!
 - **Or from Laptop (`adb`):** `adb pair <watch-ip>:<pair-port>` → `adb connect <watch-ip>:<connect-port>` → `adb install -r FrontierActivitiesHub-pixelwatch4.apk`.
 
 ---

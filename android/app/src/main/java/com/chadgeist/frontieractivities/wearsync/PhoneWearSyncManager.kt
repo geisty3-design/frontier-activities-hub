@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import com.chadgeist.frontieractivities.model.ActivitiesDomainLogic
 import com.chadgeist.frontieractivities.model.ActivitiesHubState
+import com.chadgeist.frontieractivities.network.AppUpdater
 import com.chadgeist.frontieractivities.util.FieldIntents
 import com.chadgeist.frontieractivities.util.V400CommandSuite
 import com.chadgeist.frontieractivities.util.V500CommandSuite
@@ -14,6 +15,11 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.time.LocalDate
 
 data class ConnectedWatchNode(
@@ -27,6 +33,7 @@ data class WatchCommandOutcome(
     val stateChanged: Boolean,
     val paAnnouncementToSpeak: String? = null,
     val phoneToDial: String? = null,
+    val requestBluetoothWatchOta: Boolean = false,
     val summaryLabel: String = "",
 )
 
@@ -36,6 +43,8 @@ object PhoneWearSyncManager {
     const val PATH_WATCH_SNAPSHOT_MSG = "/frontier/snapshot_push"
     const val PATH_WATCH_CMD = "/frontier/cmd"
     const val PATH_PHONE_PING = "/frontier/ping"
+    const val PATH_WATCH_OTA_META = "/frontier/ota_meta"
+    const val PATH_WATCH_OTA_APK = "/frontier/ota_watch_apk"
     const val ACTION_WATCH_STATE_UPDATED = "com.chadgeist.frontieractivities.ACTION_WATCH_STATE_UPDATED"
 
     /**
@@ -344,6 +353,13 @@ object PhoneWearSyncManager {
                 )
             }
 
+            "REQUEST_BLUETOOTH_OTA" -> WatchCommandOutcome(
+                updatedState = state,
+                stateChanged = false,
+                requestBluetoothWatchOta = true,
+                summaryLabel = "Pixel Watch 4 requested Bluetooth OTA update",
+            )
+
             else -> WatchCommandOutcome(state, stateChanged = false)
         }
     }
@@ -399,6 +415,113 @@ object PhoneWearSyncManager {
             }
             nodes.size
         }.getOrDefault(0)
+    }
+
+    /**
+     * Downloads the latest `FrontierActivitiesHub-pixelwatch4.apk` release asset onto the Pixel phone
+     * and streams it over Bluetooth (`Wearable.getChannelClient`) directly to all paired Pixel Watches,
+     * popping up the native Wear OS PackageInstaller confirmation on the wrist.
+     */
+    suspend fun pushWatchApkOtaViaBluetooth(
+        context: Context,
+        repoSlug: String = AppUpdater.DEFAULT_REPO,
+        onProgress: (String, Int) -> Unit,
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val appCtx = context.applicationContext
+            val nodes = Wearable.getNodeClient(appCtx).connectedNodes.await()
+            require(nodes.isNotEmpty()) {
+                "No paired Pixel Watch 4 is currently connected over Bluetooth."
+            }
+
+            onProgress("Checking latest GitHub Release for Pixel Watch 4 APK...", 5)
+            val cleanedRepo = repoSlug.trim().removePrefix("https://github.com/").trim('/')
+            val info = AppUpdater.checkLatestRelease(cleanedRepo, "0.0.0").getOrNull()
+            val tagName = info?.tagName?.ifBlank { "latest" } ?: "latest"
+            val watchUrl = info?.watchApkDownloadUrl?.ifBlank { null }
+                ?: "https://github.com/$cleanedRepo/releases/latest/download/FrontierActivitiesHub-pixelwatch4.apk"
+
+            val updatesDir = File(appCtx.cacheDir, "updates").apply { mkdirs() }
+            val safeTag = tagName.replace(Regex("[^A-Za-z0-9._-]+"), "_")
+            val targetApk = File(updatesDir, "FrontierActivitiesHub-$safeTag-pixelwatch4.apk")
+
+            if (!targetApk.exists() || targetApk.length() < 1_000_000L) {
+                val tempPart = File(updatesDir, "${targetApk.name}.part")
+                val conn = (URL(watchUrl).openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = true
+                    connectTimeout = 10_000
+                    readTimeout = 25_000
+                    setRequestProperty("User-Agent", "FrontierActivitiesHub-WatchRelay")
+                }
+                try {
+                    if (conn.responseCode !in 200..299) {
+                        error("Watch APK download returned HTTP ${conn.responseCode}")
+                    }
+                    val total = conn.contentLengthLong
+                    var downloaded = 0L
+                    conn.inputStream.use { input ->
+                        FileOutputStream(tempPart).use { output ->
+                            val buf = ByteArray(16 * 1024)
+                            var read: Int
+                            while (input.read(buf).also { read = it } != -1) {
+                                output.write(buf, 0, read)
+                                downloaded += read
+                                if (total > 0L) {
+                                    val pct = 5 + (((downloaded * 45L) / total).toInt().coerceIn(0, 45))
+                                    onProgress("Downloading Watch APK ($tagName)...", pct)
+                                }
+                            }
+                        }
+                    }
+                    if (targetApk.exists()) targetApk.delete()
+                    tempPart.renameTo(targetApk)
+                } finally {
+                    conn.disconnect()
+                    if (tempPart.exists()) runCatching { tempPart.delete() }
+                }
+            }
+
+            val totalBytes = targetApk.length()
+            require(totalBytes > 1_000_000L) { "Downloaded Watch APK appears incomplete." }
+
+            val metaBytes = JSONObject()
+                .put("tagName", tagName)
+                .put("sizeBytes", totalBytes)
+                .toString()
+                .toByteArray(Charsets.UTF_8)
+
+            val channelClient = Wearable.getChannelClient(appCtx)
+            val msgClient = Wearable.getMessageClient(appCtx)
+
+            nodes.forEach { node ->
+                runCatching {
+                    msgClient.sendMessage(node.id, PATH_WATCH_OTA_META, metaBytes).await()
+                }
+                onProgress("Streaming $tagName over Bluetooth to ${node.displayName}...", 55)
+                val channel = channelClient.openChannel(node.id, PATH_WATCH_OTA_APK).await()
+                try {
+                    channelClient.getOutputStream(channel).await().use { out ->
+                        FileInputStream(targetApk).use { input ->
+                            val buf = ByteArray(16 * 1024)
+                            var sent = 0L
+                            var read: Int
+                            while (input.read(buf).also { read = it } != -1) {
+                                out.write(buf, 0, read)
+                                sent += read
+                                val pct = 55 + (((sent * 45L) / totalBytes).toInt().coerceIn(0, 45))
+                                onProgress("Streaming $tagName to ${node.displayName}...", pct)
+                            }
+                            out.flush()
+                        }
+                    }
+                } finally {
+                    runCatching { channelClient.close(channel).await() }
+                }
+            }
+
+            onProgress("Sent $tagName to ${nodes.first().displayName} — confirm install on your wrist!", 100)
+            "Sent $tagName to ${nodes.joinToString { it.displayName }} — tap Update on your Pixel Watch 4!"
+        }
     }
 
     fun notifyLocalUiStateUpdated(context: Context, summary: String) {
