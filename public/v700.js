@@ -646,7 +646,7 @@ export function upsertCalendarEventsIntoState(st, selectedEvents = []) {
       (a) =>
         a.id === stableId ||
         (a.googleCalendarEventId && a.googleCalendarEventId === ev.uid) ||
-        (String(a.title || '').toLowerCase() === title.toLowerCase() && a.targetDate === iso)
+        (!a.googleCalendarEventId && String(a.title || '').toLowerCase() === title.toLowerCase() && a.targetDate === iso)
     );
 
     if (existingIdx >= 0) {

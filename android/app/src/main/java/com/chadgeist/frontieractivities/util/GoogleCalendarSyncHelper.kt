@@ -39,9 +39,18 @@ data class ExternalCalendarEvent(
 object GoogleCalendarSyncHelper {
 
     private const val PREFS_NAME = "frontier_gcal_sync_prefs"
-    private const val KEY_AUTO_SYNC = "auto_sync_enabled"
+    private const val KEY_AUTO_SYNC = "auto_sync_enabled_v721"
     private const val KEY_SELECTED_CAL_IDS = "selected_calendar_ids"
     private const val KEY_KEYWORD_FILTER = "keyword_filter"
+
+    private val SCOUTING_KEYWORDS_REGEX = Regex(
+        """\b(scout|scouts|scouting|cub|cubs|pack|troop|patrol|crew|frontier|hawk\s*mountain|hmc|hmsr|beaver|pinewood|derby|klondike|camporee|day\s*camp|twilight|roundtable|first\s*aid|regatta|raingutter|rocket|webelos|arrow\s*of\s*light|aol|oa|merit\s*badge|blue\s*and\s*gold|court\s*of\s*honor|crossover|district|council)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    fun isLikelyScoutingEvent(ev: ExternalCalendarEvent): Boolean {
+        return SCOUTING_KEYWORDS_REGEX.containsMatchIn("${ev.title} ${ev.location} ${ev.description} ${ev.calendarName}")
+    }
 
     fun hasReadCalendarPermission(context: Context): Boolean {
         return ContextCompat.checkSelfPermission(
@@ -140,11 +149,13 @@ object GoogleCalendarSyncHelper {
         context: Context,
         calendarIds: Set<Long>,
         monthsBack: Long = 1L,
-        monthsForward: Long = 24L,
+        monthsForward: Long = 18L,
         keywordFilter: String = "",
         fallbackTrack: String = ActivityTrack.CUB_SCOUTS,
+        maxEvents: Int = 200,
     ): List<ExternalCalendarEvent> {
         if (!hasReadCalendarPermission(context) || calendarIds.isEmpty()) return emptyList()
+        val safeCalIds = calendarIds.take(25)
         val zone = ZoneId.systemDefault()
         val startMs = LocalDate.now().minusMonths(monthsBack).atStartOfDay(zone).toInstant().toEpochMilli()
         val endMs = LocalDate.now().plusMonths(monthsForward).atStartOfDay(zone).toInstant().toEpochMilli()
@@ -165,6 +176,10 @@ object GoogleCalendarSyncHelper {
             CalendarContract.Instances.UID_2445,
         )
 
+        val placeholders = safeCalIds.joinToString(",") { "?" }
+        val selection = "${CalendarContract.Instances.CALENDAR_ID} IN ($placeholders)"
+        val selectionArgs = safeCalIds.map { it.toString() }.toTypedArray()
+
         val needle = keywordFilter.trim().lowercase()
         val results = linkedMapOf<String, ExternalCalendarEvent>()
 
@@ -172,8 +187,8 @@ object GoogleCalendarSyncHelper {
             context.contentResolver.query(
                 builder.build(),
                 projection,
-                null,
-                null,
+                selection,
+                selectionArgs,
                 "${CalendarContract.Instances.BEGIN} ASC",
             )?.use { cursor ->
                 val idxEventId = cursor.getColumnIndex(CalendarContract.Instances.EVENT_ID)
@@ -187,6 +202,7 @@ object GoogleCalendarSyncHelper {
                 val idxSyncId = cursor.getColumnIndex(CalendarContract.Instances.UID_2445)
 
                 while (cursor.moveToNext()) {
+                    if (results.size >= maxEvents) break
                     val calId = if (idxCalId >= 0) cursor.getLong(idxCalId) else continue
                     if (calId !in calendarIds) continue
 
@@ -380,11 +396,13 @@ object GoogleCalendarSyncHelper {
     /**
      * Deduplicated upsert of selected Google Calendar / .ics events into ActivitiesHubState.
      * Preserves any existing checklists, budgets, attendance counts, or user edits on previously synced events.
+     * When [respectTombstones] is true (background auto-sync), previously deleted events stay deleted.
      */
     fun syncCalendarEventsIntoState(
         state: ActivitiesHubState,
         events: List<ExternalCalendarEvent>,
         overrideTrack: String? = null,
+        respectTombstones: Boolean = false,
     ): Pair<ActivitiesHubState, Int> {
         if (events.isEmpty()) return state to 0
         val currentList = state.activities.toMutableList()
@@ -394,24 +412,33 @@ object GoogleCalendarSyncHelper {
         events.forEach { ev ->
             val titleClean = ev.title.trim()
             if (titleClean.isBlank()) return@forEach
+            val stableId = stableActivityIdForCalendarUid(ev.uid)
+            if (respectTombstones && stableId in unTombstoned) return@forEach
+
             val parsedDate = ActivitiesDomainLogic.parseIsoDate(ev.startIsoDate)
             val cycleYr = parsedDate?.year ?: state.selectedCycleYear
             val season = inferSeasonFromIsoDate(ev.startIsoDate)
             val track = overrideTrack?.takeIf { it in setOf(ActivityTrack.CUB_SCOUTS, ActivityTrack.SCOUTS_BSA, ActivityTrack.DAY_CAMP) }
                 ?: ev.suggestedTrack
-            val stableId = stableActivityIdForCalendarUid(ev.uid)
-            unTombstoned.remove(stableId)
+
+            if (!respectTombstones) {
+                unTombstoned.remove(stableId)
+            }
 
             val existingIdx = currentList.indexOfFirst { existing ->
                 existing.id == stableId ||
                     (existing.googleCalendarEventId.isNotBlank() && existing.googleCalendarEventId == ev.uid) ||
-                    (existing.title.equals(titleClean, ignoreCase = true) && existing.targetDate == ev.startIsoDate)
+                    (existing.googleCalendarEventId.isBlank() &&
+                        existing.title.equals(titleClean, ignoreCase = true) &&
+                        existing.targetDate == ev.startIsoDate)
             }
 
             if (existingIdx >= 0) {
                 val prev = currentList[existingIdx]
-                unTombstoned.remove(prev.id)
-                currentList[existingIdx] = prev.copy(
+                if (!respectTombstones) {
+                    unTombstoned.remove(prev.id)
+                }
+                val updated = prev.copy(
                     title = titleClean,
                     targetDate = ev.startIsoDate.ifBlank { prev.targetDate },
                     cycleYear = cycleYr,
@@ -420,7 +447,10 @@ object GoogleCalendarSyncHelper {
                     promoNotes = prev.promoNotes.ifBlank { ev.description.take(400) },
                     googleCalendarEventId = ev.uid,
                 )
-                affectedCount += 1
+                if (updated != prev) {
+                    currentList[existingIdx] = updated
+                    affectedCount += 1
+                }
             } else {
                 val ts = System.currentTimeMillis() + affectedCount
                 currentList += DistrictActivity(
@@ -449,9 +479,14 @@ object GoogleCalendarSyncHelper {
             }
         }
 
+        if (affectedCount == 0 && unTombstoned.size == state.deletedActivityIds.size) {
+            return state to 0
+        }
+
         val sorted = currentList.sortedWith(
             compareBy<DistrictActivity> { it.targetDate.ifBlank { "9999-99-99" } }
                 .thenBy { it.title.lowercase() }
+                .thenBy { it.id }
         )
         val nextSelectedYear = if (state.activities.isEmpty() && sorted.isNotEmpty()) {
             val years = sorted.map { it.cycleYear }
@@ -474,12 +509,23 @@ object GoogleCalendarSyncHelper {
         if (!isAutoSyncEnabled(context) || !hasReadCalendarPermission(context)) return state to 0
         val savedIds = getSavedCalendarIds(context)
         if (savedIds.isEmpty()) return state to 0
+        val kw = getSavedKeywordFilter(context)
         val events = queryCalendarEvents(
             context = context,
             calendarIds = savedIds,
-            keywordFilter = getSavedKeywordFilter(context),
+            keywordFilter = kw,
+            maxEvents = 120,
         )
-        if (events.isEmpty()) return state to 0
-        return syncCalendarEventsIntoState(state, events)
+        val filteredForAuto = if (kw.isBlank()) {
+            events.filter { isLikelyScoutingEvent(it) }
+        } else {
+            events
+        }
+        if (filteredForAuto.isEmpty()) return state to 0
+        return syncCalendarEventsIntoState(
+            state = state,
+            events = filteredForAuto,
+            respectTombstones = true,
+        )
     }
 }

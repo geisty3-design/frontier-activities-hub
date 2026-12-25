@@ -4,8 +4,9 @@ import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -27,6 +28,10 @@ import com.chadgeist.frontieractivities.ui.theme.Copper400
 import com.chadgeist.frontieractivities.util.DeviceGoogleCalendar
 import com.chadgeist.frontieractivities.util.ExternalCalendarEvent
 import com.chadgeist.frontieractivities.util.GoogleCalendarSyncHelper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun GoogleCalendarSyncDialog(
@@ -36,6 +41,7 @@ fun GoogleCalendarSyncDialog(
     onApplySyncedState: (ActivitiesHubState, String) -> Unit,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var mode by remember { mutableStateOf("PIXEL_GCAL") } // PIXEL_GCAL or ICS_IMPORT
     var hasPermission by remember {
         mutableStateOf(GoogleCalendarSyncHelper.hasReadCalendarPermission(context))
@@ -55,34 +61,17 @@ fun GoogleCalendarSyncDialog(
     var trackOverrides by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var icsPasteRaw by remember { mutableStateOf("") }
     var statusNote by remember { mutableStateOf("") }
+    var isQuerying by remember { mutableStateOf(false) }
+    var refreshNonce by remember { mutableIntStateOf(0) }
 
-    fun refreshDeviceCalendarsAndEvents(calIdOverride: Set<Long>? = null, kwOverride: String = keywordFilter) {
-        if (!GoogleCalendarSyncHelper.hasReadCalendarPermission(context)) return
-        val cals = GoogleCalendarSyncHelper.listDeviceCalendars(context)
-        calendars = cals
-        val activeIds = (calIdOverride ?: selectedCalIds).intersect(cals.map { it.id }.toSet())
-            .ifEmpty {
-                val primaryGoogle = cals.firstOrNull { it.accountType == "com.google" && it.isPrimary }
-                    ?: cals.firstOrNull { it.accountType == "com.google" }
-                    ?: cals.firstOrNull()
-                if (primaryGoogle != null) setOf(primaryGoogle.id) else emptySet()
-            }
-        selectedCalIds = activeIds
-        GoogleCalendarSyncHelper.setSavedCalendarIds(context, activeIds)
-        GoogleCalendarSyncHelper.setSavedKeywordFilter(context, kwOverride)
-
-        val evs = GoogleCalendarSyncHelper.queryCalendarEvents(
-            context = context,
-            calendarIds = activeIds,
-            keywordFilter = kwOverride,
-            fallbackTrack = defaultTrack,
-        )
-        fetchedEvents = evs
-        checkedEventUids = evs.map { it.uid }.toSet()
-        statusNote = if (cals.isEmpty()) {
-            "No Google Calendars found on this Pixel yet."
+    fun defaultCheckedSetFor(events: List<ExternalCalendarEvent>, kw: String): Set<String> {
+        if (events.isEmpty()) return emptySet()
+        if (kw.isNotBlank() || events.size <= 15) return events.map { it.uid }.toSet()
+        val scoutingMatches = events.filter { GoogleCalendarSyncHelper.isLikelyScoutingEvent(it) }
+        return if (scoutingMatches.isNotEmpty()) {
+            scoutingMatches.map { it.uid }.toSet()
         } else {
-            "Found ${evs.size} event(s) across ${activeIds.size} selected calendar(s)."
+            emptySet()
         }
     }
 
@@ -90,9 +79,7 @@ fun GoogleCalendarSyncDialog(
         contract = ActivityResultContracts.RequestPermission(),
     ) { granted ->
         hasPermission = granted
-        if (granted) {
-            refreshDeviceCalendarsAndEvents()
-        } else {
+        if (!granted) {
             statusNote = "Calendar permission is required to read your Pixel Google Calendar, or use .ics Import."
         }
     }
@@ -101,23 +88,89 @@ fun GoogleCalendarSyncDialog(
         contract = ActivityResultContracts.GetContent(),
     ) { uri ->
         if (uri != null) {
-            runCatching {
-                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
-            }.onSuccess { text ->
-                icsPasteRaw = text
-                val parsed = GoogleCalendarSyncHelper.parseIcsEvents(text, fallbackTrack = defaultTrack)
-                fetchedEvents = parsed
-                checkedEventUids = parsed.map { it.uid }.toSet()
-                statusNote = "Loaded ${parsed.size} event(s) from .ics calendar file."
-            }.onFailure {
-                statusNote = "Could not read selected .ics file."
+            scope.launch {
+                isQuerying = true
+                val loaded = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val raw = context.contentResolver.openInputStream(uri)
+                            ?.bufferedReader()
+                            ?.use { it.readText() }
+                            .orEmpty()
+                        raw to GoogleCalendarSyncHelper.parseIcsEvents(raw, fallbackTrack = defaultTrack)
+                    }
+                }
+                isQuerying = false
+                loaded.onSuccess { (text, parsed) ->
+                    icsPasteRaw = text
+                    fetchedEvents = parsed
+                    checkedEventUids = defaultCheckedSetFor(parsed, keywordFilter)
+                    statusNote = "Loaded ${parsed.size} event(s) from .ics calendar file."
+                }.onFailure {
+                    statusNote = "Could not read selected .ics file."
+                }
             }
         }
     }
 
-    LaunchedEffect(hasPermission, mode) {
-        if (mode == "PIXEL_GCAL" && hasPermission) {
-            refreshDeviceCalendarsAndEvents()
+    // Load calendars & events strictly on Dispatchers.IO with 220ms keyword debounce
+    LaunchedEffect(hasPermission, mode, selectedCalIds, keywordFilter, refreshNonce) {
+        if (mode == "PIXEL_GCAL") {
+            if (!hasPermission) return@LaunchedEffect
+            if (keywordFilter.isNotBlank()) {
+                delay(220L)
+            }
+            isQuerying = true
+            val result = withContext(Dispatchers.IO) {
+                val cals = GoogleCalendarSyncHelper.listDeviceCalendars(context)
+                val validIds = selectedCalIds.intersect(cals.map { it.id }.toSet())
+                    .ifEmpty {
+                        val primaryGoogle = cals.firstOrNull { it.accountType == "com.google" && it.isPrimary }
+                            ?: cals.firstOrNull { it.accountType == "com.google" }
+                            ?: cals.firstOrNull()
+                        if (primaryGoogle != null) setOf(primaryGoogle.id) else emptySet()
+                    }
+                GoogleCalendarSyncHelper.setSavedCalendarIds(context, validIds)
+                GoogleCalendarSyncHelper.setSavedKeywordFilter(context, keywordFilter)
+                val evs = GoogleCalendarSyncHelper.queryCalendarEvents(
+                    context = context,
+                    calendarIds = validIds,
+                    keywordFilter = keywordFilter,
+                    fallbackTrack = defaultTrack,
+                    maxEvents = 200,
+                )
+                Triple(cals, validIds, evs)
+            }
+            isQuerying = false
+            val (cals, activeIds, evs) = result
+            calendars = cals
+            if (activeIds != selectedCalIds) {
+                selectedCalIds = activeIds
+            }
+            fetchedEvents = evs
+            val defChecked = defaultCheckedSetFor(evs, keywordFilter)
+            checkedEventUids = defChecked
+            statusNote = when {
+                cals.isEmpty() -> "No Google Calendars found on this Pixel yet."
+                evs.isEmpty() -> "No matching events in selected calendar(s)."
+                defChecked.size in 1 until evs.size ->
+                    "Found ${evs.size} event(s) • auto-selected ${defChecked.size} Scouting event(s)."
+                else -> "Found ${evs.size} event(s) across ${activeIds.size} calendar(s)."
+            }
+        } else {
+            if (icsPasteRaw.isBlank()) {
+                fetchedEvents = emptyList()
+                checkedEventUids = emptySet()
+            } else {
+                delay(180L)
+                isQuerying = true
+                val parsed = withContext(Dispatchers.IO) {
+                    GoogleCalendarSyncHelper.parseIcsEvents(icsPasteRaw, defaultTrack)
+                }
+                isQuerying = false
+                fetchedEvents = parsed
+                checkedEventUids = defaultCheckedSetFor(parsed, "")
+                statusNote = "Parsed ${parsed.size} event(s) from .ics feed."
+            }
         }
     }
 
@@ -134,11 +187,8 @@ fun GoogleCalendarSyncDialog(
         },
         text = {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 520.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
@@ -148,19 +198,13 @@ fun GoogleCalendarSyncDialog(
                     )
                     FilterChip(
                         selected = mode == "ICS_IMPORT",
-                        onClick = {
-                            mode = "ICS_IMPORT"
-                            if (icsPasteRaw.isNotBlank()) {
-                                val parsed = GoogleCalendarSyncHelper.parseIcsEvents(icsPasteRaw, defaultTrack)
-                                fetchedEvents = parsed
-                                checkedEventUids = parsed.map { it.uid }.toSet()
-                            } else {
-                                fetchedEvents = emptyList()
-                                checkedEventUids = emptySet()
-                            }
-                        },
+                        onClick = { mode = "ICS_IMPORT" },
                         label = { Text(".ics File / Feed") },
                     )
+                }
+
+                if (isQuerying) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
 
                 if (mode == "PIXEL_GCAL") {
@@ -197,41 +241,47 @@ fun GoogleCalendarSyncDialog(
                             style = MaterialTheme.typography.labelLarge,
                             color = Copper400,
                         )
-                        if (calendars.isEmpty()) {
+                        if (calendars.isEmpty() && !isQuerying) {
                             Text(
                                 text = "No synced Google Calendars detected on device. Ensure Google Calendar is signed in on your Pixel or use the .ics tab.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                        } else {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        } else if (calendars.isNotEmpty()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 112.dp)
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
                                 calendars.forEach { cal ->
                                     val checked = cal.id in selectedCalIds
                                     Surface(
-                                        shape = RoundedCornerShape(12.dp),
+                                        shape = RoundedCornerShape(10.dp),
                                         color = MaterialTheme.colorScheme.surfaceContainer,
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clickable {
-                                                val next = if (checked) selectedCalIds - cal.id else selectedCalIds + cal.id
-                                                refreshDeviceCalendarsAndEvents(calIdOverride = next)
+                                                selectedCalIds =
+                                                    if (checked) selectedCalIds - cal.id else selectedCalIds + cal.id
                                             },
                                     ) {
                                         Row(
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
                                             Checkbox(
                                                 checked = checked,
                                                 onCheckedChange = { isChecked ->
-                                                    val next = if (isChecked) selectedCalIds + cal.id else selectedCalIds - cal.id
-                                                    refreshDeviceCalendarsAndEvents(calIdOverride = next)
+                                                    selectedCalIds =
+                                                        if (isChecked) selectedCalIds + cal.id else selectedCalIds - cal.id
                                                 },
                                             )
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
                                                     text = cal.displayName,
-                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    style = MaterialTheme.typography.bodySmall,
                                                     fontWeight = FontWeight.SemiBold,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
@@ -241,6 +291,8 @@ fun GoogleCalendarSyncDialog(
                                                         text = cal.accountName,
                                                         style = MaterialTheme.typography.labelSmall,
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
                                                     )
                                                 }
                                             }
@@ -257,15 +309,12 @@ fun GoogleCalendarSyncDialog(
                         ) {
                             OutlinedTextField(
                                 value = keywordFilter,
-                                onValueChange = {
-                                    keywordFilter = it
-                                    refreshDeviceCalendarsAndEvents(kwOverride = it)
-                                },
-                                label = { Text("Optional keyword filter (e.g. Scout, Frontier)") },
+                                onValueChange = { keywordFilter = it },
+                                label = { Text("Filter (e.g. Scout, Frontier, Derby)") },
                                 singleLine = true,
                                 modifier = Modifier.weight(1f),
                             )
-                            IconButton(onClick = { refreshDeviceCalendarsAndEvents() }) {
+                            IconButton(onClick = { refreshNonce += 1 }) {
                                 Icon(Icons.Outlined.Refresh, contentDescription = "Refresh Calendar")
                             }
                         }
@@ -277,12 +326,12 @@ fun GoogleCalendarSyncDialog(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Auto-sync selected calendar on launch",
+                                    text = "Auto-sync Scouting events on launch",
                                     style = MaterialTheme.typography.bodySmall,
                                     fontWeight = FontWeight.SemiBold,
                                 )
                                 Text(
-                                    text = "Automatically pulls new matching events when you open the app",
+                                    text = "Runs in background without re-adding deleted events",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -309,16 +358,10 @@ fun GoogleCalendarSyncDialog(
                     }
                     OutlinedTextField(
                         value = icsPasteRaw,
-                        onValueChange = { raw ->
-                            icsPasteRaw = raw
-                            val parsed = GoogleCalendarSyncHelper.parseIcsEvents(raw, defaultTrack)
-                            fetchedEvents = parsed
-                            checkedEventUids = parsed.map { it.uid }.toSet()
-                            statusNote = "Parsed ${parsed.size} event(s) from pasted .ics text."
-                        },
+                        onValueChange = { icsPasteRaw = it },
                         label = { Text("Or paste VCALENDAR / .ics content") },
-                        minLines = 3,
-                        maxLines = 5,
+                        minLines = 2,
+                        maxLines = 4,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -338,86 +381,112 @@ fun GoogleCalendarSyncDialog(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "2. Events to Sync (${checkedEventUids.size}/${fetchedEvents.size})",
+                            text = "2. Events (${checkedEventUids.size}/${fetchedEvents.size})",
                             style = MaterialTheme.typography.labelLarge,
                             color = Copper400,
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            TextButton(onClick = { checkedEventUids = fetchedEvents.map { it.uid }.toSet() }) {
-                                Text("All")
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            TextButton(
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                                onClick = {
+                                    checkedEventUids = fetchedEvents
+                                        .filter { GoogleCalendarSyncHelper.isLikelyScoutingEvent(it) }
+                                        .map { it.uid }
+                                        .toSet()
+                                },
+                            ) {
+                                Text("Scouting", style = MaterialTheme.typography.labelSmall)
                             }
-                            TextButton(onClick = { checkedEventUids = emptySet() }) {
-                                Text("None")
+                            TextButton(
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                                onClick = { checkedEventUids = fetchedEvents.map { it.uid }.toSet() },
+                            ) {
+                                Text("All", style = MaterialTheme.typography.labelSmall)
+                            }
+                            TextButton(
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                                onClick = { checkedEventUids = emptySet() },
+                            ) {
+                                Text("None", style = MaterialTheme.typography.labelSmall)
                             }
                         }
                     }
 
-                    fetchedEvents.forEach { ev ->
-                        val isSelected = ev.uid in checkedEventUids
-                        val effectiveTrack = trackOverrides[ev.uid] ?: ev.suggestedTrack
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                    // Virtualized LazyColumn so 200+ events never block the UI thread
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 210.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        items(fetchedEvents, key = { it.uid }) { ev ->
+                            val isSelected = ev.uid in checkedEventUids
+                            val effectiveTrack = trackOverrides[ev.uid] ?: ev.suggestedTrack
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Checkbox(
-                                    checked = isSelected,
-                                    onCheckedChange = { checked ->
-                                        checkedEventUids = if (checked) checkedEventUids + ev.uid else checkedEventUids - ev.uid
-                                    },
-                                )
-                                Column(
+                                Row(
                                     modifier = Modifier
-                                        .weight(1f)
-                                        .clickable {
-                                            checkedEventUids =
-                                                if (isSelected) checkedEventUids - ev.uid else checkedEventUids + ev.uid
-                                        },
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text(
-                                        text = ev.title,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = buildString {
-                                            append(ev.startIsoDate)
-                                            if (ev.location.isNotBlank()) append(" • ${ev.location}")
+                                    Checkbox(
+                                        checked = isSelected,
+                                        onCheckedChange = { checked ->
+                                            checkedEventUids =
+                                                if (checked) checkedEventUids + ev.uid else checkedEventUids - ev.uid
                                         },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
                                     )
-                                }
-                                AssistChip(
-                                    onClick = {
-                                        val nextTrack = when (effectiveTrack) {
-                                            ActivityTrack.CUB_SCOUTS -> ActivityTrack.SCOUTS_BSA
-                                            ActivityTrack.SCOUTS_BSA -> ActivityTrack.DAY_CAMP
-                                            else -> ActivityTrack.CUB_SCOUTS
-                                        }
-                                        trackOverrides = trackOverrides + (ev.uid to nextTrack)
-                                    },
-                                    label = {
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clickable {
+                                                checkedEventUids =
+                                                    if (isSelected) checkedEventUids - ev.uid else checkedEventUids + ev.uid
+                                            },
+                                    ) {
                                         Text(
-                                            when (effectiveTrack) {
-                                                ActivityTrack.SCOUTS_BSA -> "BSA ↻"
-                                                ActivityTrack.DAY_CAMP -> "Camp ↻"
-                                                else -> "Cubs ↻"
+                                            text = ev.title,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = buildString {
+                                                append(ev.startIsoDate)
+                                                if (ev.location.isNotBlank()) append(" • ${ev.location}")
                                             },
                                             style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
-                                    },
-                                )
+                                    }
+                                    AssistChip(
+                                        onClick = {
+                                            val nextTrack = when (effectiveTrack) {
+                                                ActivityTrack.CUB_SCOUTS -> ActivityTrack.SCOUTS_BSA
+                                                ActivityTrack.SCOUTS_BSA -> ActivityTrack.DAY_CAMP
+                                                else -> ActivityTrack.CUB_SCOUTS
+                                            }
+                                            trackOverrides = trackOverrides + (ev.uid to nextTrack)
+                                        },
+                                        label = {
+                                            Text(
+                                                when (effectiveTrack) {
+                                                    ActivityTrack.SCOUTS_BSA -> "BSA ↻"
+                                                    ActivityTrack.DAY_CAMP -> "Camp ↻"
+                                                    else -> "Cubs ↻"
+                                                },
+                                                style = MaterialTheme.typography.labelSmall,
+                                            )
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
@@ -426,7 +495,7 @@ fun GoogleCalendarSyncDialog(
         },
         confirmButton = {
             Button(
-                enabled = checkedEventUids.isNotEmpty(),
+                enabled = checkedEventUids.isNotEmpty() && !isQuerying,
                 onClick = {
                     val chosen = fetchedEvents
                         .filter { it.uid in checkedEventUids }
@@ -434,12 +503,17 @@ fun GoogleCalendarSyncDialog(
                             val overridden = trackOverrides[ev.uid]
                             if (overridden != null) ev.copy(suggestedTrack = overridden) else ev
                         }
-                    val (nextState, count) = GoogleCalendarSyncHelper.syncCalendarEventsIntoState(
-                        state = state,
-                        events = chosen,
-                    )
-                    onApplySyncedState(nextState, "Synced $count event(s) from Google Calendar")
-                    onDismiss()
+                    scope.launch {
+                        val (nextState, count) = withContext(Dispatchers.IO) {
+                            GoogleCalendarSyncHelper.syncCalendarEventsIntoState(
+                                state = state,
+                                events = chosen,
+                                respectTombstones = false,
+                            )
+                        }
+                        onApplySyncedState(nextState, "Synced $count event(s) from Google Calendar")
+                        onDismiss()
+                    }
                 },
             ) {
                 Text("Sync Selected (${checkedEventUids.size})")

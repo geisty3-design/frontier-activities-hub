@@ -11,6 +11,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -18,10 +23,15 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
 import com.chadgeist.frontieractivities.data.ActivitiesRepository
 import com.chadgeist.frontieractivities.data.ActivitiesSeedAndCodec
+import com.chadgeist.frontieractivities.data.SnapshotSlot
 import com.chadgeist.frontieractivities.model.ActivitiesHubState
 import com.chadgeist.frontieractivities.network.AppUpdater
 import com.chadgeist.frontieractivities.network.CloudSyncManager
@@ -31,7 +41,11 @@ import com.chadgeist.frontieractivities.util.AutopilotUpdateScheduler
 import com.chadgeist.frontieractivities.util.V300FieldSuite
 import com.chadgeist.frontieractivities.wearsync.PhoneWearSyncManager
 import com.chadgeist.frontieractivities.widget.ActivitiesWidgetProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
 class MainActivity : ComponentActivity() {
@@ -56,22 +70,64 @@ class MainActivity : ComponentActivity() {
         incomingAuthUri = intent?.data?.takeIf { it.scheme == "frontieractivities" }
         incomingNfcPayload = V300FieldSuite.extractPayloadFromNfcIntent(intent)
 
-        AutopilotUpdateScheduler.syncSchedule(
-            applicationContext,
-            AppUpdater.isAutoCheckEnabled(applicationContext),
-        )
-        com.chadgeist.frontieractivities.util.ActivitiesDeadlineScheduler.syncSchedule(
-            applicationContext,
-            com.chadgeist.frontieractivities.util.ActivitiesDeadlineScheduler.isEnabled(applicationContext),
-        )
-        ActivitiesWidgetProvider.refreshAllWidgets(applicationContext)
+        lifecycleScope.launch(Dispatchers.IO) {
+            AutopilotUpdateScheduler.syncSchedule(
+                applicationContext,
+                AppUpdater.isAutoCheckEnabled(applicationContext),
+            )
+            com.chadgeist.frontieractivities.util.ActivitiesDeadlineScheduler.syncSchedule(
+                applicationContext,
+                com.chadgeist.frontieractivities.util.ActivitiesDeadlineScheduler.isEnabled(applicationContext),
+            )
+            ActivitiesWidgetProvider.refreshAllWidgets(applicationContext)
+        }
 
         setContent {
-            var appState by mutableStateOf(repository.loadState())
+            val ioScope = rememberCoroutineScope()
+            var isHydrated by remember { mutableStateOf(false) }
+            var appState by remember { mutableStateOf(ActivitiesSeedAndCodec.createCleanBaselineState()) }
+            var snapshots by remember { mutableStateOf<List<SnapshotSlot>>(emptyList()) }
             var localEditNonce by remember { mutableIntStateOf(0) }
             var cloudSyncRevision by remember { mutableIntStateOf(0) }
+            var statusBanner by remember { mutableStateOf<String?>(null) }
+            var themeMode by remember { mutableStateOf(uiPrefs.getString("theme_mode", "ridge") ?: "ridge") }
+            var dynamicColor by remember { mutableStateOf(uiPrefs.getBoolean("dynamic_color", false)) }
+            val undoStack = remember { mutableStateListOf<ActivitiesHubState>() }
+            var pendingSaveJob by remember { mutableStateOf<Job?>(null) }
 
-            LaunchedEffect(appState.derbyAndCheckIn.lastWeatherHoldEpochMs) {
+            fun persistStateAsync(next: ActivitiesHubState, saveAutoCheckpoint: Boolean = true) {
+                val stamped = next.copy(updatedAtEpochMs = System.currentTimeMillis())
+                appState = stamped
+                val prevJob = pendingSaveJob
+                pendingSaveJob = ioScope.launch(Dispatchers.IO) {
+                    prevJob?.join()
+                    val saved = repository.saveState(stamped)
+                    if (saveAutoCheckpoint) {
+                        repository.saveSnapshot(
+                            state = saved,
+                            label = "Auto-Checkpoint",
+                            autoThrottleMinutes = 30L,
+                        )
+                        val latestSnaps = repository.listSnapshots()
+                        withContext(Dispatchers.Main) {
+                            snapshots = latestSnaps
+                        }
+                    }
+                    ActivitiesWidgetProvider.refreshAllWidgets(applicationContext, saved)
+                }
+            }
+
+            LaunchedEffect(Unit) {
+                val (loadedState, loadedSnaps) = withContext(Dispatchers.IO) {
+                    repository.loadState() to repository.listSnapshots()
+                }
+                appState = loadedState
+                snapshots = loadedSnaps
+                isHydrated = true
+            }
+
+            LaunchedEffect(isHydrated, appState.derbyAndCheckIn.lastWeatherHoldEpochMs) {
+                if (!isHydrated) return@LaunchedEffect
                 com.chadgeist.frontieractivities.util.EventTimerNotificationHelper.syncWeatherHoldNotification(
                     applicationContext,
                     appState.derbyAndCheckIn.lastWeatherHoldEpochMs,
@@ -79,24 +135,22 @@ class MainActivity : ComponentActivity() {
             }
 
             // Automatically push latest snapshot to paired Pixel Watch 4 over Bluetooth Wearable Data Layer
-            LaunchedEffect(appState.updatedAtEpochMs) {
+            LaunchedEffect(isHydrated, appState.updatedAtEpochMs) {
+                if (!isHydrated) return@LaunchedEffect
                 PhoneWearSyncManager.pushSnapshotToWear(applicationContext, appState)
             }
-
-            var snapshots by mutableStateOf(repository.listSnapshots())
-            var statusBanner by mutableStateOf<String?>(null)
-            var themeMode by mutableStateOf(uiPrefs.getString("theme_mode", "ridge") ?: "ridge")
-            var dynamicColor by mutableStateOf(uiPrefs.getBoolean("dynamic_color", false))
-            val undoStack = remember { mutableStateListOf<ActivitiesHubState>() }
 
             // Refresh phone UI immediately when a wrist command arrives from Pixel Watch 4
             DisposableEffect(Unit) {
                 val receiver = object : BroadcastReceiver() {
                     override fun onReceive(ctx: Context?, intent: Intent?) {
-                        appState = repository.loadState()
                         val msg = intent?.getStringExtra("summary").orEmpty()
-                        if (msg.isNotBlank()) {
-                            statusBanner = msg
+                        ioScope.launch {
+                            val reloaded = withContext(Dispatchers.IO) { repository.loadState() }
+                            appState = reloaded
+                            if (msg.isNotBlank()) {
+                                statusBanner = msg
+                            }
                         }
                     }
                 }
@@ -112,7 +166,8 @@ class MainActivity : ComponentActivity() {
             }
 
             // Handle frontieractivities://auth deep-link return from Web Companion Google Sign-In
-            LaunchedEffect(incomingAuthUri) {
+            LaunchedEffect(isHydrated, incomingAuthUri) {
+                if (!isHydrated) return@LaunchedEffect
                 val uri = incomingAuthUri ?: return@LaunchedEffect
                 val account = CloudSyncManager.handleAuthDeepLink(applicationContext, uri)
                 incomingAuthUri = null
@@ -120,8 +175,7 @@ class MainActivity : ComponentActivity() {
                     cloudSyncRevision += 1
                     val outcome = CloudSyncManager.syncWorkspace(applicationContext, appState)
                     if (outcome.updatedState != null) {
-                        appState = repository.saveState(outcome.updatedState)
-                        ActivitiesWidgetProvider.refreshAllWidgets(applicationContext)
+                        persistStateAsync(outcome.updatedState, saveAutoCheckpoint = false)
                     }
                     cloudSyncRevision += 1
                     statusBanner = if (outcome.success) {
@@ -133,8 +187,8 @@ class MainActivity : ComponentActivity() {
             }
 
             // Debounced background push to Web & Gym-TV Leaderboard after local edits
-            LaunchedEffect(localEditNonce) {
-                if (localEditNonce <= 0) return@LaunchedEffect
+            LaunchedEffect(isHydrated, localEditNonce) {
+                if (!isHydrated || localEditNonce <= 0) return@LaunchedEffect
                 if (CloudSyncManager.getConnectedAccount(applicationContext) == null) return@LaunchedEffect
                 delay(1800L)
                 val outcome = CloudSyncManager.syncWorkspace(
@@ -151,13 +205,20 @@ class MainActivity : ComponentActivity() {
                 contract = ActivityResultContracts.CreateDocument("application/json")
             ) { uri ->
                 if (uri != null) {
-                    try {
-                        contentResolver.openOutputStream(uri)?.use { out ->
-                            out.write(ActivitiesSeedAndCodec.encodeToJson(appState).toByteArray())
+                    val snap = appState
+                    ioScope.launch {
+                        val ok = withContext(Dispatchers.IO) {
+                            runCatching {
+                                contentResolver.openOutputStream(uri)?.use { out ->
+                                    out.write(ActivitiesSeedAndCodec.encodeToJson(snap).toByteArray())
+                                }
+                            }.isSuccess
                         }
-                        statusBanner = "Exported Frontier Activities JSON backup"
-                    } catch (_: Exception) {
-                        statusBanner = "Could not write JSON backup file"
+                        statusBanner = if (ok) {
+                            "Exported Frontier Activities JSON backup"
+                        } else {
+                            "Could not write JSON backup file"
+                        }
                     }
                 }
             }
@@ -166,14 +227,21 @@ class MainActivity : ComponentActivity() {
                 contract = ActivityResultContracts.CreateDocument("application/json")
             ) { uri ->
                 if (uri != null) {
-                    try {
-                        val sanitized = ActivitiesSeedAndCodec.buildSanitizedStarterTemplate(appState)
-                        contentResolver.openOutputStream(uri)?.use { out ->
-                            out.write(ActivitiesSeedAndCodec.encodeToJson(sanitized).toByteArray())
+                    val snap = appState
+                    ioScope.launch {
+                        val ok = withContext(Dispatchers.IO) {
+                            runCatching {
+                                val sanitized = ActivitiesSeedAndCodec.buildSanitizedStarterTemplate(snap)
+                                contentResolver.openOutputStream(uri)?.use { out ->
+                                    out.write(ActivitiesSeedAndCodec.encodeToJson(sanitized).toByteArray())
+                                }
+                            }.isSuccess
                         }
-                        statusBanner = "Exported sanitized Chair starter template"
-                    } catch (_: Exception) {
-                        statusBanner = "Could not write starter template"
+                        statusBanner = if (ok) {
+                            "Exported sanitized Chair starter template"
+                        } else {
+                            "Could not write starter template"
+                        }
                     }
                 }
             }
@@ -182,19 +250,22 @@ class MainActivity : ComponentActivity() {
                 contract = ActivityResultContracts.OpenDocument()
             ) { uri ->
                 if (uri != null) {
-                    try {
-                        val raw = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                        if (!raw.isNullOrBlank()) {
-                            val restored = ActivitiesSeedAndCodec.decodeFromJson(raw)
+                    ioScope.launch {
+                        val restored = withContext(Dispatchers.IO) {
+                            runCatching {
+                                val raw = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                                if (!raw.isNullOrBlank()) ActivitiesSeedAndCodec.decodeFromJson(raw) else null
+                            }.getOrNull()
+                        }
+                        if (restored != null) {
                             undoStack.add(0, appState)
                             if (undoStack.size > 8) undoStack.removeAt(undoStack.lastIndex)
-                            appState = repository.saveState(restored)
+                            persistStateAsync(restored, saveAutoCheckpoint = false)
                             localEditNonce += 1
-                            ActivitiesWidgetProvider.refreshAllWidgets(applicationContext)
                             statusBanner = "Restored JSON backup"
+                        } else {
+                            statusBanner = "Invalid JSON backup file"
                         }
-                    } catch (_: Exception) {
-                        statusBanner = "Invalid JSON backup file"
                     }
                 }
             }
@@ -203,92 +274,105 @@ class MainActivity : ComponentActivity() {
                 themeMode = themeMode,
                 dynamicColor = dynamicColor,
             ) {
-                FrontierActivitiesScreen(
-                    state = appState,
-                    themeMode = themeMode,
-                    dynamicColor = dynamicColor,
-                    canUndo = undoStack.isNotEmpty(),
-                    onUndo = {
-                        if (undoStack.isNotEmpty()) {
-                            val prev = undoStack.removeAt(0)
-                            appState = repository.saveState(prev)
-                            localEditNonce += 1
-                            ActivitiesWidgetProvider.refreshAllWidgets(applicationContext)
-                            statusBanner = "Undid last change"
+                if (!isHydrated) {
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.background,
+                    ) {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator()
                         }
-                    },
-                    onCycleThemeMode = {
-                        val order = listOf("ridge", "campfire", "daylight")
-                        val next = order[(order.indexOf(themeMode) + 1) % order.size]
-                        themeMode = next
-                        uiPrefs.edit().putString("theme_mode", next).apply()
-                    },
-                    onToggleDynamicColor = {
-                        val next = !dynamicColor
-                        dynamicColor = next
-                        uiPrefs.edit().putBoolean("dynamic_color", next).apply()
-                    },
-                    shortcutAction = launchShortcutAction,
-                    onConsumeShortcutAction = { launchShortcutAction = null },
-                    incomingNfcPayload = incomingNfcPayload,
-                    onConsumeNfcPayload = { incomingNfcPayload = null },
-                    cloudSyncRevision = cloudSyncRevision,
-                    onApplyCloudSyncedState = { synced ->
-                        appState = repository.saveState(synced)
-                        cloudSyncRevision += 1
-                        ActivitiesWidgetProvider.refreshAllWidgets(applicationContext)
-                    },
-                    onUpdateState = { updated ->
-                        undoStack.add(0, appState)
-                        if (undoStack.size > 8) undoStack.removeAt(undoStack.lastIndex)
-                        val saved = repository.saveState(updated)
-                        appState = saved
-                        localEditNonce += 1
-                        repository.saveSnapshot(
-                            state = saved,
-                            label = "Auto-Checkpoint",
-                            autoThrottleMinutes = 30L,
-                        )
-                        snapshots = repository.listSnapshots()
-                        ActivitiesWidgetProvider.refreshAllWidgets(applicationContext)
-                    },
-                    onExportBackup = {
-                        exportLauncher.launch("frontier-activities-backup-${LocalDate.now()}.json")
-                    },
-                    onExportSanitizedTemplate = {
-                        templateExportLauncher.launch("frontier-activities-chair-template.json")
-                    },
-                    onImportBackup = {
-                        importLauncher.launch(arrayOf("application/json", "*/*"))
-                    },
-                    onResetBaseline = {
-                        undoStack.add(0, appState)
-                        if (undoStack.size > 8) undoStack.removeAt(undoStack.lastIndex)
-                        appState = repository.resetToBaseline()
-                        localEditNonce += 1
-                        ActivitiesWidgetProvider.refreshAllWidgets(applicationContext)
-                        statusBanner = "Reset to clean Hawk Mountain Council baseline"
-                    },
-                    snapshots = snapshots,
-                    onSaveSnapshot = { label ->
-                        repository.saveSnapshot(appState, label, autoThrottleMinutes = 0L)
-                        snapshots = repository.listSnapshots()
-                        statusBanner = "Saved offline vault checkpoint"
-                    },
-                    onRestoreSnapshot = { slot ->
-                        runCatching {
-                            val restored = ActivitiesSeedAndCodec.decodeFromJson(slot.json)
+                    }
+                } else {
+                    FrontierActivitiesScreen(
+                        state = appState,
+                        themeMode = themeMode,
+                        dynamicColor = dynamicColor,
+                        canUndo = undoStack.isNotEmpty(),
+                        onUndo = {
+                            if (undoStack.isNotEmpty()) {
+                                val prev = undoStack.removeAt(0)
+                                persistStateAsync(prev, saveAutoCheckpoint = false)
+                                localEditNonce += 1
+                                statusBanner = "Undid last change"
+                            }
+                        },
+                        onCycleThemeMode = {
+                            val order = listOf("ridge", "campfire", "daylight")
+                            val next = order[(order.indexOf(themeMode) + 1) % order.size]
+                            themeMode = next
+                            uiPrefs.edit().putString("theme_mode", next).apply()
+                        },
+                        onToggleDynamicColor = {
+                            val next = !dynamicColor
+                            dynamicColor = next
+                            uiPrefs.edit().putBoolean("dynamic_color", next).apply()
+                        },
+                        shortcutAction = launchShortcutAction,
+                        onConsumeShortcutAction = { launchShortcutAction = null },
+                        incomingNfcPayload = incomingNfcPayload,
+                        onConsumeNfcPayload = { incomingNfcPayload = null },
+                        cloudSyncRevision = cloudSyncRevision,
+                        onApplyCloudSyncedState = { synced ->
+                            persistStateAsync(synced, saveAutoCheckpoint = false)
+                            cloudSyncRevision += 1
+                        },
+                        onUpdateState = { updated ->
                             undoStack.add(0, appState)
                             if (undoStack.size > 8) undoStack.removeAt(undoStack.lastIndex)
-                            appState = repository.saveState(restored)
+                            persistStateAsync(updated, saveAutoCheckpoint = true)
                             localEditNonce += 1
-                            ActivitiesWidgetProvider.refreshAllWidgets(applicationContext)
-                            statusBanner = "Restored checkpoint: ${slot.label}"
-                        }
-                    },
-                    externalToast = statusBanner,
-                    onClearExternalToast = { statusBanner = null },
-                )
+                        },
+                        onExportBackup = {
+                            exportLauncher.launch("frontier-activities-backup-${LocalDate.now()}.json")
+                        },
+                        onExportSanitizedTemplate = {
+                            templateExportLauncher.launch("frontier-activities-chair-template.json")
+                        },
+                        onImportBackup = {
+                            importLauncher.launch(arrayOf("application/json", "*/*"))
+                        },
+                        onResetBaseline = {
+                            undoStack.add(0, appState)
+                            if (undoStack.size > 8) undoStack.removeAt(undoStack.lastIndex)
+                            val fresh = ActivitiesSeedAndCodec.createCleanBaselineState()
+                            persistStateAsync(fresh, saveAutoCheckpoint = false)
+                            localEditNonce += 1
+                            statusBanner = "Reset to clean Hawk Mountain Council baseline"
+                        },
+                        snapshots = snapshots,
+                        onSaveSnapshot = { label ->
+                            val snap = appState
+                            ioScope.launch {
+                                val latestSnaps = withContext(Dispatchers.IO) {
+                                    repository.saveSnapshot(snap, label, autoThrottleMinutes = 0L)
+                                    repository.listSnapshots()
+                                }
+                                snapshots = latestSnaps
+                                statusBanner = "Saved offline vault checkpoint"
+                            }
+                        },
+                        onRestoreSnapshot = { slot ->
+                            ioScope.launch {
+                                val restored = withContext(Dispatchers.IO) {
+                                    runCatching { ActivitiesSeedAndCodec.decodeFromJson(slot.json) }.getOrNull()
+                                }
+                                if (restored != null) {
+                                    undoStack.add(0, appState)
+                                    if (undoStack.size > 8) undoStack.removeAt(undoStack.lastIndex)
+                                    persistStateAsync(restored, saveAutoCheckpoint = false)
+                                    localEditNonce += 1
+                                    statusBanner = "Restored checkpoint: ${slot.label}"
+                                }
+                            }
+                        },
+                        externalToast = statusBanner,
+                        onClearExternalToast = { statusBanner = null },
+                    )
+                }
             }
         }
     }

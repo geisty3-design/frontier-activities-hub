@@ -675,7 +675,7 @@ fun TeamTab(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        yearActivities.forEach { act ->
+                        yearActivities.take(30).forEach { act ->
                             FilterChip(
                                 selected = assignedActId == act.id,
                                 onClick = { assignedActId = if (assignedActId == act.id) "" else act.id },

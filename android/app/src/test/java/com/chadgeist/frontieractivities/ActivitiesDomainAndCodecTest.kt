@@ -1010,14 +1010,52 @@ class ActivitiesDomainAndCodecTest {
         assertEquals(3, count1)
         assertEquals(3, syncedOnce.activities.size)
 
-        // Mark a checklist item done on synced event, then re-sync: no duplicates & user edits preserved!
+        // Mark a checklist item done on synced event, then re-sync: no duplicates, zero-diff idempotence & user edits preserved!
         val withCheckedTask = syncedOnce.copy(
             activities = syncedOnce.activities.mapIndexed { idx, act ->
                 if (idx == 0) act.copy(checkedInYouth = 44) else act
             }
         )
-        val (syncedTwice, _) = GoogleCalendarSyncHelper.syncCalendarEventsIntoState(withCheckedTask, parsedIcs)
+        val (syncedTwice, count2) = GoogleCalendarSyncHelper.syncCalendarEventsIntoState(withCheckedTask, parsedIcs)
+        assertEquals(0, count2)
         assertEquals(3, syncedTwice.activities.size)
         assertEquals(44, syncedTwice.activities.first().checkedInYouth)
+
+        // v7.2.1: Background auto-sync (respectTombstones = true) never resurrects user-deleted calendar events
+        val deletedId = syncedTwice.activities.first().id
+        val userDeletedOne = syncedTwice.copy(
+            activities = syncedTwice.activities.drop(1),
+            deletedActivityIds = syncedTwice.deletedActivityIds + deletedId,
+        )
+        val (autoSynced, autoCount) = GoogleCalendarSyncHelper.syncCalendarEventsIntoState(
+            state = userDeletedOne,
+            events = parsedIcs,
+            respectTombstones = true,
+        )
+        assertEquals(0, autoCount)
+        assertEquals(2, autoSynced.activities.size)
+
+        // v7.2.1: Two distinct Google Calendar UIDs with the same title on the same date never collide or flip-flop
+        val sameDayTwinEvents = listOf(
+            com.chadgeist.frontieractivities.util.ExternalCalendarEvent(
+                uid = "uid-morning@google.com::2027-04-10",
+                title = "Frontier Pack Rally",
+                startIsoDate = "2027-04-10",
+                location = "North Pavilion",
+            ),
+            com.chadgeist.frontieractivities.util.ExternalCalendarEvent(
+                uid = "uid-afternoon@google.com::2027-04-10",
+                title = "Frontier Pack Rally",
+                startIsoDate = "2027-04-10",
+                location = "South Pavilion",
+            ),
+        )
+        assertTrue(GoogleCalendarSyncHelper.isLikelyScoutingEvent(sameDayTwinEvents.first()))
+        val (twinPass1, twinCount1) = GoogleCalendarSyncHelper.syncCalendarEventsIntoState(decodedEmpty, sameDayTwinEvents)
+        assertEquals(2, twinCount1)
+        assertEquals(2, twinPass1.activities.size)
+        val (twinPass2, twinCount2) = GoogleCalendarSyncHelper.syncCalendarEventsIntoState(twinPass1, sameDayTwinEvents)
+        assertEquals(0, twinCount2)
+        assertEquals(twinPass1.activities, twinPass2.activities)
     }
 }

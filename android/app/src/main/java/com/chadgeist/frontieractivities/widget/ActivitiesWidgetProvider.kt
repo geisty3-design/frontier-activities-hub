@@ -50,12 +50,12 @@ class ActivitiesWidgetProvider : AppWidgetProvider() {
     companion object {
         const val ACTION_WIDGET_WEATHER_HOLD = "com.chadgeist.frontieractivities.ACTION_WIDGET_WEATHER_HOLD"
 
-        fun refreshAllWidgets(context: Context) {
+        fun refreshAllWidgets(context: Context, preloadedState: ActivitiesHubState? = null) {
             runCatching {
                 val mgr = AppWidgetManager.getInstance(context)
                 val ids = mgr.getAppWidgetIds(ComponentName(context, ActivitiesWidgetProvider::class.java))
                 if (ids.isNotEmpty()) {
-                    renderWidgets(context, mgr, ids)
+                    renderWidgets(context, mgr, ids, preloadedState)
                 }
             }
         }
@@ -64,8 +64,9 @@ class ActivitiesWidgetProvider : AppWidgetProvider() {
             context: Context,
             appWidgetManager: AppWidgetManager,
             appWidgetIds: IntArray,
+            preloadedState: ActivitiesHubState? = null,
         ) {
-            val state = runCatching { ActivitiesRepository(context).loadState() }.getOrNull()
+            val state = preloadedState ?: runCatching { ActivitiesRepository(context).loadState() }.getOrNull()
             val today = LocalDate.now()
 
             var headlineText = "Frontier Activities Horizon"

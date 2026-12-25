@@ -297,7 +297,7 @@ internal fun AmbassadorPromoSection(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                activities.forEach { act ->
+                activities.take(30).forEach { act ->
                     FilterChip(
                         selected = focusedBoardActivity?.id == act.id,
                         onClick = {
@@ -398,7 +398,15 @@ internal fun AmbassadorPromoSection(
                 ?: "Advance promo stages, share ready-to-post blurbs & export unregistered unit nudge lists.",
         )
 
-        activities.forEach { act ->
+        if (activities.isEmpty()) {
+            Text(
+                text = "No events in the ${state.selectedCycleYear} cycle yet — add an event or sync from Google Calendar.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        activities.take(25).forEach { act ->
             val tone = when (act.promoStage) {
                 PromoStage.ANNOUNCED_AT_RT, PromoStage.FINAL_PUSH -> HorizonVerdictTone.GOOD
                 PromoStage.DRAFT_READY, PromoStage.SENT_TO_AMBASSADOR -> HorizonVerdictTone.WARN

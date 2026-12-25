@@ -93,7 +93,14 @@ fun FrontierActivitiesScreen(
     var otaStatusMessage by remember { mutableStateOf("") }
     var lastAutoCheckEpochMs by remember { mutableLongStateOf(0L) }
     var lastCloudResumeEpochMs by remember { mutableLongStateOf(0L) }
+    var lastGcalResumeEpochMs by remember { mutableLongStateOf(0L) }
     var autoPromptedTag by remember { mutableStateOf<String?>(null) }
+
+    val latestState by rememberUpdatedState(state)
+    val latestAutoCheck by rememberUpdatedState(autoCheckUpdates)
+    val latestGithubRepo by rememberUpdatedState(githubRepo)
+    val latestOnUpdateState by rememberUpdatedState(onUpdateState)
+    val latestOnApplyCloudSyncedState by rememberUpdatedState(onApplyCloudSyncedState)
 
     fun triggerApkDownloadAndInstall(downloadUrl: String, tagName: String) {
         if (otaDownloading || downloadUrl.isBlank()) return
@@ -168,29 +175,40 @@ fun FrontierActivitiesScreen(
         }
     }
 
-    // Automatic GitHub Releases check + Two-Way Web/Gym-TV Cloud Sync on launch & ON_RESUME
-    DisposableEffect(lifecycleOwner, autoCheckUpdates, githubRepo, state) {
+    // Automatic GitHub Releases check + Background Calendar Sync + Web/Gym-TV Cloud Sync on ON_RESUME only
+    DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 val now = System.currentTimeMillis()
-                if (autoCheckUpdates && now - lastAutoCheckEpochMs >= 60_000L) {
-                    runOtaCheck(repoOverride = githubRepo, silentIfUpToDate = true)
+                if (latestAutoCheck && now - lastAutoCheckEpochMs >= 60_000L) {
+                    runOtaCheck(repoOverride = latestGithubRepo, silentIfUpToDate = true)
                 }
-                if (com.chadgeist.frontieractivities.util.GoogleCalendarSyncHelper.isAutoSyncEnabled(context)) {
-                    val (gcalState, syncedCount) =
-                        com.chadgeist.frontieractivities.util.GoogleCalendarSyncHelper.runAutoSyncIfEnabled(context, state)
-                    if (syncedCount > 0 && gcalState.activities != state.activities) {
-                        onUpdateState(gcalState)
+                if (com.chadgeist.frontieractivities.util.GoogleCalendarSyncHelper.isAutoSyncEnabled(context) &&
+                    now - lastGcalResumeEpochMs >= 60_000L
+                ) {
+                    lastGcalResumeEpochMs = now
+                    val snapState = latestState
+                    scope.launch {
+                        val (gcalState, syncedCount) = withContext(Dispatchers.IO) {
+                            com.chadgeist.frontieractivities.util.GoogleCalendarSyncHelper.runAutoSyncIfEnabled(
+                                context,
+                                snapState,
+                            )
+                        }
+                        if (syncedCount > 0 && gcalState.activities != latestState.activities) {
+                            latestOnUpdateState(gcalState)
+                        }
                     }
                 }
                 if (CloudSyncManager.getConnectedAccount(context) != null &&
                     now - lastCloudResumeEpochMs >= 20_000L
                 ) {
                     lastCloudResumeEpochMs = now
+                    val snapState = latestState
                     scope.launch {
-                        val outcome = CloudSyncManager.syncWorkspace(context, state)
+                        val outcome = CloudSyncManager.syncWorkspace(context, snapState)
                         if (outcome.success && outcome.updatedState != null && outcome.pulledFromCloud) {
-                            onApplyCloudSyncedState(outcome.updatedState)
+                            latestOnApplyCloudSyncedState(outcome.updatedState)
                             localToast = "Synced latest changes from Web / Gym-TV"
                         }
                     }

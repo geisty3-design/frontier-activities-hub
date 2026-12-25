@@ -414,8 +414,11 @@ fun ActivitiesTab(
             }
         }
 
-        // Activity cards (automatically scoped to active organization)
-        filteredActivities.forEach { activity ->
+        // Activity cards (automatically scoped to active organization, windowed for instant 120Hz frame time)
+        var visibleActivityLimit by remember(organizationScope, trackFilter, state.selectedCycleYear) {
+            mutableIntStateOf(25)
+        }
+        filteredActivities.take(visibleActivityLimit).forEach { activity ->
             val horizon = ActivitiesDomainLogic.evaluateEighteenMonthRule(activity, today)
             val doneTasks = activity.checklist.count { it.done }
             val totalTasks = activity.checklist.size.coerceAtLeast(1)
@@ -494,6 +497,15 @@ fun ActivitiesTab(
                         size = 58.dp,
                     )
                 }
+            }
+        }
+
+        if (filteredActivities.size > visibleActivityLimit) {
+            FilledTonalButton(
+                onClick = { visibleActivityLimit += 25 },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Show More Events (${filteredActivities.size - visibleActivityLimit} remaining)")
             }
         }
 
@@ -1090,7 +1102,7 @@ fun ActivitiesTab(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        yearActivities.forEach { act ->
+                        yearActivities.take(30).forEach { act ->
                             FilterChip(
                                 selected = targetActId == act.id,
                                 onClick = { targetActId = act.id },
@@ -1232,28 +1244,41 @@ fun ActivitiesTab(
             onDismissRequest = { venueToApply = null },
             title = { Text("Apply ${chosenVenue.name}") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Tap an activity in the ${state.selectedCycleYear} cycle to assign ${chosenVenue.name}:",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    yearActivities.forEach { act ->
-                        FilledTonalButton(
-                            onClick = {
-                                onUpdateState(
-                                    state.copy(
-                                        activities = state.activities.map {
-                                            if (it.id == act.id) it.copy(venue = "${chosenVenue.name} (${chosenVenue.address})") else it
-                                        }
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 320.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (yearActivities.isEmpty()) {
+                        Text(
+                            text = "No events in the ${state.selectedCycleYear} cycle yet — add an event or sync from Google Calendar first.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        Text(
+                            text = "Tap an activity in the ${state.selectedCycleYear} cycle to assign ${chosenVenue.name}:",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        yearActivities.take(30).forEach { act ->
+                            FilledTonalButton(
+                                onClick = {
+                                    onUpdateState(
+                                        state.copy(
+                                            activities = state.activities.map {
+                                                if (it.id == act.id) it.copy(venue = "${chosenVenue.name} (${chosenVenue.address})") else it
+                                            }
+                                        )
                                     )
-                                )
-                                venueToApply = null
-                                onShowToast("Assigned ${chosenVenue.name} to ${act.title}")
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(act.title)
+                                    venueToApply = null
+                                    onShowToast("Assigned ${chosenVenue.name} to ${act.title}")
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(act.title)
+                            }
                         }
                     }
                 }

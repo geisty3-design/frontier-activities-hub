@@ -142,7 +142,7 @@ object PhoneWearSyncManager {
         })
 
         root.put("activities", JSONArray().apply {
-            yearActs.forEach { act ->
+            yearActs.take(25).forEach { act ->
                 put(JSONObject().apply {
                     put("id", act.id)
                     put("title", act.title)
