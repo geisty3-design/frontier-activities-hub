@@ -495,7 +495,7 @@ export async function syncTwoWayWithFrontierFieldhouse(firebaseApp, user, appSta
       stage,
       isFrontier: true,
       volunteerLeads: lead,
-      gearBins: (appState.gearTotes || []).map((t) => `${t.title} (${t.status})`).join(', ').slice(0, 240),
+      gearBins: (appState.gearTotes || []).map((t) => `${t.label || t.title} (${t.status})`).join(', ').slice(0, 240),
       facilityNotes: act.venue || 'Frontier District Venue TBD',
       patrolCount: Math.max(Number(act.checkedInUnits) || 0, Number(act.expectedUnits) || 0),
       retrospectiveNotes: [act.aarKeep ? `Keep: ${act.aarKeep}` : '', act.aarFix ? `Improve: ${act.aarFix}` : '', act.aarNotes || ''].filter(Boolean).join(' | ').slice(0, 500),

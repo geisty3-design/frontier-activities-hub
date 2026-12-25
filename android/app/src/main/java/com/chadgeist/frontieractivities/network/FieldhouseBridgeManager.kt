@@ -113,7 +113,7 @@ object FieldhouseBridgeManager {
                 act.dateLockStatus == DateLockStatus.COUNCIL_LOCKED -> "Ready / Active"
                 else -> "Planning"
             }
-            val gearSummary = activitiesState.gearTotes.joinToString(", ") { "${it.title} (${it.status})" }.take(240)
+            val gearSummary = activitiesState.gearTotes.joinToString(", ") { "${it.label} (${it.status})" }.take(240)
             val retroCombined = listOf(
                 act.aarKeep.takeIf { it.isNotBlank() }?.let { "Keep: $it" },
                 act.aarFix.takeIf { it.isNotBlank() }?.let { "Improve: $it" },

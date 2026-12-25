@@ -514,12 +514,13 @@ fun V700KlondikeSpringAndDispatchSection(
                                 append("(Sled ${st.sledPoints}/28 • Towns ${st.townPoints} across ${st.townsCompleted} town(s) • Nuggets ${st.nuggetsBonus} • Sprint ${V700CommandSuite.formatElapsedMmSs(st.sledRaceElapsedSec)} +${st.sprintBonusPoints})\n")
                             }
                         }
-                        PdfExporter.shareOnePagePdf(
+                        PdfExporter.shareOnePageBriefPdf(
                             context = context,
-                            title = "Frontier Klondike Derby & Camporee Awards",
-                            subtitle = "${state.profile.districtName} • ${state.profile.councilName} • Zero Youth PII",
-                            bodyText = body,
                             fileNameStem = "frontier-klondike-awards",
+                            eyebrow = "FRONTIER DISTRICT • HAWK MOUNTAIN COUNCIL",
+                            headline = "Frontier Klondike Derby & Camporee Awards",
+                            subhead = "${state.profile.districtName} • ${state.profile.councilName} • Zero Youth PII",
+                            bodyText = body,
                         )
                     }) {
                         Text("Awards PDF")
@@ -686,12 +687,13 @@ fun V700KlondikeSpringAndDispatchSection(
                                 append("\n")
                             }
                         }
-                        PdfExporter.shareOnePagePdf(
+                        PdfExporter.shareOnePageBriefPdf(
                             context = context,
-                            title = "Frontier Cub Spring Event Awards",
-                            subtitle = SpringEventMode.label(spState.eventMode),
-                            bodyText = body,
                             fileNameStem = "frontier-cub-spring-awards",
+                            eyebrow = "FRONTIER DISTRICT • HAWK MOUNTAIN COUNCIL",
+                            headline = "Frontier Cub Spring Event Awards",
+                            subhead = SpringEventMode.label(spState.eventMode),
+                            bodyText = body,
                         )
                     }) {
                         Text("Awards PDF")

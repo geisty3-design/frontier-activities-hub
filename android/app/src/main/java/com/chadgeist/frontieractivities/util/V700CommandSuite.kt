@@ -791,7 +791,7 @@ object V700CommandSuite {
         val rt = V500CommandSuite.computeRoundtableSchedule(today)
         val feeCalc = ActivitiesDomainLogic.computeBreakEvenFee(
             fixedCost = focusedActivity.fixedCostEstimate,
-            perScoutCost = focusedActivity.perScoutVariableCost,
+            variablePerScout = focusedActivity.perScoutVariableCost,
             expectedYouth = focusedActivity.expectedYouthForBudget.coerceAtLeast(1),
         )
         val rotationSlots = V400CommandSuite.generateStationRotationGrid(state.rotationConfig)
