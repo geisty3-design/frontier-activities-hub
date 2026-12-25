@@ -70,10 +70,10 @@ fun FrontierActivitiesScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
 
-    var activeTab by remember { mutableStateOf("ACTIVITIES") }
+    var activeTab by remember { mutableStateOf(OrganizationSectionId.CUB_SCOUTS) }
     var focusedActivityId by remember { mutableStateOf<String?>(null) }
     var openAddMemberOnLaunch by remember { mutableStateOf(false) }
-    var promoInitialSection by remember { mutableStateOf<String?>(null) }
+    var requestedSubSection by remember { mutableStateOf<String?>(null) }
     var showSearchDialog by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showOtaQuickDialog by remember { mutableStateOf(false) }
@@ -205,17 +205,19 @@ fun FrontierActivitiesScreen(
     LaunchedEffect(shortcutAction) {
         when (shortcutAction) {
             "com.chadgeist.frontieractivities.ACTION_HORIZON_18M" -> {
-                activeTab = "ACTIVITIES"
+                activeTab = OrganizationSectionId.HAWK_MOUNTAIN_COUNCIL
+                requestedSubSection = "HORIZON_18M"
                 onConsumeShortcutAction()
             }
             "com.chadgeist.frontieractivities.ACTION_RECRUIT_TEAM" -> {
-                activeTab = "TEAM"
+                activeTab = OrganizationSectionId.FRONTIER_DISTRICT
+                requestedSubSection = "SUPPORT_TEAM"
                 openAddMemberOnLaunch = true
                 onConsumeShortcutAction()
             }
             "com.chadgeist.frontieractivities.ACTION_EVENT_DAY" -> {
-                activeTab = "PROMO_OPS"
-                promoInitialSection = "FIRST_AID"
+                activeTab = OrganizationSectionId.SCOUTS_BSA
+                requestedSubSection = "FIRST_AID"
                 onConsumeShortcutAction()
             }
         }
@@ -230,8 +232,8 @@ fun FrontierActivitiesScreen(
             parts.size >= 3 && parts[0] == "FAH1" && parts[1] == "TOTE" -> {
                 val toteId = parts[2]
                 val target = state.gearTotes.firstOrNull { it.id == toteId }
-                activeTab = "PROMO_OPS"
-                promoInitialSection = "TOTES"
+                activeTab = OrganizationSectionId.FRONTIER_DISTRICT
+                requestedSubSection = "VENUES_TOTES"
                 if (target != null) {
                     val nextStatus = GearToteStatus.next(target.status)
                     onUpdateState(
@@ -248,8 +250,8 @@ fun FrontierActivitiesScreen(
             }
             payload.startsWith("FAH1|FA|") -> {
                 val parsed = ActivitiesDomainLogic.parseFirstAidStationQr(payload)
-                activeTab = "PROMO_OPS"
-                promoInitialSection = "FIRST_AID"
+                activeTab = OrganizationSectionId.SCOUTS_BSA
+                requestedSubSection = "FIRST_AID"
                 if (parsed != null) {
                     val (stName, list) = parsed
                     val nextMap = state.firstAidMeet.importedStationScores.toMutableMap().apply {
@@ -262,8 +264,8 @@ fun FrontierActivitiesScreen(
                 }
             }
             payload.startsWith("FAH1|") -> {
-                activeTab = "PROMO_OPS"
-                promoInitialSection = "FIRST_AID"
+                activeTab = OrganizationSectionId.SCOUTS_BSA
+                requestedSubSection = "FIRST_AID"
                 localToast = "Frontier NFC Station Tag detected"
             }
         }
@@ -277,10 +279,11 @@ fun FrontierActivitiesScreen(
     val openActionsCount = state.actionItems.count { !it.done }
 
     val tabs = listOf(
-        NavTabItem("ACTIVITIES", "Activities", Icons.Outlined.EventNote, unlocked18mCount),
-        NavTabItem("TEAM", "Ad-Hoc Team", Icons.Outlined.Groups, 0),
-        NavTabItem("PROMO_OPS", "Promo & Ops", Icons.Outlined.Campaign, 0),
-        NavTabItem("MEETINGS", "Meetings", Icons.Outlined.Assignment, openActionsCount),
+        NavTabItem(OrganizationSectionId.CUB_SCOUTS, "Cubs", Icons.Outlined.EmojiEvents, 0),
+        NavTabItem(OrganizationSectionId.SCOUTS_BSA, "Scouts BSA", Icons.Outlined.MedicalServices, 0),
+        NavTabItem(OrganizationSectionId.DAY_CAMP, "Day Camp", Icons.Outlined.WbSunny, 0),
+        NavTabItem(OrganizationSectionId.FRONTIER_DISTRICT, "District", Icons.Outlined.Groups, 0),
+        NavTabItem(OrganizationSectionId.HAWK_MOUNTAIN_COUNCIL, "Council", Icons.Outlined.AccountBalance, unlocked18mCount + openActionsCount),
     )
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -518,37 +521,18 @@ fun FrontierActivitiesScreen(
                             }
                         }
 
-                        when (activeTab) {
-                            "ACTIVITIES" -> ActivitiesTab(
-                                state = state,
-                                onUpdateState = onUpdateState,
-                                onShowToast = { localToast = it },
-                                focusedActivityId = focusedActivityId,
-                                onSelectActivity = { focusedActivityId = it },
-                            )
-
-                            "TEAM" -> TeamTab(
-                                state = state,
-                                onUpdateState = onUpdateState,
-                                onShowToast = { localToast = it },
-                                openAddMemberOnLaunch = openAddMemberOnLaunch,
-                                onConsumeAddMemberLaunch = { openAddMemberOnLaunch = false },
-                            )
-
-                            "PROMO_OPS" -> PromoAndOpsTab(
-                                state = state,
-                                onUpdateState = onUpdateState,
-                                onShowToast = { localToast = it },
-                                initialSection = promoInitialSection,
-                                onConsumeInitialSection = { promoInitialSection = null },
-                            )
-
-                            "MEETINGS" -> MeetingsAndReportsTab(
-                                state = state,
-                                onUpdateState = onUpdateState,
-                                onShowToast = { localToast = it },
-                            )
-                        }
+                        OrganizationSectionsHost(
+                            activeOrg = activeTab,
+                            requestedSubSection = requestedSubSection,
+                            onConsumeRequestedSubSection = { requestedSubSection = null },
+                            state = state,
+                            focusedActivityId = focusedActivityId,
+                            onSelectActivity = { focusedActivityId = it },
+                            openAddMemberOnLaunch = openAddMemberOnLaunch,
+                            onConsumeAddMemberLaunch = { openAddMemberOnLaunch = false },
+                            onUpdateState = onUpdateState,
+                            onShowToast = { localToast = it },
+                        )
                         Spacer(Modifier.height(28.dp))
                     }
 
@@ -685,7 +669,13 @@ fun FrontierActivitiesScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
-                                    activeTab = "TEAM"
+                                    if (ct.relationship.contains("Frontier", ignoreCase = true)) {
+                                        activeTab = OrganizationSectionId.FRONTIER_DISTRICT
+                                        requestedSubSection = "COMMITTEE"
+                                    } else {
+                                        activeTab = OrganizationSectionId.HAWK_MOUNTAIN_COUNCIL
+                                        requestedSubSection = "BEAVER_STAFF"
+                                    }
                                     showSearchDialog = false
                                 },
                         ) {
@@ -730,7 +720,20 @@ fun FrontierActivitiesScreen(
                                 .fillMaxWidth()
                                 .clickable {
                                     onUpdateState(state.copy(selectedCycleYear = act.cycleYear))
-                                    activeTab = "ACTIVITIES"
+                                    when (act.track) {
+                                        ActivityTrack.CUB_SCOUTS -> {
+                                            activeTab = OrganizationSectionId.CUB_SCOUTS
+                                            requestedSubSection = "EVENTS"
+                                        }
+                                        ActivityTrack.SCOUTS_BSA -> {
+                                            activeTab = OrganizationSectionId.SCOUTS_BSA
+                                            requestedSubSection = "EVENTS"
+                                        }
+                                        ActivityTrack.DAY_CAMP -> {
+                                            activeTab = OrganizationSectionId.DAY_CAMP
+                                            requestedSubSection = "CAMP_ROLES"
+                                        }
+                                    }
                                     focusedActivityId = act.id
                                     showSearchDialog = false
                                 },
@@ -749,7 +752,8 @@ fun FrontierActivitiesScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
-                                    activeTab = "TEAM"
+                                    activeTab = OrganizationSectionId.FRONTIER_DISTRICT
+                                    requestedSubSection = "SUPPORT_TEAM"
                                     showSearchDialog = false
                                 },
                         ) {

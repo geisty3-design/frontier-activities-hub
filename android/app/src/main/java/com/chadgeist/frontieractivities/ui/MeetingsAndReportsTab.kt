@@ -33,97 +33,135 @@ fun MeetingsAndReportsTab(
     state: ActivitiesHubState,
     onUpdateState: (ActivitiesHubState) -> Unit,
     onShowToast: (String) -> Unit,
+    organizationScope: String = "ALL",
 ) {
     val context = LocalContext.current
-    var selectedCadence by remember { mutableStateOf(MeetingCadence.COUNCIL_ACTIVITIES) }
+    var selectedCadence by remember(organizationScope) {
+        mutableStateOf(
+            if (organizationScope == "DISTRICT_ROUNDTABLE") MeetingCadence.FRONTIER_DISTRICT_RT
+            else MeetingCadence.COUNCIL_ACTIVITIES
+        )
+    }
     var showLogNoteDialog by remember { mutableStateOf(false) }
     var newActionTitle by remember { mutableStateOf("") }
-    var reportMode by remember { mutableStateOf("COUNCIL") }
+    val defaultRepMode = if (organizationScope == "DISTRICT_ROUNDTABLE") "RT_PACKET" else "COUNCIL"
+    var reportMode by remember(organizationScope) { mutableStateOf(defaultRepMode) }
 
     val openActions = state.actionItems.count { !it.done }
     val termDone = state.termChecklist.count { it.done }
+
+    val isDistrictScope = organizationScope == "DISTRICT_ROUNDTABLE"
+    val isCouncilScope = organizationScope == "COUNCIL_REPORTS"
 
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        PhotographicStageCard(
-            photoResId = R.drawable.photo_compass_topo,
-            eyebrow = "Council & District Cadence",
-            title = "Meetings, Reports & Annual Term",
-            subtitle = "Council Activities Committee • Frontier Roundtable • Program Kickoff • Annual Nominating Term",
-            stats = listOf(
-                "Meeting Logs" to "${state.meetingNotes.size}",
-                "Open Actions" to "$openActions",
-                "Annual Term" to "$termDone/${state.termChecklist.size}",
-            ),
-        )
-
-        // Module 7: 2nd Wednesday Frontier Roundtable Auto-Countdown & Packet Compiler
-        val rtSchedule = remember { com.chadgeist.frontieractivities.util.V500CommandSuite.computeRoundtableSchedule() }
-        BentoCard {
-            SectionHeaderRow(
-                title = "2nd Wednesday Frontier Roundtable Radar",
-                subtitle = if (rtSchedule.daysUntil == 0L) {
-                    "TONIGHT (${rtSchedule.nextDate}) • Share Tonight's Roundtable Packet & Nudge List!"
-                } else {
-                    "Next Roundtable: ${rtSchedule.nextDate} (in ${rtSchedule.daysUntil} day(s)) • Andrew Rimby & Elizabeth Jane Witters alignment."
-                },
-                trailing = {
-                    FilledTonalButton(
-                        onClick = {
-                            reportMode = "RT_PACKET"
-                            val pkt = com.chadgeist.frontieractivities.util.V500CommandSuite.buildTonightRoundtablePacket(state)
-                            FieldIntents.copyToClipboard(context, "Frontier Roundtable Packet", pkt)
-                            onShowToast("Loaded & copied Tonight's Roundtable Packet")
-                        },
-                    ) {
-                        Text("Tonight's Packet")
-                    }
-                },
+        if (organizationScope == "ALL") {
+            PhotographicStageCard(
+                photoResId = R.drawable.photo_compass_topo,
+                eyebrow = "Council & District Cadence",
+                title = "Meetings, Reports & Annual Term",
+                subtitle = "Council Activities Committee • Frontier Roundtable • Program Kickoff • Annual Nominating Term",
+                stats = listOf(
+                    "Meeting Logs" to "${state.meetingNotes.size}",
+                    "Open Actions" to "$openActions",
+                    "Annual Term" to "$termDone/${state.termChecklist.size}",
+                ),
             )
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                rtSchedule.upcomingSixDates.forEachIndexed { idx, dt ->
-                    AssistChip(
-                        onClick = {
-                            FieldIntents.copyToClipboard(context, "Frontier Roundtable Date", dt.toString())
-                            onShowToast("Copied 2nd Wed Roundtable date: $dt")
-                        },
-                        label = { Text(if (idx == 0) "Next: $dt" else dt.toString()) },
-                    )
+        }
+
+        // Module 7: 2nd Wednesday Frontier Roundtable Auto-Countdown & Packet Compiler (Frontier District)
+        val rtSchedule = remember { com.chadgeist.frontieractivities.util.V500CommandSuite.computeRoundtableSchedule() }
+        if (!isCouncilScope) {
+            BentoCard {
+                SectionHeaderRow(
+                    title = "2nd Wednesday Frontier Roundtable Radar",
+                    subtitle = if (rtSchedule.daysUntil == 0L) {
+                        "TONIGHT (${rtSchedule.nextDate}) • Share Tonight's Roundtable Packet & Nudge List!"
+                    } else {
+                        "Next Roundtable: ${rtSchedule.nextDate} (in ${rtSchedule.daysUntil} day(s)) • Andrew Rimby & Elizabeth Jane Witters alignment."
+                    },
+                    trailing = {
+                        FilledTonalButton(
+                            onClick = {
+                                reportMode = "RT_PACKET"
+                                val pkt = com.chadgeist.frontieractivities.util.V500CommandSuite.buildTonightRoundtablePacket(state)
+                                FieldIntents.copyToClipboard(context, "Frontier Roundtable Packet", pkt)
+                                onShowToast("Loaded & copied Tonight's Roundtable Packet")
+                            },
+                        ) {
+                            Text("Tonight's Packet")
+                        }
+                    },
+                )
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    rtSchedule.upcomingSixDates.forEachIndexed { idx, dt ->
+                        AssistChip(
+                            onClick = {
+                                FieldIntents.copyToClipboard(context, "Frontier Roundtable Date", dt.toString())
+                                onShowToast("Copied 2nd Wed Roundtable date: $dt")
+                            },
+                            label = { Text(if (idx == 0) "Next: $dt" else dt.toString()) },
+                        )
+                    }
                 }
             }
         }
 
-        // v7.0.0 Master Council & Roundtable Binder (Drive / Docs / Multi-Page PDF) + Frontier Fieldhouse Two-Way Bridge
-        V700CouncilBinderAndFieldhouseCard(
-            state = state,
-            onUpdateState = onUpdateState,
-            onShowToast = onShowToast,
-        )
-
-        // 1-Tap Executive Report & PDF Hub
-        BentoCard {
-            SectionHeaderRow(
-                title = "1-Tap Leadership Reports & 1-Page PDF",
-                subtitle = "Tailored to your Hawk Mountain Council & Frontier District reporting chain.",
+        // v7.0.0 Master Council Binder (Council) vs Frontier Fieldhouse Bridge (District)
+        if (organizationScope == "ALL") {
+            V700CouncilBinderAndFieldhouseCard(
+                state = state,
+                onUpdateState = onUpdateState,
+                onShowToast = onShowToast,
             )
+        } else if (isCouncilScope) {
+            V700MasterCouncilBinderCard(
+                state = state,
+                onShowToast = onShowToast,
+            )
+        }
 
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                listOf(
+        // 1-Tap Executive Report & PDF Hub (Scoped to active organization)
+        val reportChoices = remember(organizationScope) {
+            when (organizationScope) {
+                "DISTRICT_ROUNDTABLE" -> listOf(
+                    "RT_PACKET" to "2nd Wed Roundtable Packet",
+                    "RT_PITCH" to "2-Min Roundtable Pitch",
+                    "TRAINING_YPT" to "Training & YPT Radar",
+                    "NOMINATING" to "Nominating & Awards Dossier",
+                )
+                "COUNCIL_REPORTS" -> listOf(
+                    "COUNCIL" to "Council Activities Chair",
+                    "PROGRAM_DE" to "VC Program & DE (ext. 1233)",
+                    "NOMINATING" to "Nominating & Awards Dossier",
+                )
+                else -> listOf(
                     "COUNCIL" to "Council Activities Chair",
                     "PROGRAM_DE" to "VC Program & DE",
                     "RT_PACKET" to "2nd Wed Roundtable Packet",
                     "NOMINATING" to "Nominating & Awards Dossier",
                     "TRAINING_YPT" to "Training & YPT Radar",
                     "RT_PITCH" to "2-Min Roundtable Pitch",
-                ).forEach { (k, lbl) ->
+                )
+            }
+        }
+        BentoCard {
+            SectionHeaderRow(
+                title = if (isDistrictScope) "Frontier District Roundtable & Committee Briefs" else "Council Activities & Executive Reports",
+                subtitle = if (isDistrictScope) "Ready-to-share briefs for District Commissioner Andrew Rimby, Training Chair Andrew Clifford Heizmann & District Chair Randy Michael Harders."
+                else "Tailored to Hawk Mountain Council Activities Committee & DE Abby Rose Wertman (ext. 1233).",
+            )
+
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                reportChoices.forEach { (k, lbl) ->
                     FilterChip(
                         selected = reportMode == k,
                         onClick = { reportMode = k },
@@ -176,6 +214,8 @@ fun MeetingsAndReportsTab(
                             "PROGRAM_DE" -> "Frontier Program & DE Update"
                             "NOMINATING" -> "Nominating & Volunteer Recognition Dossier"
                             "RT_PITCH" -> "Frontier Roundtable Activities Pitch"
+                            "RT_PACKET" -> "Frontier 2nd-Wed Roundtable Packet"
+                            "TRAINING_YPT" -> "Adult YPT & Credential Readiness"
                             else -> "Council Activities Committee Report"
                         }
                         PdfExporter.shareOnePageBriefPdf(
@@ -232,6 +272,43 @@ fun MeetingsAndReportsTab(
             com.chadgeist.frontieractivities.util.V400CommandSuite.findAtRiskInactiveUnits(state)
         }
 
+        if (isDistrictScope && atRiskUnits.isNotEmpty()) {
+            val atRiskPacks = atRiskUnits.filter { it.unitType.equals("PACK", true) || it.unitLabel.startsWith("Pack", true) }
+            val atRiskTroops = atRiskUnits.filterNot { it.unitType.equals("PACK", true) || it.unitLabel.startsWith("Pack", true) }
+            BentoCard {
+                SectionHeaderRow(
+                    title = "Inactive Units Outreach Radar (${state.selectedCycleYear})",
+                    subtitle = "Separated by Cub Packs vs Scouts BSA Troops for District Commissioner Andrew Rimby & Membership Chair Elizabeth Jane Witters.",
+                )
+                if (atRiskPacks.isNotEmpty()) {
+                    Text(
+                        text = "• Cub Scout Packs (0 events): ${atRiskPacks.joinToString(", ") { it.unitLabel }}",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                if (atRiskTroops.isNotEmpty()) {
+                    Text(
+                        text = "• Scouts BSA Troops (0 events): ${atRiskTroops.joinToString(", ") { it.unitLabel }}",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                FilledTonalButton(
+                    onClick = {
+                        val brief = buildString {
+                            append("Frontier District Unit Outreach Alert (${state.selectedCycleYear}) — For Andrew Rimby & Elizabeth Jane Witters:\n")
+                            if (atRiskPacks.isNotEmpty()) append("• Cub Packs: ${atRiskPacks.joinToString(", ") { it.unitLabel }}\n")
+                            if (atRiskTroops.isNotEmpty()) append("• Scouts BSA Troops: ${atRiskTroops.joinToString(", ") { it.unitLabel }}")
+                        }
+                        FieldIntents.copyToClipboard(context, "At-Risk Units Outreach", brief)
+                        onShowToast("Copied separated Pack & Troop outreach list")
+                    },
+                ) {
+                    Text("Copy Pack & Troop Outreach Brief")
+                }
+            }
+        }
+
+        if (!isDistrictScope) {
         BentoCard {
             SectionHeaderRow(
                 title = "Multi-Year Turnout, Retention & Budget Trends",
@@ -322,8 +399,10 @@ fun MeetingsAndReportsTab(
                 }
             }
         }
+        }
 
         // 4 Key Meeting Cadences Log (with Pixel Voice Dictation)
+        if (!isDistrictScope) {
         BentoCard {
             SectionHeaderRow(
                 title = "Key Committee & Planning Meetings",
@@ -549,6 +628,7 @@ fun MeetingsAndReportsTab(
                     )
                 }
             }
+        }
         }
     }
 

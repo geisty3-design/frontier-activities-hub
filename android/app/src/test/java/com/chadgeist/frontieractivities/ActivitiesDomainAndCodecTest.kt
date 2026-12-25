@@ -692,8 +692,8 @@ class ActivitiesDomainAndCodecTest {
     fun qrCodeAndOtaVersionChecksWork() {
         val matrix = QrCodeGenerator.encodeMatrix("https://hmc-bsa.org/frontier-first-aid-meet")
         assertTrue(matrix.size >= 21)
-        assertTrue(AppUpdater.isRemoteVersionNewer("v7.0.0", "6.1.0"))
-        assertFalse(AppUpdater.isRemoteVersionNewer("v7.0.0", "7.0.0"))
+        assertTrue(AppUpdater.isRemoteVersionNewer("v7.1.0", "7.0.0"))
+        assertFalse(AppUpdater.isRemoteVersionNewer("v7.1.0", "7.1.0"))
     }
 
     @Test

@@ -43,11 +43,21 @@ fun ActivitiesTab(
     onShowToast: (String) -> Unit,
     focusedActivityId: String? = null,
     onSelectActivity: (String?) -> Unit,
+    organizationScope: String = "ALL",
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val today = remember { LocalDate.now() }
-    var trackFilter by remember { mutableStateOf("ALL") }
+    var trackFilter by remember(organizationScope) {
+        mutableStateOf(
+            when (organizationScope) {
+                "CUB_SCOUTS" -> ActivityTrack.CUB_SCOUTS
+                "SCOUTS_BSA" -> ActivityTrack.SCOUTS_BSA
+                "DAY_CAMP" -> ActivityTrack.DAY_CAMP
+                else -> "ALL"
+            }
+        )
+    }
     var showAddActivityDialog by remember { mutableStateOf(false) }
     var showAddUnitDialog by remember { mutableStateOf(false) }
     var showCsvImporterDialog by remember { mutableStateOf(false) }
@@ -64,8 +74,8 @@ fun ActivitiesTab(
         ActivitiesWeatherService.computeOfflineSunsetLabel(selectedWxLoc.lat, selectedWxLoc.lon, today)
     }
 
-    LaunchedEffect(selectedWxLoc) {
-        if (wxSnapshot == null) {
+    LaunchedEffect(selectedWxLoc, organizationScope) {
+        if ((organizationScope == "ALL" || organizationScope == "VENUES_ONLY") && wxSnapshot == null) {
             wxFetching = true
             val live = withContext(Dispatchers.IO) {
                 ActivitiesWeatherService.fetchLiveNwsWeather(context, selectedWxLoc)
@@ -81,15 +91,22 @@ fun ActivitiesTab(
     val yearActivities = remember(state.activities, state.selectedCycleYear) {
         state.activities.filter { it.cycleYear == state.selectedCycleYear }
     }
-    val filteredActivities = remember(yearActivities, trackFilter) {
-        when (trackFilter) {
-            ActivityTrack.CUB_SCOUTS -> yearActivities.filter { it.track == ActivityTrack.CUB_SCOUTS }
-            ActivityTrack.SCOUTS_BSA -> yearActivities.filter { it.track == ActivityTrack.SCOUTS_BSA }
-            ActivityTrack.DAY_CAMP -> yearActivities.filter { it.track == ActivityTrack.DAY_CAMP }
-            "NEEDS_18M" -> yearActivities.filter {
-                it.track != ActivityTrack.DAY_CAMP && it.dateLockStatus != DateLockStatus.COUNCIL_LOCKED
+    val filteredActivities = remember(yearActivities, trackFilter, organizationScope) {
+        when (organizationScope) {
+            "CUB_SCOUTS" -> yearActivities.filter { it.track == ActivityTrack.CUB_SCOUTS }
+            "SCOUTS_BSA" -> yearActivities.filter { it.track == ActivityTrack.SCOUTS_BSA }
+            "DAY_CAMP" -> yearActivities.filter { it.track == ActivityTrack.DAY_CAMP }
+            "COUNCIL_HORIZON" -> yearActivities.filter { it.track != ActivityTrack.DAY_CAMP }
+            "VENUES_ONLY", "COUNCIL_PROCUREMENT" -> emptyList()
+            else -> when (trackFilter) {
+                ActivityTrack.CUB_SCOUTS -> yearActivities.filter { it.track == ActivityTrack.CUB_SCOUTS }
+                ActivityTrack.SCOUTS_BSA -> yearActivities.filter { it.track == ActivityTrack.SCOUTS_BSA }
+                ActivityTrack.DAY_CAMP -> yearActivities.filter { it.track == ActivityTrack.DAY_CAMP }
+                "NEEDS_18M" -> yearActivities.filter {
+                    it.track != ActivityTrack.DAY_CAMP && it.dateLockStatus != DateLockStatus.COUNCIL_LOCKED
+                }
+                else -> yearActivities
             }
-            else -> yearActivities
         }
     }
 
@@ -109,181 +126,215 @@ fun ActivitiesTab(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        PhotographicStageCard(
-            photoResId = R.drawable.photo_frontier_ridge,
-            eyebrow = "${state.profile.districtName} • ${state.profile.councilName}",
-            title = "Yearly Activities & 18-Month Horizon",
-            subtitle = nextScheduled?.let { "Next locked date: ${it.first.title} (${it.first.targetDate})" }
-                ?: "Cubs (Fall, Pinewood Derby, Spring) • Scouts BSA First Aid Meet • Day Camp Support",
-            stats = listOf(
-                "Cycle" to "${state.selectedCycleYear}",
-                "18m Locks" to "$lockedAll/${districtTrackAll.size}",
-                "Team Confirmed" to "$confirmedMembers",
-                "Frontier Units" to "${state.frontierUnits.size}",
-            ),
-        )
+        if (organizationScope == "ALL") {
+            PhotographicStageCard(
+                photoResId = R.drawable.photo_frontier_ridge,
+                eyebrow = "${state.profile.districtName} • ${state.profile.councilName}",
+                title = "Yearly Activities & 18-Month Horizon",
+                subtitle = nextScheduled?.let { "Next locked date: ${it.first.title} (${it.first.targetDate})" }
+                    ?: "Cubs (Fall, Pinewood Derby, Spring) • Scouts BSA First Aid Meet • Day Camp Support",
+                stats = listOf(
+                    "Cycle" to "${state.selectedCycleYear}",
+                    "18m Locks" to "$lockedAll/${districtTrackAll.size}",
+                    "Team Confirmed" to "$confirmedMembers",
+                    "Frontier Units" to "${state.frontierUnits.size}",
+                ),
+            )
+        }
 
         // Live NWS Event-Day Weather, Wind-Chill & Offline NOAA Sunset Strip
-        BentoCard {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = wxSnapshot?.let {
-                            "${it.temperatureF}°F (Feels ${it.windChillF}°F) • ${it.shortForecast}"
-                        } ?: "Offline Astronomical Sunset: $offlineSunset",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        text = wxSnapshot?.let {
-                            "Wind ${it.windLabel} • Sunset ${it.sunsetLabel}"
-                        } ?: "Tap Refresh on cell/Wi-Fi for live NWS forecast & alerts",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                FilledTonalButton(
-                    enabled = !wxFetching,
-                    onClick = {
-                        scope.launch {
-                            wxFetching = true
-                            val live = withContext(Dispatchers.IO) {
-                                ActivitiesWeatherService.fetchLiveNwsWeather(context, selectedWxLoc)
-                            }
-                            wxFetching = false
-                            if (live != null) {
-                                wxSnapshot = live
-                                onShowToast("Updated NWS forecast for ${selectedWxLoc.shortName}")
-                            } else {
-                                onShowToast("Offline — showing NOAA sunset ($offlineSunset)")
-                            }
-                        }
-                    },
-                ) {
-                    Text(if (wxFetching) "..." else "NWS")
-                }
-            }
-
-            if (!wxSnapshot?.activeAlert.isNullOrBlank()) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.errorContainer,
+        if (organizationScope == "ALL" || organizationScope == "VENUES_ONLY") {
+            BentoCard {
+                Row(
                     modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = "⚠️ NWS Alert: ${wxSnapshot?.activeAlert}",
-                        modifier = Modifier.padding(10.dp),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = wxSnapshot?.let {
+                                "${it.temperatureF}°F (Feels ${it.windChillF}°F) • ${it.shortForecast}"
+                            } ?: "Offline Astronomical Sunset: $offlineSunset",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = wxSnapshot?.let {
+                                "Wind ${it.windLabel} • Sunset ${it.sunsetLabel}"
+                            } ?: "Tap Refresh on cell/Wi-Fi for live NWS forecast & alerts",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    FilledTonalButton(
+                        enabled = !wxFetching,
+                        onClick = {
+                            scope.launch {
+                                wxFetching = true
+                                val live = withContext(Dispatchers.IO) {
+                                    ActivitiesWeatherService.fetchLiveNwsWeather(context, selectedWxLoc)
+                                }
+                                wxFetching = false
+                                if (live != null) {
+                                    wxSnapshot = live
+                                    onShowToast("Updated NWS forecast for ${selectedWxLoc.shortName}")
+                                } else {
+                                    onShowToast("Offline — showing NOAA sunset ($offlineSunset)")
+                                }
+                            }
+                        },
+                    ) {
+                        Text(if (wxFetching) "..." else "NWS")
+                    }
                 }
-            }
 
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                ActivitiesWeatherService.ALL_LOCATIONS.forEach { loc ->
-                    FilterChip(
-                        selected = selectedWxLoc.id == loc.id,
-                        onClick = { selectedWxLoc = loc },
-                        label = { Text(loc.shortName) },
-                    )
+                if (!wxSnapshot?.activeAlert.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "⚠️ NWS Alert: ${wxSnapshot?.activeAlert}",
+                            modifier = Modifier.padding(10.dp),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ActivitiesWeatherService.ALL_LOCATIONS.forEach { loc ->
+                        FilterChip(
+                            selected = selectedWxLoc.id == loc.id,
+                            onClick = { selectedWxLoc = loc },
+                            label = { Text(loc.shortName) },
+                        )
+                    }
                 }
             }
         }
 
         // Cycle Year Switcher + 1-Tap Seed Next (+18m) Cycle Year + Multi-Event .ics Export
-        BentoCard {
-            SectionHeaderRow(
-                title = "18-Month Council Date-Lock Radar",
-                subtitle = "Select dates via Council Activities Committee at least 18 months prior to each event.",
-            )
+        if (organizationScope == "ALL" || organizationScope == "COUNCIL_HORIZON") {
+            BentoCard {
+                SectionHeaderRow(
+                    title = "18-Month Council Date-Lock Radar",
+                    subtitle = "Select dates via Council Activities Committee at least 18 months prior to each event.",
+                )
 
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                availableYears.forEach { yr ->
-                    FilterChip(
-                        selected = state.selectedCycleYear == yr,
-                        onClick = { onUpdateState(state.copy(selectedCycleYear = yr)) },
-                        label = { Text("$yr Cycle", fontWeight = FontWeight.Bold) },
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    availableYears.forEach { yr ->
+                        FilterChip(
+                            selected = state.selectedCycleYear == yr,
+                            onClick = { onUpdateState(state.copy(selectedCycleYear = yr)) },
+                            label = { Text("$yr Cycle", fontWeight = FontWeight.Bold) },
+                        )
+                    }
+                    val nextYr = (availableYears.maxOrNull() ?: 2027) + 1
+                    AssistChip(
+                        onClick = {
+                            val seeded = ActivitiesSeedAndCodec.buildActivitiesForYear(nextYr)
+                            onUpdateState(
+                                state.copy(
+                                    selectedCycleYear = nextYr,
+                                    activities = state.activities + seeded,
+                                )
+                            )
+                            onShowToast("Added $nextYr cycle for 18-month Council date planning")
+                        },
+                        label = { Text("+ Plan $nextYr (18m+)") },
+                        leadingIcon = {
+                            Icon(Icons.Outlined.CalendarMonth, contentDescription = null, modifier = Modifier.size(16.dp))
+                        },
                     )
                 }
-                val nextYr = (availableYears.maxOrNull() ?: 2027) + 1
-                AssistChip(
-                    onClick = {
-                        val seeded = ActivitiesSeedAndCodec.buildActivitiesForYear(nextYr)
-                        onUpdateState(
-                            state.copy(
-                                selectedCycleYear = nextYr,
-                                activities = state.activities + seeded,
-                            )
-                        )
-                        onShowToast("Added $nextYr cycle for 18-month Council date planning")
-                    },
-                    label = { Text("+ Plan $nextYr (18m+)") },
-                    leadingIcon = {
-                        Icon(Icons.Outlined.CalendarMonth, contentDescription = null, modifier = Modifier.size(16.dp))
-                    },
-                )
-            }
 
-            val earliest18mDate = remember(today) { today.plusMonths(18) }
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                val earliest18mDate = remember(today) { today.plusMonths(18) }
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(
-                        text = "18-Month Target Horizon: $earliest18mDate+",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = Copper400,
-                    )
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        FilledTonalButton(
-                            onClick = {
-                                val proposal = ActivitiesDomainLogic.buildCouncilActivitiesCommitteeReport(state, today)
-                                FieldIntents.copyToClipboard(context, "Council 18m Date Proposal", proposal)
-                                onShowToast("Copied 18-month date sheet for Council Activities Committee")
-                            },
+                        Text(
+                            text = "18-Month Target Horizon: $earliest18mDate+",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = Copper400,
+                        )
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text("Copy 18m Sheet")
-                        }
-                        FilledTonalButton(
-                            onClick = {
-                                val scheduledCount = state.activities.count { it.targetDate.isNotBlank() }
-                                if (scheduledCount == 0) {
-                                    onShowToast("Set at least 1 event Target Date first to export .ics feed")
-                                } else {
-                                    FieldIntents.shareMultiEventDistrictIcs(
-                                        context = context,
-                                        activities = state.activities,
-                                        districtName = state.profile.districtName,
-                                    ).onFailure { onShowToast("Could not export .ics feed") }
-                                }
-                            },
-                        ) {
-                            Text("Sync All Dates (.ics)")
+                            FilledTonalButton(
+                                onClick = {
+                                    val proposal = ActivitiesDomainLogic.buildCouncilActivitiesCommitteeReport(state, today)
+                                    FieldIntents.copyToClipboard(context, "Council 18m Date Proposal", proposal)
+                                    onShowToast("Copied 18-month date sheet for Council Activities Committee")
+                                },
+                            ) {
+                                Text("Copy 18m Sheet")
+                            }
+                            FilledTonalButton(
+                                onClick = {
+                                    val scheduledCount = state.activities.count { it.targetDate.isNotBlank() }
+                                    if (scheduledCount == 0) {
+                                        onShowToast("Set at least 1 event Target Date first to export .ics feed")
+                                    } else {
+                                        FieldIntents.shareMultiEventDistrictIcs(
+                                            context = context,
+                                            activities = state.activities,
+                                            districtName = state.profile.districtName,
+                                        ).onFailure { onShowToast("Could not export .ics feed") }
+                                    }
+                                },
+                            ) {
+                                Text("Sync All Dates (.ics)")
+                            }
                         }
                     }
                 }
             }
         }
 
+        // Organization-scoped quick action bar or full track filter bar
+        if (organizationScope == "CUB_SCOUTS" || organizationScope == "SCOUTS_BSA" || organizationScope == "DAY_CAMP") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = when (organizationScope) {
+                        "CUB_SCOUTS" -> "${state.selectedCycleYear} Cub Scout Activities (${filteredActivities.size})"
+                        "SCOUTS_BSA" -> "${state.selectedCycleYear} Scouts BSA Activities (${filteredActivities.size})"
+                        else -> "${state.selectedCycleYear} District Day Camp Playbook"
+                    },
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AssistChip(
+                        onClick = { showCsvImporterDialog = true },
+                        label = { Text("Import CSV") },
+                    )
+                    AssistChip(
+                        onClick = { showAddActivityDialog = true },
+                        label = { Text("+ Activity") },
+                    )
+                }
+            }
+        } else if (organizationScope == "ALL") {
         // Track filter pills + Add custom activity
         Row(
             modifier = Modifier
@@ -311,8 +362,9 @@ fun ActivitiesTab(
                 label = { Text("+ Activity") },
             )
         }
+        }
 
-        // Activity cards
+        // Activity cards (automatically scoped to active organization)
         filteredActivities.forEach { activity ->
             val horizon = ActivitiesDomainLogic.evaluateEighteenMonthRule(activity, today)
             val doneTasks = activity.checklist.count { it.done }
@@ -395,52 +447,79 @@ fun ActivitiesTab(
             }
         }
 
-        // Cross-Event Frontier Unit Participation & Retention Heatmap
-        BentoCard {
-            SectionHeaderRow(
-                title = "Frontier Unit Participation Matrix (${state.selectedCycleYear})",
-                subtitle = "See which Packs & Troops are active across yearly events so no unit gets left behind.",
-                trailing = {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        AssistChip(
-                            onClick = { showCsvImporterDialog = true },
-                            label = { Text("Import CSV") },
-                        )
+        // Organization-Scoped Frontier Unit Participation Matrix (Packs in Cub Scouts • Troops in Scouts BSA)
+        if (organizationScope == "ALL" || organizationScope == "CUB_SCOUTS" || organizationScope == "SCOUTS_BSA") {
+            val scopedUnits = remember(state.frontierUnits, organizationScope) {
+                when (organizationScope) {
+                    "CUB_SCOUTS" -> state.frontierUnits.filter {
+                        it.unitType.equals("PACK", ignoreCase = true) || it.unitLabel.startsWith("Pack", ignoreCase = true)
+                    }
+                    "SCOUTS_BSA" -> state.frontierUnits.filter {
+                        it.unitType.equals("TROOP", ignoreCase = true) || it.unitLabel.startsWith("Troop", ignoreCase = true)
+                    }
+                    else -> state.frontierUnits
+                }
+            }
+            val scopedTargetActs = if (organizationScope == "ALL") yearActivities else filteredActivities
+            val matrixTitle = when (organizationScope) {
+                "CUB_SCOUTS" -> "Frontier Cub Scout Packs Participation (${state.selectedCycleYear})"
+                "SCOUTS_BSA" -> "Frontier Scouts BSA Troops Participation (${state.selectedCycleYear})"
+                else -> "Frontier Unit Participation Matrix (${state.selectedCycleYear})"
+            }
+            val matrixSub = when (organizationScope) {
+                "CUB_SCOUTS" -> "Track which Frontier Packs are registered across your 3 yearly Cub Scout events."
+                "SCOUTS_BSA" -> "Track which Frontier Troops are registered for the Fall First Aid Meet & Klondike/Camporee."
+                else -> "See which Packs & Troops are active across yearly events so no unit gets left behind."
+            }
+
+            BentoCard {
+                SectionHeaderRow(
+                    title = matrixTitle,
+                    subtitle = matrixSub,
+                    trailing = {
                         AssistChip(
                             onClick = { showAddUnitDialog = true },
-                            label = { Text("+ Unit") },
+                            label = {
+                                Text(
+                                    when (organizationScope) {
+                                        "CUB_SCOUTS" -> "+ Pack"
+                                        "SCOUTS_BSA" -> "+ Troop"
+                                        else -> "+ Unit"
+                                    }
+                                )
+                            },
                         )
-                    }
-                },
-            )
+                    },
+                )
 
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                state.frontierUnits.forEach { unit ->
-                    val attendedCount = yearActivities.count { act ->
-                        val st = act.unitParticipation[unit.id] ?: UnitParticipationStage.NONE
-                        st == UnitParticipationStage.REGISTERED || st == UnitParticipationStage.CHECKED_IN
-                    }
-                    val verbalCount = yearActivities.count { act ->
-                        (act.unitParticipation[unit.id] ?: UnitParticipationStage.NONE) == UnitParticipationStage.VERBAL_RT
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    scopedUnits.forEach { unit ->
+                        val attendedCount = scopedTargetActs.count { act ->
+                            val st = act.unitParticipation[unit.id] ?: UnitParticipationStage.NONE
+                            st == UnitParticipationStage.REGISTERED || st == UnitParticipationStage.CHECKED_IN
+                        }
+                        val verbalCount = scopedTargetActs.count { act ->
+                            (act.unitParticipation[unit.id] ?: UnitParticipationStage.NONE) == UnitParticipationStage.VERBAL_RT
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
                         ) {
-                            Text(unit.unitLabel, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                            Text(
-                                text = "$attendedCount Reg • $verbalCount Verbal",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontFamily = FontFamily.Monospace,
-                                color = if (attendedCount > 0) EmeraldAccent else Copper400,
-                            )
+                            Column(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Text(unit.unitLabel, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = "$attendedCount Reg • $verbalCount Verbal",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = if (attendedCount > 0) EmeraldAccent else Copper400,
+                                )
+                            }
                         }
                     }
                 }
@@ -451,75 +530,77 @@ fun ActivitiesTab(
         var activeSiteMapVenue by remember { mutableStateOf<VenuePlaybook?>(null) }
         var showAddProcurementDialog by remember { mutableStateOf(false) }
 
-        BentoCard {
-            SectionHeaderRow(
-                title = "Hawk Mountain & Frontier Venue Playbooks",
-                subtitle = "Pre-vetted camps, halls & gyms with Tactical Site-Map Pinboard, COI notes & 1-tap apply.",
-                trailing = {
-                    AssistChip(
-                        onClick = { showAddVenueDialog = true },
-                        label = { Text("+ Venue") },
-                    )
-                },
-            )
+        if (organizationScope == "ALL" || organizationScope == "VENUES_ONLY") {
+            BentoCard {
+                SectionHeaderRow(
+                    title = "Hawk Mountain & Frontier Venue Playbooks",
+                    subtitle = "Pre-vetted camps, halls & gyms with Tactical Site-Map Pinboard, COI notes & 1-tap apply.",
+                    trailing = {
+                        AssistChip(
+                            onClick = { showAddVenueDialog = true },
+                            label = { Text("+ Venue") },
+                        )
+                    },
+                )
 
-            val venues = state.venueDirectory.ifEmpty { V300FieldSuite.defaultFrontierVenues() }
-            venues.forEach { venue ->
-                val pinCount = state.venueMapPins.count { it.venueId == venue.id }
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                val venues = state.venueDirectory.ifEmpty { V300FieldSuite.defaultFrontierVenues() }
+                venues.forEach { venue ->
+                    val pinCount = state.venueMapPins.count { it.venueId == venue.id }
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(
-                            text = venue.name,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            text = "${venue.address} • ${venue.capacity}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Copper400,
-                        )
-                        Text(
-                            text = "Rain Backup: ${venue.rainBackup} • Nearest ER: ${venue.nearestEr}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        if (venue.coiNotes.isNotBlank()) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
                             Text(
-                                text = "COI / Reservation: ${venue.coiNotes}",
-                                style = MaterialTheme.typography.labelSmall,
+                                text = venue.name,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = "${venue.address} • ${venue.capacity}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Copper400,
+                            )
+                            Text(
+                                text = "Rain Backup: ${venue.rainBackup} • Nearest ER: ${venue.nearestEr}",
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                            if (venue.coiNotes.isNotBlank()) {
+                                Text(
+                                    text = "COI / Reservation: ${venue.coiNotes}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                AssistChip(
+                                    onClick = { activeSiteMapVenue = venue },
+                                    label = { Text("Site Map ($pinCount)") },
+                                )
+                                AssistChip(
+                                    onClick = { V300FieldSuite.openAddressInGoogleMaps(context, venue.address) },
+                                    label = { Text("Google Maps") },
+                                )
+                                AssistChip(
+                                    onClick = { venueToApply = venue },
+                                    label = { Text("Apply to Activity") },
+                                )
+                            }
+                            V700VenueGpsOverlayBar(
+                                venue = venue,
+                                focusedActivity = yearActivities.firstOrNull(),
+                                venuePins = state.venueMapPins.filter { it.venueId == venue.id },
+                                onShowToast = onShowToast,
+                            )
                         }
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            AssistChip(
-                                onClick = { activeSiteMapVenue = venue },
-                                label = { Text("Site Map ($pinCount)") },
-                            )
-                            AssistChip(
-                                onClick = { V300FieldSuite.openAddressInGoogleMaps(context, venue.address) },
-                                label = { Text("Google Maps") },
-                            )
-                            AssistChip(
-                                onClick = { venueToApply = venue },
-                                label = { Text("Apply to Activity") },
-                            )
-                        }
-                        V700VenueGpsOverlayBar(
-                            venue = venue,
-                            focusedActivity = yearActivities.firstOrNull(),
-                            venuePins = state.venueMapPins.filter { it.venueId == venue.id },
-                            onShowToast = onShowToast,
-                        )
                     }
                 }
             }
@@ -527,6 +608,64 @@ fun ActivitiesTab(
 
         // Module 4: Patch, Ribbon, Trophy & Scout Shop Procurement Vault (Victoria Krott ext. 1210 / Linda Preston ext. 1212)
         val procurementList = state.procurementItems.ifEmpty { V400CommandSuite.defaultProcurementItems() }
+        if (organizationScope == "ALL" || organizationScope == "COUNCIL_PROCUREMENT") {
+            if (organizationScope == "COUNCIL_PROCUREMENT" && yearActivities.isNotEmpty()) {
+                var finActId by remember(yearActivities) { mutableStateOf(yearActivities.first().id) }
+                val finAct = yearActivities.firstOrNull { it.id == finActId } ?: yearActivities.first()
+                BentoCard {
+                    SectionHeaderRow(
+                        title = "Accounting Closeout & Offline Receipt OCR (Linda Preston ext. 1212)",
+                        subtitle = "Snap event receipts offline with Pixel Camera OCR or tap an activity below to open its full Fee Calculator & Safety/Closeout Ledger.",
+                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        yearActivities.forEach { act ->
+                            FilterChip(
+                                selected = act.id == finAct.id,
+                                onClick = { finActId = act.id },
+                                label = { Text(act.title) },
+                            )
+                        }
+                    }
+                    V700OcrReceiptAndCloseoutRow(
+                        state = state,
+                        selectedActivity = finAct,
+                        onUpdateState = { next ->
+                            val nextSum = next.expenseLedger.filter { it.activityId == finAct.id }.sumOf { it.amount }
+                            onUpdateState(
+                                next.copy(
+                                    activities = next.activities.map { a ->
+                                        if (a.id == finAct.id) a.copy(budgetExpenses = nextSum) else a
+                                    }
+                                )
+                            )
+                        },
+                        onShowToast = onShowToast,
+                    )
+                    val actLedger = state.expenseLedger.filter { it.activityId == finAct.id }
+                    if (actLedger.isEmpty()) {
+                        Text(
+                            text = "No receipts logged yet for ${finAct.title}. Tap '📷 Scan Receipt (Offline OCR)' above or open the activity playbook.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        actLedger.forEach { e ->
+                            val amtFmt = "$%.2f".format(e.amount)
+                            Text(
+                                text = "• ${e.date} | ${e.category} | $amtFmt — ${e.description} (${if (e.reimbursed) "Paid ✓" else e.payee})",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                    OutlinedButton(onClick = { onSelectActivity(finAct.id) }) {
+                        Text("Open ${finAct.title} Playbook, Abby DE PDF & Safety Log")
+                    }
+                }
+            }
+
         BentoCard {
             SectionHeaderRow(
                 title = "Patch, Ribbon & Scout Shop Procurement Vault",
@@ -650,6 +789,7 @@ fun ActivitiesTab(
                     }
                 }
             }
+        }
         }
 
         // Interactive Venue Tactical Site-Map Pinboard Dialog
@@ -1067,7 +1207,9 @@ fun ActivitiesTab(
     // Add Frontier Unit Dialog
     if (showAddUnitDialog) {
         var unitNumber by remember { mutableStateOf("") }
-        var unitType by remember { mutableStateOf("PACK") }
+        var unitType by remember(organizationScope) {
+            mutableStateOf(if (organizationScope == "SCOUTS_BSA") "TROOP" else "PACK")
+        }
         AlertDialog(
             onDismissRequest = { showAddUnitDialog = false },
             title = { Text("Add Frontier District Unit") },
@@ -1123,7 +1265,15 @@ fun ActivitiesTab(
     // Add Custom Activity Dialog
     if (showAddActivityDialog) {
         var newTitle by remember { mutableStateOf("") }
-        var newTrack by remember { mutableStateOf(ActivityTrack.CUB_SCOUTS) }
+        var newTrack by remember(organizationScope) {
+            mutableStateOf(
+                when (organizationScope) {
+                    "SCOUTS_BSA" -> ActivityTrack.SCOUTS_BSA
+                    "DAY_CAMP" -> ActivityTrack.DAY_CAMP
+                    else -> ActivityTrack.CUB_SCOUTS
+                }
+            )
+        }
         var newSeason by remember { mutableStateOf("Spring") }
         AlertDialog(
             onDismissRequest = { showAddActivityDialog = false },

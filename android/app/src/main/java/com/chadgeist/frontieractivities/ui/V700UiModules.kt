@@ -352,36 +352,22 @@ fun V700KlondikeSpringAndDispatchSection(
     onUpdateState: (ActivitiesHubState) -> Unit,
     onShowToast: (String) -> Unit,
 ) {
+    V700TacticalDispatchCard(state = state, onUpdateState = onUpdateState, onShowToast = onShowToast)
+    V700KlondikeScorerCard(state = state, onUpdateState = onUpdateState, onShowToast = onShowToast)
+    V700CubSpringScorerCard(state = state, onUpdateState = onUpdateState, onShowToast = onShowToast)
+}
+
+@Composable
+fun V700TacticalDispatchCard(
+    state: ActivitiesHubState,
+    onUpdateState: (ActivitiesHubState) -> Unit,
+    onShowToast: (String) -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-
-    // Klondike Form State (Zero Youth PII)
-    var klUnit by remember { mutableStateOf("Troop 358") }
-    var klPatrol by remember { mutableStateOf("") }
-    var klCheckedSled by remember { mutableStateOf(V700CommandSuite.KLONDIKE_14_POINT_SLED_ITEMS.map { it.first }.toSet()) }
-    var klSelectedTown by remember { mutableStateOf(state.klondikeDerby.towns.firstOrNull() ?: "Town 1: Skagway First Aid") }
-    var klTownPts by remember { mutableIntStateOf(18) }
-    var klNuggets by remember { mutableIntStateOf(10) }
-    var klSprintSecText by remember { mutableStateOf("145") }
-
-    // Cub Spring Derby Form State (Zero Youth PII)
-    var spCraftNum by remember { mutableStateOf("") }
-    var spUnit by remember { mutableStateOf("Pack 307") }
-    var spRank by remember { mutableStateOf("Wolf") }
-    var spMetricText by remember { mutableStateOf("") }
-
-    // Tactical Dispatch State
     var dispZone by remember { mutableStateOf("Station 1 / Parade Field") }
     var pullingUnits by remember { mutableStateOf(false) }
 
-    val klStandings = remember(state.klondikeDerby.patrolRuns) {
-        V700CommandSuite.computeKlondikeStandings(state.klondikeDerby.patrolRuns)
-    }
-    val spStandings = remember(state.cubSpringDerby) {
-        V700CommandSuite.computeSpringStandings(state.cubSpringDerby)
-    }
-
-    // 1. Tactical Radio Net & Two-Way Unit Gate Check-In / AAR Inbox
     BentoCard {
         SectionHeaderRow(
             title = "Wrist Tactical Radio Dispatch & Two-Way Gate Inbox",
@@ -498,8 +484,26 @@ fun V700KlondikeSpringAndDispatchSection(
             }
         }
     }
+}
 
-    // 2. Scouts BSA Klondike Derby & Camporee Town Scorer
+@Composable
+fun V700KlondikeScorerCard(
+    state: ActivitiesHubState,
+    onUpdateState: (ActivitiesHubState) -> Unit,
+    onShowToast: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    var klUnit by remember { mutableStateOf("Troop 358") }
+    var klPatrol by remember { mutableStateOf("") }
+    var klCheckedSled by remember { mutableStateOf(V700CommandSuite.KLONDIKE_14_POINT_SLED_ITEMS.map { it.first }.toSet()) }
+    var klSelectedTown by remember { mutableStateOf(state.klondikeDerby.towns.firstOrNull() ?: "Town 1: Skagway First Aid") }
+    var klTownPts by remember { mutableIntStateOf(18) }
+    var klNuggets by remember { mutableIntStateOf(10) }
+    var klSprintSecText by remember { mutableStateOf("145") }
+    val klStandings = remember(state.klondikeDerby.patrolRuns) {
+        V700CommandSuite.computeKlondikeStandings(state.klondikeDerby.patrolRuns)
+    }
+
     BentoCard {
         SectionHeaderRow(
             title = "Scouts BSA Klondike Derby & Camporee Scorer",
@@ -666,9 +670,24 @@ fun V700KlondikeSpringAndDispatchSection(
             }
         }
     }
+}
 
-    // 3. Cub Spring Raingutter Regatta / Rocket / Fishing Double-Elimination Scorer
+@Composable
+fun V700CubSpringScorerCard(
+    state: ActivitiesHubState,
+    onUpdateState: (ActivitiesHubState) -> Unit,
+    onShowToast: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    var spCraftNum by remember { mutableStateOf("") }
+    var spUnit by remember { mutableStateOf("Pack 307") }
+    var spRank by remember { mutableStateOf("Wolf") }
+    var spMetricText by remember { mutableStateOf("") }
+    val spStandings = remember(state.cubSpringDerby) {
+        V700CommandSuite.computeSpringStandings(state.cubSpringDerby)
+    }
     val spState = state.cubSpringDerby
+
     BentoCard {
         SectionHeaderRow(
             title = "Cub Spring Regatta, Rocket & Fishing Derby",
@@ -1052,8 +1071,16 @@ fun V700CouncilBinderAndFieldhouseCard(
     onUpdateState: (ActivitiesHubState) -> Unit,
     onShowToast: (String) -> Unit,
 ) {
+    V700MasterCouncilBinderCard(state = state, onShowToast = onShowToast)
+    V700FrontierFieldhouseSyncCard(state = state, onUpdateState = onUpdateState, onShowToast = onShowToast)
+}
+
+@Composable
+fun V700MasterCouncilBinderCard(
+    state: ActivitiesHubState,
+    onShowToast: (String) -> Unit,
+) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val yearActs = remember(state.activities, state.selectedCycleYear) {
         state.activities.filter { it.cycleYear == state.selectedCycleYear }
     }
@@ -1061,9 +1088,6 @@ fun V700CouncilBinderAndFieldhouseCard(
         mutableStateOf(yearActs.firstOrNull()?.id.orEmpty())
     }
     val focusedAct = yearActs.firstOrNull { it.id == selectedActId } ?: yearActs.firstOrNull()
-    var fhSyncBusy by remember { mutableStateOf(false) }
-    var pasteDialogOpen by remember { mutableStateOf(false) }
-    var pastedPayload by remember { mutableStateOf("") }
 
     BentoCard {
         SectionHeaderRow(
@@ -1141,6 +1165,19 @@ fun V700CouncilBinderAndFieldhouseCard(
             }
         }
     }
+}
+
+@Composable
+fun V700FrontierFieldhouseSyncCard(
+    state: ActivitiesHubState,
+    onUpdateState: (ActivitiesHubState) -> Unit,
+    onShowToast: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var fhSyncBusy by remember { mutableStateOf(false) }
+    var pasteDialogOpen by remember { mutableStateOf(false) }
+    var pastedPayload by remember { mutableStateOf("") }
 
     BentoCard {
         SectionHeaderRow(

@@ -109,7 +109,8 @@ fun FrontierPixelWatch4App() {
         mutableIntStateOf(snapshot.rotation.blockMinutes * 60)
     }
 
-    // Gate Headcount Clicker Selected Activity Index
+    // Gate Headcount Clicker Selected Activity Index & v7.1.0 5-Organization Wrist Filter
+    var activeOrgFilter by remember { mutableStateOf("CUB_SCOUTS") }
     var selectedActIndex by remember { mutableIntStateOf(0) }
     // v7.0.0 Wrist Klondike Sled Sprint Stopwatch
     var klRunning by remember { mutableStateOf(false) }
@@ -306,8 +307,16 @@ fun FrontierPixelWatch4App() {
 
     val activeWeatherHold = WatchStoreAndSync.formatWeatherHoldRemaining(snapshot.weatherHoldEpochMs, nowEpochMs)
     val acts = snapshot.activities
-    val safeIndex = if (acts.isEmpty()) 0 else selectedActIndex.mod(acts.size)
-    val focusedAct = acts.getOrNull(safeIndex)
+    val scopedActs = remember(acts, activeOrgFilter) {
+        when (activeOrgFilter) {
+            "CUB_SCOUTS" -> acts.filter { it.id.startsWith("cub_") }.ifEmpty { acts }
+            "SCOUTS_BSA" -> acts.filter { it.id.startsWith("bsa_") }.ifEmpty { acts }
+            "DAY_CAMP" -> acts.filter { it.id.startsWith("day_camp") }.ifEmpty { acts }
+            else -> acts
+        }
+    }
+    val safeIndex = if (scopedActs.isEmpty()) 0 else selectedActIndex.mod(scopedActs.size)
+    val focusedAct = scopedActs.getOrNull(safeIndex)
     val readyStagedFile = WatchOtaUpdater.getReadyStagedApk(context)
 
     Scaffold(
@@ -431,571 +440,644 @@ fun FrontierPixelWatch4App() {
                 }
             }
 
-            // 1. 30-Minute GTSS Weather Hold Wrist Card
+            // 0B. v7.1.0 5-Organization Wrist Section Selector (declutters rotary crown scrolling)
             item {
                 WatchDeckCard(
-                    eyebrow = "⚡ GTSS SEVERE WEATHER HOLD",
-                    accent = if (activeWeatherHold != null) WatchCoral else WatchEmerald,
-                ) {
-                    Text(
-                        text = activeWeatherHold ?: "Trail Status: GREEN ✓",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (activeWeatherHold != null) WatchCoral else WatchEmerald,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        CompactChip(
-                            onClick = {
-                                WatchHaptics.twoMinuteWarning(context)
-                                if (activeWeatherHold == null) {
-                                    val now = System.currentTimeMillis()
-                                    snapshot = WatchStoreAndSync.saveSnapshotObject(
-                                        context,
-                                        snapshot.copy(weatherHoldEpochMs = now),
-                                    )
-                                    scope.launch {
-                                        WatchStoreAndSync.sendCommandToPhone(
-                                            context,
-                                            JSONObject().put("action", "TRIGGER_WEATHER_HOLD").put("speakPa", false),
-                                        )
-                                    }
-                                    showWristFeedback("30m Hold Started")
-                                } else {
-                                    snapshot = WatchStoreAndSync.saveSnapshotObject(
-                                        context,
-                                        snapshot.copy(weatherHoldEpochMs = 0L),
-                                    )
-                                    scope.launch {
-                                        WatchStoreAndSync.sendCommandToPhone(
-                                            context,
-                                            JSONObject().put("action", "CLEAR_WEATHER_HOLD"),
-                                        )
-                                    }
-                                    showWristFeedback("Weather Hold Cleared")
-                                }
-                            },
-                            label = {
-                                Text(
-                                    text = if (activeWeatherHold == null) "⚡ Start 30m" else "Clear Hold",
-                                    fontSize = 11.sp,
-                                )
-                            },
-                            colors = ChipDefaults.primaryChipColors(
-                                backgroundColor = if (activeWeatherHold == null) WatchCopper else WatchCoral,
-                                contentColor = Color.Black,
-                            ),
-                            modifier = Modifier.weight(1f),
-                        )
-                        CompactChip(
-                            onClick = {
-                                triggerRemoteOrWristPa(
-                                    paKind = "WEATHER_HOLD",
-                                    fallbackSpeech = "Attention Frontier District Scouts and leaders. A 30-minute severe weather hold is active. Move calmly to the rain shelter.",
-                                )
-                            },
-                            label = { Text("🔊 PA", fontSize = 11.sp) },
-                            colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
-                        )
-                    }
-                }
-            }
-
-            // 2. Remote Bluetooth PA Trigger Deck
-            item {
-                WatchDeckCard(
-                    eyebrow = "🔊 REMOTE BLUETOOTH PA DECK",
+                    eyebrow = "🧭 SELECT ORGANIZATION",
                     accent = WatchAmber,
                 ) {
-                    Text(
-                        text = "Fires PA callouts on your Pixel phone speaker",
-                        fontSize = 10.sp,
-                        color = WatchTextMuted,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth(),
+                    val row1 = listOf(
+                        "CUB_SCOUTS" to "🏕️ Cubs",
+                        "SCOUTS_BSA" to "⚜️ BSA",
+                        "DAY_CAMP" to "☀️ Camp",
                     )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        CompactChip(
-                            onClick = {
-                                triggerRemoteOrWristPa(
-                                    paKind = "DERBY_HEAT",
-                                    fallbackSpeech = "Attention Pinewood Derby racers! Heat ${snapshot.derby.onTrackHeatNumber.coerceAtLeast(1)} is on track: ${snapshot.derby.onTrackLanes}.",
-                                )
-                            },
-                            label = { Text("🔊 Heat", fontSize = 11.sp) },
-                            colors = ChipDefaults.primaryChipColors(backgroundColor = WatchEmerald, contentColor = Color.Black),
-                            modifier = Modifier.weight(1f),
-                        )
-                        CompactChip(
-                            onClick = {
-                                triggerRemoteOrWristPa(
-                                    paKind = "ROTATION_BELL",
-                                    fallbackSpeech = "Frontier District station rotation bell! Period ${snapshot.rotation.activePeriodNumber} begins shortly.",
-                                )
-                            },
-                            label = { Text("🔊 Bell", fontSize = 11.sp) },
-                            colors = ChipDefaults.primaryChipColors(backgroundColor = WatchCopper, contentColor = Color.Black),
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        CompactChip(
-                            onClick = {
-                                triggerRemoteOrWristPa(
-                                    paKind = "FIRST_AID_START",
-                                    fallbackSpeech = "Attention Scouts BSA patrols! First Aid scenario is now underway. Scene safety first — begin!",
-                                )
-                            },
-                            label = { Text("🔊 1st Aid", fontSize = 11.sp) },
-                            colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
-                            modifier = Modifier.weight(1f),
-                        )
-                        CompactChip(
-                            onClick = {
-                                WatchHaptics.tick(context)
-                                alsoSpeakOnWrist = !alsoSpeakOnWrist
-                                showWristFeedback(if (alsoSpeakOnWrist) "Wrist Speaker: ON" else "Phone PA Only")
-                            },
-                            label = { Text(if (alsoSpeakOnWrist) "⌚+📱 ON" else "📱 Only", fontSize = 10.sp) },
-                            colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
-            }
-
-            // 3. First Aid Meet Wrist Stopwatch + Haptics
-            item {
-                val mins = faRemainingSec / 60
-                val secs = faRemainingSec % 60
-                WatchDeckCard(
-                    eyebrow = "🩺 FIRST AID • ${snapshot.firstAid.stationName.uppercase()}",
-                    accent = WatchEmerald,
-                ) {
-                    Text(
-                        text = "%02d:%02d".format(mins, secs),
-                        fontSize = 26.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = if (faRemainingSec <= 120) WatchCoral else if (faRunning) WatchEmerald else WatchAmber,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth(),
+                    val row2 = listOf(
+                        "FRONTIER_DISTRICT" to "🧭 Dist",
+                        "HAWK_MOUNTAIN_COUNCIL" to "🦅 HMC",
+                        "ALL" to "✦ All",
                     )
-                    Text(
-                        text = snapshot.firstAid.scenarioTitle,
-                        fontSize = 10.sp,
-                        color = WatchTextMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        CompactChip(
-                            onClick = {
-                                WatchHaptics.tick(context)
-                                faRunning = !faRunning
-                            },
-                            label = { Text(if (faRunning) "Pause" else "Start", fontSize = 11.sp) },
-                            colors = ChipDefaults.primaryChipColors(backgroundColor = WatchEmerald, contentColor = Color.Black),
-                            modifier = Modifier.weight(1f),
-                        )
-                        CompactChip(
-                            onClick = {
-                                WatchHaptics.tick(context)
-                                faRunning = false
-                                faRemainingSec = snapshot.firstAid.problemDurationSec
-                            },
-                            label = { Text("Reset", fontSize = 11.sp) },
-                            colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
-                        )
-                        CompactChip(
-                            onClick = {
-                                val kind = when {
-                                    faRemainingSec <= 0 -> "FIRST_AID_END"
-                                    faRemainingSec <= 125 -> "FIRST_AID_2MIN"
-                                    else -> "FIRST_AID_START"
-                                }
-                                triggerRemoteOrWristPa(
-                                    paKind = kind,
-                                    fallbackSpeech = "First Aid Meet clock check: $mins minutes and $secs seconds remaining.",
-                                )
-                            },
-                            label = { Text("🔊", fontSize = 11.sp) },
-                            colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
-                        )
-                    }
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        listOf(600 to "10m", 720 to "12m", 900 to "15m").forEach { (dur, lbl) ->
-                            CompactChip(
-                                onClick = {
-                                    WatchHaptics.tick(context)
-                                    faRunning = false
-                                    faRemainingSec = dur
-                                    snapshot = WatchStoreAndSync.saveSnapshotObject(
-                                        context,
-                                        snapshot.copy(firstAid = snapshot.firstAid.copy(problemDurationSec = dur)),
-                                    )
-                                    scope.launch {
-                                        WatchStoreAndSync.sendCommandToPhone(
-                                            context,
-                                            JSONObject().put("action", "SET_FIRST_AID_DURATION").put("durationSec", dur),
+                    listOf(row1, row2).forEach { row ->
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            row.forEach { (orgId, label) ->
+                                val selected = activeOrgFilter == orgId
+                                CompactChip(
+                                    onClick = {
+                                        WatchHaptics.tick(context)
+                                        activeOrgFilter = orgId
+                                        selectedActIndex = 0
+                                    },
+                                    label = {
+                                        Text(
+                                            text = label,
+                                            fontSize = 9.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
-                                    }
-                                },
-                                label = { Text(lbl, fontSize = 10.sp) },
-                                colors = ChipDefaults.secondaryChipColors(
-                                    backgroundColor = if (snapshot.firstAid.problemDurationSec == dur) WatchCopper else WatchSurfaceHigh,
-                                    contentColor = if (snapshot.firstAid.problemDurationSec == dur) Color.Black else WatchTextPrimary,
-                                ),
-                                modifier = Modifier.weight(1f),
-                            )
+                                    },
+                                    colors = if (selected) {
+                                        ChipDefaults.primaryChipColors(backgroundColor = WatchEmerald, contentColor = Color.Black)
+                                    } else {
+                                        ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh)
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
                         }
                     }
-                    Text(
-                        text = snapshot.firstAid.topPatrolSummary,
-                        fontSize = 10.sp,
-                        color = WatchEmerald,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
                 }
             }
 
-            // 4. Station Rotation Bell Clock & Period Advancer
-            item {
-                val rMins = rotRemainingSec / 60
-                val rSecs = rotRemainingSec % 60
-                val rot = snapshot.rotation
-                WatchDeckCard(
-                    eyebrow = "🔔 ROTATION • PERIOD ${rot.activePeriodNumber}/${rot.totalPeriods}",
-                    accent = WatchCopper,
-                ) {
-                    Text(
-                        text = "%02d:%02d".format(rMins, rSecs),
-                        fontSize = 24.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = if (rotRemainingSec <= 120) WatchCoral else if (rotRunning) WatchEmerald else WatchCopper,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    if (rot.startClock.isNotBlank()) {
+            // 1. 30-Minute GTSS Weather Hold Wrist Card (Frontier District & Day Camp, or always pinned when active!)
+            if (activeWeatherHold != null || activeOrgFilter in setOf("FRONTIER_DISTRICT", "DAY_CAMP", "ALL")) {
+                item {
+                    WatchDeckCard(
+                        eyebrow = "⚡ GTSS SEVERE WEATHER HOLD",
+                        accent = if (activeWeatherHold != null) WatchCoral else WatchEmerald,
+                    ) {
                         Text(
-                            text = "${rot.startClock}${if (rot.endClock.isNotBlank()) " – ${rot.endClock}" else ""}",
-                            fontSize = 10.sp,
-                            color = WatchTextMuted,
+                            text = activeWeatherHold ?: "Trail Status: GREEN ✓",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (activeWeatherHold != null) WatchCoral else WatchEmerald,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.fillMaxWidth(),
                         )
-                    }
-                    rot.assignments.take(3).forEach { a ->
-                        Text(
-                            text = "${a.group} → ${a.station.substringAfter(": ").take(14)}",
-                            fontSize = 10.sp,
-                            color = WatchTextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        CompactChip(
-                            onClick = {
-                                WatchHaptics.tick(context)
-                                rotRunning = !rotRunning
-                            },
-                            label = { Text(if (rotRunning) "Pause" else "Start", fontSize = 11.sp) },
-                            colors = ChipDefaults.primaryChipColors(backgroundColor = WatchCopper, contentColor = Color.Black),
-                            modifier = Modifier.weight(1f),
-                        )
-                        CompactChip(
-                            onClick = {
-                                WatchHaptics.twoMinuteWarning(context)
-                                rotRunning = false
-                                rotRemainingSec = rot.blockMinutes * 60
-                                val nextP = (rot.activePeriodNumber % rot.totalPeriods.coerceAtLeast(1)) + 1
-                                snapshot = WatchStoreAndSync.saveSnapshotObject(
-                                    context,
-                                    snapshot.copy(rotation = rot.copy(activePeriodNumber = nextP)),
-                                )
-                                scope.launch {
-                                    WatchStoreAndSync.sendCommandToPhone(
-                                        context,
-                                        JSONObject().put("action", "ADVANCE_ROTATION_PERIOD").put("speakPa", true),
-                                    )
-                                }
-                                showWristFeedback("Period $nextP + PA ✓")
-                            },
-                            label = { Text("Next+🔊", fontSize = 11.sp) },
-                            colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
-            }
-
-            // 5. Pinewood Derby Pit & Track Glance Card
-            item {
-                val db = snapshot.derby
-                WatchDeckCard(
-                    eyebrow = "🏎 PINEWOOD DERBY (${db.carsPassed} CARS)",
-                    accent = WatchEmerald,
-                ) {
-                    Text(
-                        text = if (db.onTrackHeatNumber > 0) {
-                            "ON TRACK • HEAT #${db.onTrackHeatNumber}/${db.totalHeats}"
-                        } else {
-                            "HEATS: ${db.heatsCompleted}/${db.totalHeats}"
-                        },
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = WatchAmber,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Text(
-                        text = db.onTrackLanes,
-                        fontSize = 11.sp,
-                        color = WatchTextPrimary,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    if (db.onDeckHeatNumber > 0 && db.onDeckCars.isNotBlank()) {
-                        Text(
-                            text = "On Deck H#${db.onDeckHeatNumber}: ${db.onDeckCars}",
-                            fontSize = 10.sp,
-                            color = WatchTextMuted,
-                            textAlign = TextAlign.Center,
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    Text(
-                        text = db.leaderSummary,
-                        fontSize = 10.sp,
-                        color = WatchEmerald,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        CompactChip(
-                            onClick = {
-                                triggerRemoteOrWristPa(
-                                    paKind = "DERBY_HEAT",
-                                    fallbackSpeech = "Attention Pinewood Derby racers! Heat ${db.onTrackHeatNumber.coerceAtLeast(1)} on track: ${db.onTrackLanes}.",
-                                )
-                            },
-                            label = { Text("🔊 Call", fontSize = 11.sp) },
-                            colors = ChipDefaults.primaryChipColors(backgroundColor = WatchEmerald, contentColor = Color.Black),
-                            modifier = Modifier.weight(1f),
-                        )
-                        CompactChip(
-                            onClick = {
-                                WatchHaptics.tick(context)
-                                scope.launch {
-                                    val sent = WatchStoreAndSync.sendCommandToPhone(
-                                        context,
-                                        JSONObject().put("action", "COMPLETE_ACTIVE_DERBY_HEAT").put("speakPa", true),
-                                    )
-                                    showWristFeedback(if (sent) "Next Heat + PA ✓" else "Connect Phone for Heats")
-                                }
-                            },
-                            label = { Text("Next →", fontSize = 11.sp) },
-                            colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
-            }
-
-            // 5B. v7.0.0 Tactical Radio Dispatch & Klondike Sled Sprint Stopwatch
-            item {
-                val klMins = klElapsedSec / 60
-                val klSecs = klElapsedSec % 60
-                val klPatrols = snapshot.klondikePatrolNames
-                val safeKlIdx = if (klPatrols.isEmpty()) 0 else klPatrolIdx.mod(klPatrols.size)
-                val activeKlPatrol = klPatrols.getOrNull(safeKlIdx) ?: "Trail Patrol"
-                WatchDeckCard(
-                    eyebrow = "📻 HQ DISPATCH & 🛷 KLONDIKE",
-                    accent = WatchAmber,
-                ) {
-                    Text(
-                        text = snapshot.latestDispatchSummary,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (snapshot.latestDispatchSummary.contains("MEDICAL")) WatchCoral else WatchEmerald,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    if (snapshot.latestGateArrival.isNotBlank()) {
-                        Text(
-                            text = "⛺ Gate: ${snapshot.latestGateArrival}",
-                            fontSize = 10.sp,
-                            color = WatchAmber,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        listOf(
-                            "MEDICAL_NEEDED" to "🚑 Med",
-                            "WATER_REFILL" to "🧊 H2O",
-                        ).forEach { (kind, lbl) ->
+                        ) {
                             CompactChip(
                                 onClick = {
                                     WatchHaptics.twoMinuteWarning(context)
-                                    scope.launch {
-                                        val sent = WatchStoreAndSync.sendCommandToPhone(
+                                    if (activeWeatherHold == null) {
+                                        val now = System.currentTimeMillis()
+                                        snapshot = WatchStoreAndSync.saveSnapshotObject(
                                             context,
-                                            JSONObject()
-                                                .put("action", "SEND_TACTICAL_DISPATCH")
-                                                .put("kind", kind)
-                                                .put("zone", focusedAct?.venue?.ifBlank { "Station HQ" } ?: "Station HQ")
-                                                .put("speakPa", kind == "MEDICAL_NEEDED"),
+                                            snapshot.copy(weatherHoldEpochMs = now),
                                         )
-                                        showWristFeedback(if (sent) "$lbl Dispatched ✓" else "Connect Phone")
+                                        scope.launch {
+                                            WatchStoreAndSync.sendCommandToPhone(
+                                                context,
+                                                JSONObject().put("action", "TRIGGER_WEATHER_HOLD").put("speakPa", false),
+                                            )
+                                        }
+                                        showWristFeedback("30m Hold Started")
+                                    } else {
+                                        snapshot = WatchStoreAndSync.saveSnapshotObject(
+                                            context,
+                                            snapshot.copy(weatherHoldEpochMs = 0L),
+                                        )
+                                        scope.launch {
+                                            WatchStoreAndSync.sendCommandToPhone(
+                                                context,
+                                                JSONObject().put("action", "CLEAR_WEATHER_HOLD"),
+                                            )
+                                        }
+                                        showWristFeedback("Weather Hold Cleared")
                                     }
                                 },
-                                label = { Text(lbl, fontSize = 10.sp) },
-                                colors = ChipDefaults.secondaryChipColors(
-                                    backgroundColor = if (kind == "MEDICAL_NEEDED") WatchCoral else WatchSurfaceHigh,
-                                    contentColor = if (kind == "MEDICAL_NEEDED") Color.Black else WatchTextPrimary,
+                                label = {
+                                    Text(
+                                        text = if (activeWeatherHold == null) "⚡ Start 30m" else "Clear Hold",
+                                        fontSize = 11.sp,
+                                    )
+                                },
+                                colors = ChipDefaults.primaryChipColors(
+                                    backgroundColor = if (activeWeatherHold == null) WatchCopper else WatchCoral,
+                                    contentColor = Color.Black,
                                 ),
                                 modifier = Modifier.weight(1f),
                             )
+                            CompactChip(
+                                onClick = {
+                                    triggerRemoteOrWristPa(
+                                        paKind = "WEATHER_HOLD",
+                                        fallbackSpeech = "Attention Frontier District Scouts and leaders. A 30-minute severe weather hold is active. Move calmly to the rain shelter.",
+                                    )
+                                },
+                                label = { Text("🔊 PA", fontSize = 11.sp) },
+                                colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                            )
                         }
                     }
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        modifier = Modifier.fillMaxWidth(),
+                }
+            }
+
+            // 2. Remote Bluetooth PA Trigger Deck (Frontier District HQ)
+            if (activeOrgFilter in setOf("FRONTIER_DISTRICT", "ALL")) {
+                item {
+                    WatchDeckCard(
+                        eyebrow = "🧭 FRONTIER • 🔊 BLUETOOTH PA",
+                        accent = WatchAmber,
                     ) {
-                        listOf(
-                            "TRACK_READY" to "🏁 Track",
-                            "GATE_COMPLETE" to "✅ Gate",
-                        ).forEach { (kind, lbl) ->
+                        Text(
+                            text = "Fires PA callouts on your Pixel phone speaker",
+                            fontSize = 10.sp,
+                            color = WatchTextMuted,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            CompactChip(
+                                onClick = {
+                                    triggerRemoteOrWristPa(
+                                        paKind = "DERBY_HEAT",
+                                        fallbackSpeech = "Attention Pinewood Derby racers! Heat ${snapshot.derby.onTrackHeatNumber.coerceAtLeast(1)} is on track: ${snapshot.derby.onTrackLanes}.",
+                                    )
+                                },
+                                label = { Text("🔊 Heat", fontSize = 11.sp) },
+                                colors = ChipDefaults.primaryChipColors(backgroundColor = WatchEmerald, contentColor = Color.Black),
+                                modifier = Modifier.weight(1f),
+                            )
+                            CompactChip(
+                                onClick = {
+                                    triggerRemoteOrWristPa(
+                                        paKind = "ROTATION_BELL",
+                                        fallbackSpeech = "Frontier District station rotation bell! Period ${snapshot.rotation.activePeriodNumber} begins shortly.",
+                                    )
+                                },
+                                label = { Text("🔊 Bell", fontSize = 11.sp) },
+                                colors = ChipDefaults.primaryChipColors(backgroundColor = WatchCopper, contentColor = Color.Black),
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            CompactChip(
+                                onClick = {
+                                    triggerRemoteOrWristPa(
+                                        paKind = "FIRST_AID_START",
+                                        fallbackSpeech = "Attention Scouts BSA patrols! First Aid scenario is now underway. Scene safety first — begin!",
+                                    )
+                                },
+                                label = { Text("🔊 1st Aid", fontSize = 11.sp) },
+                                colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                                modifier = Modifier.weight(1f),
+                            )
                             CompactChip(
                                 onClick = {
                                     WatchHaptics.tick(context)
-                                    scope.launch {
-                                        val sent = WatchStoreAndSync.sendCommandToPhone(
-                                            context,
-                                            JSONObject()
-                                                .put("action", "SEND_TACTICAL_DISPATCH")
-                                                .put("kind", kind)
-                                                .put("zone", "Main Track / Gate")
-                                                .put("speakPa", kind == "TRACK_READY"),
-                                        )
-                                        showWristFeedback(if (sent) "$lbl Sent ✓" else "Connect Phone")
-                                    }
+                                    alsoSpeakOnWrist = !alsoSpeakOnWrist
+                                    showWristFeedback(if (alsoSpeakOnWrist) "Wrist Speaker: ON" else "Phone PA Only")
                                 },
-                                label = { Text(lbl, fontSize = 10.sp) },
+                                label = { Text(if (alsoSpeakOnWrist) "⌚+📱 ON" else "📱 Only", fontSize = 10.sp) },
                                 colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
                                 modifier = Modifier.weight(1f),
                             )
                         }
                     }
-                    Text(
-                        text = "🛷 %02d:%02d • %s".format(klMins, klSecs, activeKlPatrol.take(14)),
-                        fontSize = 12.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = if (klRunning) WatchEmerald else WatchAmber,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Text(
-                        text = snapshot.klondikeSummary,
-                        fontSize = 9.sp,
-                        color = WatchTextMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.fillMaxWidth(),
+                }
+            }
+
+            // 3. First Aid Meet Wrist Stopwatch + Haptics (Scouts BSA)
+            if (activeOrgFilter in setOf("SCOUTS_BSA", "ALL")) {
+                item {
+                    val mins = faRemainingSec / 60
+                    val secs = faRemainingSec % 60
+                    WatchDeckCard(
+                        eyebrow = "⚜️ BSA FIRST AID • ${snapshot.firstAid.stationName.uppercase()}",
+                        accent = WatchEmerald,
                     ) {
-                        CompactChip(
-                            onClick = {
-                                WatchHaptics.tick(context)
-                                klRunning = !klRunning
-                            },
-                            label = { Text(if (klRunning) "Stop" else "🛷 Go", fontSize = 10.sp) },
-                            colors = ChipDefaults.primaryChipColors(backgroundColor = WatchEmerald, contentColor = Color.Black),
-                            modifier = Modifier.weight(1f),
+                        Text(
+                            text = "%02d:%02d".format(mins, secs),
+                            fontSize = 26.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (faRemainingSec <= 120) WatchCoral else if (faRunning) WatchEmerald else WatchAmber,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
                         )
-                        CompactChip(
-                            onClick = {
-                                WatchHaptics.tick(context)
-                                klRunning = false
-                                val recorded = klElapsedSec.coerceAtLeast(1)
-                                scope.launch {
-                                    val sent = WatchStoreAndSync.sendCommandToPhone(
-                                        context,
-                                        JSONObject()
-                                            .put("action", "LOG_KLONDIKE_SPRINT")
-                                            .put("elapsedSec", recorded)
-                                            .put("patrolLabel", activeKlPatrol),
-                                    )
-                                    if (klPatrols.isNotEmpty()) {
-                                        klPatrolIdx = (safeKlIdx + 1) % klPatrols.size
+                        Text(
+                            text = snapshot.firstAid.scenarioTitle,
+                            fontSize = 10.sp,
+                            color = WatchTextMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            CompactChip(
+                                onClick = {
+                                    WatchHaptics.tick(context)
+                                    faRunning = !faRunning
+                                },
+                                label = { Text(if (faRunning) "Pause" else "Start", fontSize = 11.sp) },
+                                colors = ChipDefaults.primaryChipColors(backgroundColor = WatchEmerald, contentColor = Color.Black),
+                                modifier = Modifier.weight(1f),
+                            )
+                            CompactChip(
+                                onClick = {
+                                    WatchHaptics.tick(context)
+                                    faRunning = false
+                                    faRemainingSec = snapshot.firstAid.problemDurationSec
+                                },
+                                label = { Text("Reset", fontSize = 11.sp) },
+                                colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                            )
+                            CompactChip(
+                                onClick = {
+                                    val kind = when {
+                                        faRemainingSec <= 0 -> "FIRST_AID_END"
+                                        faRemainingSec <= 125 -> "FIRST_AID_2MIN"
+                                        else -> "FIRST_AID_START"
                                     }
-                                    klElapsedSec = 0
-                                    showWristFeedback(if (sent) "Logged Sled Time ✓" else "Connect Phone")
-                                }
-                            },
-                            label = { Text("Save", fontSize = 10.sp) },
-                            colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchCopper, contentColor = Color.Black),
-                            modifier = Modifier.weight(1f),
-                        )
-                        CompactChip(
-                            onClick = {
-                                WatchHaptics.tick(context)
-                                klRunning = false
-                                klElapsedSec = 0
-                            },
-                            label = { Text("0:00", fontSize = 10.sp) },
-                            colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                                    triggerRemoteOrWristPa(
+                                        paKind = kind,
+                                        fallbackSpeech = "First Aid Meet clock check: $mins minutes and $secs seconds remaining.",
+                                    )
+                                },
+                                label = { Text("🔊", fontSize = 11.sp) },
+                                colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                            )
+                        }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            listOf(600 to "10m", 720 to "12m", 900 to "15m").forEach { (dur, lbl) ->
+                                CompactChip(
+                                    onClick = {
+                                        WatchHaptics.tick(context)
+                                        faRunning = false
+                                        faRemainingSec = dur
+                                        snapshot = WatchStoreAndSync.saveSnapshotObject(
+                                            context,
+                                            snapshot.copy(firstAid = snapshot.firstAid.copy(problemDurationSec = dur)),
+                                        )
+                                        scope.launch {
+                                            WatchStoreAndSync.sendCommandToPhone(
+                                                context,
+                                                JSONObject().put("action", "SET_FIRST_AID_DURATION").put("durationSec", dur),
+                                            )
+                                        }
+                                    },
+                                    label = { Text(lbl, fontSize = 10.sp) },
+                                    colors = ChipDefaults.secondaryChipColors(
+                                        backgroundColor = if (snapshot.firstAid.problemDurationSec == dur) WatchCopper else WatchSurfaceHigh,
+                                        contentColor = if (snapshot.firstAid.problemDurationSec == dur) Color.Black else WatchTextPrimary,
+                                    ),
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                        Text(
+                            text = snapshot.firstAid.topPatrolSummary,
+                            fontSize = 10.sp,
+                            color = WatchEmerald,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
                 }
             }
 
-            // 6. Trailhead Gate Headcount Clicker (Zero PII)
-            if (focusedAct != null) {
+            // 4. Station Rotation Bell Clock & Period Advancer (District Day Camp & Cub Scouts)
+            if (activeOrgFilter in setOf("DAY_CAMP", "CUB_SCOUTS", "ALL")) {
+                item {
+                    val rMins = rotRemainingSec / 60
+                    val rSecs = rotRemainingSec % 60
+                    val rot = snapshot.rotation
+                    WatchDeckCard(
+                        eyebrow = "🔔 ROTATION • PERIOD ${rot.activePeriodNumber}/${rot.totalPeriods}",
+                        accent = WatchCopper,
+                    ) {
+                        Text(
+                            text = "%02d:%02d".format(rMins, rSecs),
+                            fontSize = 24.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (rotRemainingSec <= 120) WatchCoral else if (rotRunning) WatchEmerald else WatchCopper,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        if (rot.startClock.isNotBlank()) {
+                            Text(
+                                text = "${rot.startClock}${if (rot.endClock.isNotBlank()) " – ${rot.endClock}" else ""}",
+                                fontSize = 10.sp,
+                                color = WatchTextMuted,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        rot.assignments.take(3).forEach { a ->
+                            Text(
+                                text = "${a.group} → ${a.station.substringAfter(": ").take(14)}",
+                                fontSize = 10.sp,
+                                color = WatchTextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            CompactChip(
+                                onClick = {
+                                    WatchHaptics.tick(context)
+                                    rotRunning = !rotRunning
+                                },
+                                label = { Text(if (rotRunning) "Pause" else "Start", fontSize = 11.sp) },
+                                colors = ChipDefaults.primaryChipColors(backgroundColor = WatchCopper, contentColor = Color.Black),
+                                modifier = Modifier.weight(1f),
+                            )
+                            CompactChip(
+                                onClick = {
+                                    WatchHaptics.twoMinuteWarning(context)
+                                    rotRunning = false
+                                    rotRemainingSec = rot.blockMinutes * 60
+                                    val nextP = (rot.activePeriodNumber % rot.totalPeriods.coerceAtLeast(1)) + 1
+                                    snapshot = WatchStoreAndSync.saveSnapshotObject(
+                                        context,
+                                        snapshot.copy(rotation = rot.copy(activePeriodNumber = nextP)),
+                                    )
+                                    scope.launch {
+                                        WatchStoreAndSync.sendCommandToPhone(
+                                            context,
+                                            JSONObject().put("action", "ADVANCE_ROTATION_PERIOD").put("speakPa", true),
+                                        )
+                                    }
+                                    showWristFeedback("Period $nextP + PA ✓")
+                                },
+                                label = { Text("Next+🔊", fontSize = 11.sp) },
+                                colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 5. Pinewood Derby Pit & Track Glance Card (Cub Scouts)
+            if (activeOrgFilter in setOf("CUB_SCOUTS", "ALL")) {
+                item {
+                    val db = snapshot.derby
+                    WatchDeckCard(
+                        eyebrow = "🏕️ CUBS • 🏎 DERBY (${db.carsPassed} CARS)",
+                        accent = WatchEmerald,
+                    ) {
+                        Text(
+                            text = if (db.onTrackHeatNumber > 0) {
+                                "ON TRACK • HEAT #${db.onTrackHeatNumber}/${db.totalHeats}"
+                            } else {
+                                "HEATS: ${db.heatsCompleted}/${db.totalHeats}"
+                            },
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = WatchAmber,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text(
+                            text = db.onTrackLanes,
+                            fontSize = 11.sp,
+                            color = WatchTextPrimary,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        if (db.onDeckHeatNumber > 0 && db.onDeckCars.isNotBlank()) {
+                            Text(
+                                text = "On Deck H#${db.onDeckHeatNumber}: ${db.onDeckCars}",
+                                fontSize = 10.sp,
+                                color = WatchTextMuted,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        Text(
+                            text = db.leaderSummary,
+                            fontSize = 10.sp,
+                            color = WatchEmerald,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            CompactChip(
+                                onClick = {
+                                    triggerRemoteOrWristPa(
+                                        paKind = "DERBY_HEAT",
+                                        fallbackSpeech = "Attention Pinewood Derby racers! Heat ${db.onTrackHeatNumber.coerceAtLeast(1)} on track: ${db.onTrackLanes}.",
+                                    )
+                                },
+                                label = { Text("🔊 Call", fontSize = 11.sp) },
+                                colors = ChipDefaults.primaryChipColors(backgroundColor = WatchEmerald, contentColor = Color.Black),
+                                modifier = Modifier.weight(1f),
+                            )
+                            CompactChip(
+                                onClick = {
+                                    WatchHaptics.tick(context)
+                                    scope.launch {
+                                        val sent = WatchStoreAndSync.sendCommandToPhone(
+                                            context,
+                                            JSONObject().put("action", "COMPLETE_ACTIVE_DERBY_HEAT").put("speakPa", true),
+                                        )
+                                        showWristFeedback(if (sent) "Next Heat + PA ✓" else "Connect Phone for Heats")
+                                    }
+                                },
+                                label = { Text("Next →", fontSize = 11.sp) },
+                                colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 5B. Tactical Radio Dispatch (Frontier District) — cleanly separated from Scouts BSA Klondike!
+            if (activeOrgFilter in setOf("FRONTIER_DISTRICT", "ALL")) {
+                item {
+                    WatchDeckCard(
+                        eyebrow = "🧭 FRONTIER • 📻 HQ RADIO DISPATCH",
+                        accent = WatchAmber,
+                    ) {
+                        Text(
+                            text = snapshot.latestDispatchSummary,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (snapshot.latestDispatchSummary.contains("MEDICAL")) WatchCoral else WatchEmerald,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        if (snapshot.latestGateArrival.isNotBlank()) {
+                            Text(
+                                text = "⛺ Gate: ${snapshot.latestGateArrival}",
+                                fontSize = 10.sp,
+                                color = WatchAmber,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            listOf(
+                                "MEDICAL_NEEDED" to "🚑 Med",
+                                "WATER_REFILL" to "🧊 H2O",
+                            ).forEach { (kind, lbl) ->
+                                CompactChip(
+                                    onClick = {
+                                        WatchHaptics.twoMinuteWarning(context)
+                                        scope.launch {
+                                            val sent = WatchStoreAndSync.sendCommandToPhone(
+                                                context,
+                                                JSONObject()
+                                                    .put("action", "SEND_TACTICAL_DISPATCH")
+                                                    .put("kind", kind)
+                                                    .put("zone", focusedAct?.venue?.ifBlank { "Station HQ" } ?: "Station HQ")
+                                                    .put("speakPa", kind == "MEDICAL_NEEDED"),
+                                            )
+                                            showWristFeedback(if (sent) "$lbl Dispatched ✓" else "Connect Phone")
+                                        }
+                                    },
+                                    label = { Text(lbl, fontSize = 10.sp) },
+                                    colors = ChipDefaults.secondaryChipColors(
+                                        backgroundColor = if (kind == "MEDICAL_NEEDED") WatchCoral else WatchSurfaceHigh,
+                                        contentColor = if (kind == "MEDICAL_NEEDED") Color.Black else WatchTextPrimary,
+                                    ),
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            listOf(
+                                "TRACK_READY" to "🏁 Track",
+                                "GATE_COMPLETE" to "✅ Gate",
+                            ).forEach { (kind, lbl) ->
+                                CompactChip(
+                                    onClick = {
+                                        WatchHaptics.tick(context)
+                                        scope.launch {
+                                            val sent = WatchStoreAndSync.sendCommandToPhone(
+                                                context,
+                                                JSONObject()
+                                                    .put("action", "SEND_TACTICAL_DISPATCH")
+                                                    .put("kind", kind)
+                                                    .put("zone", "Main Track / Gate")
+                                                    .put("speakPa", kind == "TRACK_READY"),
+                                            )
+                                            showWristFeedback(if (sent) "$lbl Sent ✓" else "Connect Phone")
+                                        }
+                                    },
+                                    label = { Text(lbl, fontSize = 10.sp) },
+                                    colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 5C. Klondike Sled Sprint Stopwatch (Scouts BSA)
+            if (activeOrgFilter in setOf("SCOUTS_BSA", "ALL")) {
+                item {
+                    val klMins = klElapsedSec / 60
+                    val klSecs = klElapsedSec % 60
+                    val klPatrols = snapshot.klondikePatrolNames
+                    val safeKlIdx = if (klPatrols.isEmpty()) 0 else klPatrolIdx.mod(klPatrols.size)
+                    val activeKlPatrol = klPatrols.getOrNull(safeKlIdx) ?: "Trail Patrol"
+                    WatchDeckCard(
+                        eyebrow = "⚜️ SCOUTS BSA • 🛷 KLONDIKE SPRINT",
+                        accent = WatchEmerald,
+                    ) {
+                        Text(
+                            text = "🛷 %02d:%02d • %s".format(klMins, klSecs, activeKlPatrol.take(14)),
+                            fontSize = 13.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (klRunning) WatchEmerald else WatchAmber,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text(
+                            text = snapshot.klondikeSummary,
+                            fontSize = 10.sp,
+                            color = WatchTextMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            CompactChip(
+                                onClick = {
+                                    WatchHaptics.tick(context)
+                                    klRunning = !klRunning
+                                },
+                                label = { Text(if (klRunning) "Stop" else "🛷 Go", fontSize = 10.sp) },
+                                colors = ChipDefaults.primaryChipColors(backgroundColor = WatchEmerald, contentColor = Color.Black),
+                                modifier = Modifier.weight(1f),
+                            )
+                            CompactChip(
+                                onClick = {
+                                    WatchHaptics.tick(context)
+                                    klRunning = false
+                                    val recorded = klElapsedSec.coerceAtLeast(1)
+                                    scope.launch {
+                                        val sent = WatchStoreAndSync.sendCommandToPhone(
+                                            context,
+                                            JSONObject()
+                                                .put("action", "LOG_KLONDIKE_SPRINT")
+                                                .put("elapsedSec", recorded)
+                                                .put("patrolLabel", activeKlPatrol),
+                                        )
+                                        if (klPatrols.isNotEmpty()) {
+                                            klPatrolIdx = (safeKlIdx + 1) % klPatrols.size
+                                        }
+                                        klElapsedSec = 0
+                                        showWristFeedback(if (sent) "Logged Sled Time ✓" else "Connect Phone")
+                                    }
+                                },
+                                label = { Text("Save", fontSize = 10.sp) },
+                                colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchCopper, contentColor = Color.Black),
+                                modifier = Modifier.weight(1f),
+                            )
+                            CompactChip(
+                                onClick = {
+                                    WatchHaptics.tick(context)
+                                    klRunning = false
+                                    klElapsedSec = 0
+                                },
+                                label = { Text("0:00", fontSize = 10.sp) },
+                                colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 6. Trailhead Gate Headcount Clicker (Zero PII — Cub Scouts, Scouts BSA, Day Camp)
+            if (focusedAct != null && activeOrgFilter in setOf("CUB_SCOUTS", "SCOUTS_BSA", "DAY_CAMP", "ALL")) {
                 item {
                     WatchDeckCard(
                         eyebrow = "⛺ GATE HEADCOUNT CLICKER",
@@ -1004,7 +1086,7 @@ fun FrontierPixelWatch4App() {
                         CompactChip(
                             onClick = {
                                 WatchHaptics.tick(context)
-                                selectedActIndex = (safeIndex + 1) % acts.size
+                                selectedActIndex = (safeIndex + 1) % scopedActs.size
                             },
                             label = {
                                 Text(
@@ -1144,175 +1226,197 @@ fun FrontierPixelWatch4App() {
                 }
             }
 
-            // 7. 2nd Wednesday Roundtable & Beaver Center Wrist Speed-Dial
-            item {
-                WatchDeckCard(
-                    eyebrow = "📞 ROUNDTABLE & BEAVER CENTER",
-                    accent = WatchEmerald,
-                ) {
-                    Text(
-                        text = if (snapshot.daysUntilRoundtable == 0L) {
-                            "2nd Wed Roundtable: TONIGHT!"
-                        } else {
-                            "Next Roundtable: ${snapshot.nextRoundtableDate} (${snapshot.daysUntilRoundtable}d)"
-                        },
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = WatchAmber,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    snapshot.speedDial.forEach { entry ->
+            // 7A. 2nd Wednesday Frontier District Roundtable Countdown (Frontier District)
+            if (activeOrgFilter in setOf("FRONTIER_DISTRICT", "ALL")) {
+                item {
+                    WatchDeckCard(
+                        eyebrow = "🧭 FRONTIER • 2ND-WED ROUNDTABLE",
+                        accent = WatchEmerald,
+                    ) {
+                        Text(
+                            text = if (snapshot.daysUntilRoundtable == 0L) {
+                                "Roundtable: TONIGHT!"
+                            } else {
+                                "Next: ${snapshot.nextRoundtableDate} (${snapshot.daysUntilRoundtable}d)"
+                            },
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = WatchAmber,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text(
+                            text = "2nd Wednesday Monthly Unit Huddle",
+                            fontSize = 10.sp,
+                            color = WatchTextMuted,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+
+            // 7B. Beaver Family Service Center Wrist Speed-Dial (Hawk Mountain Council)
+            if (activeOrgFilter in setOf("HAWK_MOUNTAIN_COUNCIL", "ALL")) {
+                item {
+                    WatchDeckCard(
+                        eyebrow = "🦅 HAWK MTN • BEAVER CTR (610) 926-3406",
+                        accent = WatchEmerald,
+                    ) {
+                        snapshot.speedDial.forEach { entry ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                CompactChip(
+                                    onClick = {
+                                        WatchHaptics.tick(context)
+                                        WatchStoreAndSync.dialFromWrist(context, entry.dial)
+                                    },
+                                    label = {
+                                        Text(
+                                            text = "⌚ ${entry.name.substringBefore(" ")} (${entry.displayPhone.substringAfterLast(" ", entry.displayPhone)})",
+                                            fontSize = 10.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    },
+                                    colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                                    modifier = Modifier.weight(1f),
+                                )
+                                CompactChip(
+                                    onClick = {
+                                        WatchHaptics.tick(context)
+                                        scope.launch {
+                                            val ok = WatchStoreAndSync.sendCommandToPhone(
+                                                context,
+                                                JSONObject().put("action", "DIAL_ON_PHONE").put("phone", entry.displayPhone),
+                                            )
+                                            if (!ok) WatchStoreAndSync.dialFromWrist(context, entry.dial)
+                                            else showWristFeedback("Dialing on Pixel 📱")
+                                        }
+                                    },
+                                    label = { Text("📱", fontSize = 10.sp) },
+                                    colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 8. Built-In Watch OTA Auto-Updater (Hawk Mountain Council / System & All)
+            if (activeOrgFilter in setOf("HAWK_MOUNTAIN_COUNCIL", "ALL")) {
+                item {
+                    val canInstall = WatchOtaUpdater.canInstallPackages(context)
+                    WatchDeckCard(
+                        eyebrow = "🦅 SYSTEM • ⬇ WATCH OTA UPDATER",
+                        accent = WatchCopper,
+                    ) {
+                        Text(
+                            text = if (watchOtaDownloading) {
+                                "Downloading ($watchOtaProgress%)..."
+                            } else if (watchOtaChecking) {
+                                "Checking GitHub Releases..."
+                            } else {
+                                watchOtaStatus
+                            },
+                            fontSize = 10.sp,
+                            color = if (watchLatestRelease?.isNewer == true || readyStagedFile != null) WatchEmerald else WatchTextPrimary,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             CompactChip(
                                 onClick = {
                                     WatchHaptics.tick(context)
-                                    WatchStoreAndSync.dialFromWrist(context, entry.dial)
+                                    val rel = watchLatestRelease
+                                    if (readyStagedFile != null) {
+                                        WatchOtaUpdater.commitApkViaPackageInstaller(context, readyStagedFile)
+                                    } else if (rel != null && rel.isNewer && rel.watchApkDownloadUrl.isNotBlank()) {
+                                        startWatchApkDownloadAndInstall(rel.watchApkDownloadUrl, rel.tagName)
+                                    } else {
+                                        runWatchOtaCheck(silentIfCurrent = false)
+                                    }
                                 },
                                 label = {
                                     Text(
-                                        text = "⌚ ${entry.name.substringBefore(" ")} (${entry.displayPhone.substringAfterLast(" ", entry.displayPhone)})",
+                                        text = if (readyStagedFile != null || watchLatestRelease?.isNewer == true) {
+                                            "⬇ Install"
+                                        } else {
+                                            "Wi-Fi OTA"
+                                        },
                                         fontSize = 10.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 },
-                                colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                                colors = ChipDefaults.primaryChipColors(backgroundColor = WatchEmerald, contentColor = Color.Black),
                                 modifier = Modifier.weight(1f),
                             )
                             CompactChip(
                                 onClick = {
                                     WatchHaptics.tick(context)
                                     scope.launch {
-                                        val ok = WatchStoreAndSync.sendCommandToPhone(
+                                        val sent = WatchStoreAndSync.sendCommandToPhone(
                                             context,
-                                            JSONObject().put("action", "DIAL_ON_PHONE").put("phone", entry.displayPhone),
+                                            JSONObject().put("action", "REQUEST_BLUETOOTH_OTA"),
                                         )
-                                        if (!ok) WatchStoreAndSync.dialFromWrist(context, entry.dial)
-                                        else showWristFeedback("Dialing on Pixel 📱")
+                                        if (sent) {
+                                            watchOtaStatus = "Pixel streaming Watch OTA via BT..."
+                                            showWristFeedback("Phone Relaying OTA...")
+                                        } else {
+                                            watchOtaStatus = "Connect Pixel Phone or use Wi-Fi OTA"
+                                            showWristFeedback("Connect Phone First")
+                                        }
                                     }
                                 },
-                                label = { Text("📱", fontSize = 10.sp) },
-                                colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 8. Built-In Watch OTA Auto-Updater (Direct Wi-Fi/LTE + Phone Bluetooth Relay)
-            item {
-                val canInstall = WatchOtaUpdater.canInstallPackages(context)
-                WatchDeckCard(
-                    eyebrow = "⬇ WATCH OTA AUTO-UPDATER",
-                    accent = WatchCopper,
-                ) {
-                    Text(
-                        text = if (watchOtaDownloading) {
-                            "Downloading ($watchOtaProgress%)..."
-                        } else if (watchOtaChecking) {
-                            "Checking GitHub Releases..."
-                        } else {
-                            watchOtaStatus
-                        },
-                        fontSize = 10.sp,
-                        color = if (watchLatestRelease?.isNewer == true || readyStagedFile != null) WatchEmerald else WatchTextPrimary,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        CompactChip(
-                            onClick = {
-                                WatchHaptics.tick(context)
-                                val rel = watchLatestRelease
-                                if (readyStagedFile != null) {
-                                    WatchOtaUpdater.commitApkViaPackageInstaller(context, readyStagedFile)
-                                } else if (rel != null && rel.isNewer && rel.watchApkDownloadUrl.isNotBlank()) {
-                                    startWatchApkDownloadAndInstall(rel.watchApkDownloadUrl, rel.tagName)
-                                } else {
-                                    runWatchOtaCheck(silentIfCurrent = false)
-                                }
-                            },
-                            label = {
-                                Text(
-                                    text = if (readyStagedFile != null || watchLatestRelease?.isNewer == true) {
-                                        "⬇ Install"
-                                    } else {
-                                        "Wi-Fi OTA"
-                                    },
-                                    fontSize = 10.sp,
-                                )
-                            },
-                            colors = ChipDefaults.primaryChipColors(backgroundColor = WatchEmerald, contentColor = Color.Black),
-                            modifier = Modifier.weight(1f),
-                        )
-                        CompactChip(
-                            onClick = {
-                                WatchHaptics.tick(context)
-                                scope.launch {
-                                    val sent = WatchStoreAndSync.sendCommandToPhone(
-                                        context,
-                                        JSONObject().put("action", "REQUEST_BLUETOOTH_OTA"),
-                                    )
-                                    if (sent) {
-                                        watchOtaStatus = "Pixel streaming Watch OTA via BT..."
-                                        showWristFeedback("Phone Relaying OTA...")
-                                    } else {
-                                        watchOtaStatus = "Connect Pixel Phone or use Wi-Fi OTA"
-                                        showWristFeedback("Connect Phone First")
-                                    }
-                                }
-                            },
-                            label = { Text("Phone BT", fontSize = 10.sp) },
-                            colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        CompactChip(
-                            onClick = {
-                                WatchHaptics.tick(context)
-                                val nextVal = !watchAutoCheck
-                                watchAutoCheck = nextVal
-                                watchAutoPrompt = nextVal
-                                WatchOtaUpdater.setAutoCheckEnabled(context, nextVal)
-                                WatchOtaUpdater.setAutoPromptInstallEnabled(context, nextVal)
-                                showWristFeedback(if (nextVal) "Auto-OTA: ON ✓" else "Auto-OTA: Manual")
-                            },
-                            label = {
-                                Text(
-                                    text = if (watchAutoCheck) "Auto: ON ✓" else "Auto: OFF",
-                                    fontSize = 10.sp,
-                                )
-                            },
-                            colors = ChipDefaults.secondaryChipColors(
-                                backgroundColor = if (watchAutoCheck) WatchCopper else WatchSurfaceHigh,
-                                contentColor = if (watchAutoCheck) Color.Black else WatchTextPrimary,
-                            ),
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (!canInstall) {
-                            CompactChip(
-                                onClick = {
-                                    WatchHaptics.tick(context)
-                                    WatchOtaUpdater.openUnknownSourcesSettings(context)
-                                },
-                                label = { Text("Allow APK", fontSize = 10.sp) },
+                                label = { Text("Phone BT", fontSize = 10.sp) },
                                 colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
                                 modifier = Modifier.weight(1f),
                             )
+                        }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            CompactChip(
+                                onClick = {
+                                    WatchHaptics.tick(context)
+                                    val nextVal = !watchAutoCheck
+                                    watchAutoCheck = nextVal
+                                    watchAutoPrompt = nextVal
+                                    WatchOtaUpdater.setAutoCheckEnabled(context, nextVal)
+                                    WatchOtaUpdater.setAutoPromptInstallEnabled(context, nextVal)
+                                    showWristFeedback(if (nextVal) "Auto-OTA: ON ✓" else "Auto-OTA: Manual")
+                                },
+                                label = {
+                                    Text(
+                                        text = if (watchAutoCheck) "Auto: ON ✓" else "Auto: OFF",
+                                        fontSize = 10.sp,
+                                    )
+                                },
+                                colors = ChipDefaults.secondaryChipColors(
+                                    backgroundColor = if (watchAutoCheck) WatchCopper else WatchSurfaceHigh,
+                                    contentColor = if (watchAutoCheck) Color.Black else WatchTextPrimary,
+                                ),
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (!canInstall) {
+                                CompactChip(
+                                    onClick = {
+                                        WatchHaptics.tick(context)
+                                        WatchOtaUpdater.openUnknownSourcesSettings(context)
+                                    },
+                                    label = { Text("Allow APK", fontSize = 10.sp) },
+                                    colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
                         }
                     }
                 }

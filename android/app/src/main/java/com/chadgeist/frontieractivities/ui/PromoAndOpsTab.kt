@@ -263,7 +263,7 @@ fun PromoAndOpsTab(
 }
 
 @Composable
-private fun AmbassadorPromoSection(
+internal fun AmbassadorPromoSection(
     state: ActivitiesHubState,
     activities: List<DistrictActivity>,
     onUpdateState: (ActivitiesHubState) -> Unit,
@@ -604,7 +604,7 @@ private fun AmbassadorPromoSection(
 }
 
 @Composable
-private fun FirstAidJudgeSection(
+internal fun FirstAidJudgeSection(
     state: ActivitiesHubState,
     stopwatchRunning: Boolean,
     remainingSec: Int,
@@ -1377,7 +1377,7 @@ private fun RubricSliderRow(
 }
 
 @Composable
-private fun DerbyAndCheckInSection(
+internal fun DerbyAndCheckInSection(
     state: ActivitiesHubState,
     onUpdateState: (ActivitiesHubState) -> Unit,
     onShowToast: (String) -> Unit,
@@ -2088,7 +2088,7 @@ private fun DerbyAndCheckInSection(
 }
 
 @Composable
-private fun DayCampOpsSection(
+internal fun DayCampOpsSection(
     state: ActivitiesHubState,
     onUpdateState: (ActivitiesHubState) -> Unit,
     onShowToast: (String) -> Unit,
@@ -2214,7 +2214,7 @@ private fun DayCampOpsSection(
 }
 
 @Composable
-private fun GearTotesSection(
+internal fun GearTotesSection(
     state: ActivitiesHubState,
     onUpdateState: (ActivitiesHubState) -> Unit,
     onShowToast: (String) -> Unit,
@@ -2455,7 +2455,7 @@ private fun GearTotesSection(
 }
 
 @Composable
-private fun StationRotationSection(
+internal fun StationRotationSection(
     state: ActivitiesHubState,
     onUpdateState: (ActivitiesHubState) -> Unit,
     onShowToast: (String) -> Unit,

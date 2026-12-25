@@ -56,39 +56,39 @@ class WatchStoreCodecTest {
     fun watchOtaParserSelectsPixelWatch4AssetAndNeverPhoneApk() {
         val sampleGithubJson = """
             {
-              "tag_name": "v7.0.0",
-              "html_url": "https://github.com/geisty3-design/frontier-activities-hub/releases/tag/v7.0.0",
-              "body": "v7.0.0 Wrist Tactical Radio Dispatch, Klondike Sled Stopwatch & All 8 Flagship Upgrades",
+              "tag_name": "v7.1.0",
+              "html_url": "https://github.com/geisty3-design/frontier-activities-hub/releases/tag/v7.1.0",
+              "body": "v7.1.0 Decluttered 5-Organization Sections across Pixel Phone, Pixel Watch 4, and Web HQ",
               "assets": [
                 {
                   "name": "FrontierActivitiesHub-pixel10.apk",
-                  "browser_download_url": "https://github.com/geisty3-design/frontier-activities-hub/releases/download/v7.0.0/FrontierActivitiesHub-pixel10.apk"
+                  "browser_download_url": "https://github.com/geisty3-design/frontier-activities-hub/releases/download/v7.1.0/FrontierActivitiesHub-pixel10.apk"
                 },
                 {
                   "name": "FrontierActivitiesHub-pixelwatch4.apk",
-                  "browser_download_url": "https://github.com/geisty3-design/frontier-activities-hub/releases/download/v7.0.0/FrontierActivitiesHub-pixelwatch4.apk"
+                  "browser_download_url": "https://github.com/geisty3-design/frontier-activities-hub/releases/download/v7.1.0/FrontierActivitiesHub-pixelwatch4.apk"
                 },
                 {
                   "name": "FrontierActivitiesHub.aab",
-                  "browser_download_url": "https://github.com/geisty3-design/frontier-activities-hub/releases/download/v7.0.0/FrontierActivitiesHub.aab"
+                  "browser_download_url": "https://github.com/geisty3-design/frontier-activities-hub/releases/download/v7.1.0/FrontierActivitiesHub.aab"
                 },
                 {
                   "name": "FrontierActivitiesHub-wear.aab",
-                  "browser_download_url": "https://github.com/geisty3-design/frontier-activities-hub/releases/download/v7.0.0/FrontierActivitiesHub-wear.aab"
+                  "browser_download_url": "https://github.com/geisty3-design/frontier-activities-hub/releases/download/v7.1.0/FrontierActivitiesHub-wear.aab"
                 }
               ]
             }
         """.trimIndent()
 
-        val updateFrom610 = WatchOtaUpdater.parseWatchReleaseFromGithubJson(sampleGithubJson, currentVersion = "6.1.0")
-        assertEquals("v7.0.0", updateFrom610.tagName)
-        assertEquals("7.0.0", updateFrom610.versionClean)
-        assertTrue(updateFrom610.isNewer)
-        assertTrue(updateFrom610.watchApkDownloadUrl.endsWith("FrontierActivitiesHub-pixelwatch4.apk"))
-        assertFalse(updateFrom610.watchApkDownloadUrl.contains("pixel10.apk"))
+        val updateFrom700 = WatchOtaUpdater.parseWatchReleaseFromGithubJson(sampleGithubJson, currentVersion = "7.0.0")
+        assertEquals("v7.1.0", updateFrom700.tagName)
+        assertEquals("7.1.0", updateFrom700.versionClean)
+        assertTrue(updateFrom700.isNewer)
+        assertTrue(updateFrom700.watchApkDownloadUrl.endsWith("FrontierActivitiesHub-pixelwatch4.apk"))
+        assertFalse(updateFrom700.watchApkDownloadUrl.contains("pixel10.apk"))
 
-        val currentOn700 = WatchOtaUpdater.parseWatchReleaseFromGithubJson(sampleGithubJson, currentVersion = "7.0.0")
-        assertFalse(currentOn700.isNewer)
+        val currentOn710 = WatchOtaUpdater.parseWatchReleaseFromGithubJson(sampleGithubJson, currentVersion = "7.1.0")
+        assertFalse(currentOn710.isNewer)
 
         val snapV7 = WatchStoreAndSync.defaultSnapshot(LocalDate.of(2026, 12, 25)).copy(
             klondikeSummary = "#1 Troop 358 • Raven Patrol (95 pts)",

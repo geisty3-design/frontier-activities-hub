@@ -31,6 +31,7 @@ fun TeamTab(
     onShowToast: (String) -> Unit,
     openAddMemberOnLaunch: Boolean = false,
     onConsumeAddMemberLaunch: () -> Unit = {},
+    organizationScope: String = "ALL",
 ) {
     val context = LocalContext.current
     var trackFilter by remember { mutableStateOf("ALL") }
@@ -59,19 +60,22 @@ fun TeamTab(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        PhotographicStageCard(
-            photoResId = R.drawable.photo_trail_bridge,
-            eyebrow = "Ad-Hoc Activities Support Team",
-            title = "Recruit, Brief & Appoint Team",
-            subtitle = "3 Focus Tracks: Cub Scout Events (3) • Scouts BSA First Aid Meet • District Day Camp Support",
-            stats = listOf(
-                "Cubs Track" to "$cubCount",
-                "First Aid Track" to "$bsaCount",
-                "Day Camp" to "$dcCount",
-                "Appointed" to "$appointedCount/${state.teamMembers.size}",
-            ),
-        )
+        if (organizationScope == "ALL") {
+            PhotographicStageCard(
+                photoResId = R.drawable.photo_trail_bridge,
+                eyebrow = "Ad-Hoc Activities Support Team",
+                title = "Recruit, Brief & Appoint Team",
+                subtitle = "3 Focus Tracks: Cub Scout Events (3) • Scouts BSA First Aid Meet • District Day Camp Support",
+                stats = listOf(
+                    "Cubs Track" to "$cubCount",
+                    "First Aid Track" to "$bsaCount",
+                    "Day Camp" to "$dcCount",
+                    "Appointed" to "$appointedCount/${state.teamMembers.size}",
+                ),
+            )
+        }
 
+        if (organizationScope == "ALL" || organizationScope == "SUPPORT_TEAM") {
         // v7.0.0 Zero-Login Volunteer Self-Signup & Station Shift Board (?volunteerBoard=<CODE>)
         V700VolunteerShiftBoardCard(
             state = state,
@@ -392,15 +396,20 @@ fun TeamTab(
                 }
             }
         }
+        }
 
-        // Frontier District Leadership & Beaver Family Service Center Staff Directory
-        var directoryFilter by remember { mutableStateOf("ALL") }
+        // Organization-Scoped Leadership Directory (Frontier District Committee OR Beaver Family Service Center Staff)
+        val initialDirFilter = when (organizationScope) {
+            "DISTRICT_COMMITTEE" -> "FRONTIER"
+            "BEAVER_COUNCIL_STAFF" -> "COUNCIL"
+            else -> "ALL"
+        }
+        var directoryFilter by remember(organizationScope) { mutableStateOf(initialDirFilter) }
         var showAddContactDialog by remember { mutableStateOf(false) }
         val filteredContacts = remember(state.leadershipContacts, directoryFilter) {
             when (directoryFilter) {
                 "FRONTIER" -> state.leadershipContacts.filter {
-                    it.relationship.contains("Frontier", ignoreCase = true) ||
-                        it.roleTitle.contains("District", ignoreCase = true)
+                    it.relationship.contains("Frontier", ignoreCase = true)
                 }
                 "COUNCIL" -> state.leadershipContacts.filter {
                     it.relationship.contains("Beaver", ignoreCase = true) ||
@@ -411,109 +420,126 @@ fun TeamTab(
             }
         }
 
-        BentoCard {
-            SectionHeaderRow(
-                title = "Frontier District & Beaver Family Service Center",
-                subtitle = "Main Line (610) 926-3406 • Tap Call on any ext. to auto-pause & dial the extension.",
-                trailing = {
-                    AssistChip(
-                        onClick = { showAddContactDialog = true },
-                        label = { Text("+ Contact") },
-                    )
-                },
-            )
-
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                listOf(
-                    "ALL" to "All (${state.leadershipContacts.size})",
-                    "FRONTIER" to "Frontier District",
-                    "COUNCIL" to "Beaver Center Staff",
-                ).forEach { (key, lbl) ->
-                    FilterChip(
-                        selected = directoryFilter == key,
-                        onClick = { directoryFilter = key },
-                        label = { Text(lbl) },
-                    )
-                }
-                AssistChip(
-                    onClick = { FieldIntents.dialPhone(context, FieldIntents.BEAVER_SERVICE_CENTER_MAIN_PHONE) },
-                    leadingIcon = {
-                        Icon(Icons.Outlined.Call, contentDescription = null, modifier = Modifier.size(16.dp))
-                    },
-                    label = { Text("(610) 926-3406") },
-                )
+        if (organizationScope == "ALL" || organizationScope == "DISTRICT_COMMITTEE" || organizationScope == "BEAVER_COUNCIL_STAFF") {
+            val dirTitle = when (organizationScope) {
+                "DISTRICT_COMMITTEE" -> "Frontier District Key 3 & Committee Chairs"
+                "BEAVER_COUNCIL_STAFF" -> "Beaver Family Service Center Staff (Hawk Mountain Council)"
+                else -> "Frontier District & Beaver Family Service Center"
+            }
+            val dirSub = when (organizationScope) {
+                "DISTRICT_COMMITTEE" -> "Frontier District Key 3 & operating committee chairs — tap any role to call, text, email, or edit."
+                "BEAVER_COUNCIL_STAFF" -> "5027 Pottsville Pike, Reading, PA 19605 • (610) 926-3406 • Tap Call to auto-pause & dial any extension."
+                else -> "Main Line (610) 926-3406 • Tap Call on any ext. to auto-pause & dial the extension."
             }
 
-            filteredContacts.forEach { contact ->
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { editingLeader = contact },
-                ) {
+            BentoCard {
+                SectionHeaderRow(
+                    title = dirTitle,
+                    subtitle = dirSub,
+                    trailing = {
+                        AssistChip(
+                            onClick = { showAddContactDialog = true },
+                            label = { Text("+ Contact") },
+                        )
+                    },
+                )
+
+                if (organizationScope != "DISTRICT_COMMITTEE") {
                     Row(
-                        modifier = Modifier.padding(14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(
-                                text = contact.roleTitle,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Copper400,
-                            )
-                            Text(
-                                text = contact.personName.ifBlank { "+ Tap to assign name" },
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = if (contact.personName.isNotBlank()) {
-                                    MaterialTheme.colorScheme.onSurface
-                                } else {
-                                    EmeraldAccent
-                                },
-                            )
-                            if (contact.phone.isNotBlank()) {
-                                Text(
-                                    text = contact.phone,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = EmeraldAccent,
-                                )
-                            }
-                            if (contact.notes.isNotBlank()) {
-                                Text(
-                                    text = contact.notes,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        if (organizationScope == "ALL") {
+                            listOf(
+                                "ALL" to "All (${state.leadershipContacts.size})",
+                                "FRONTIER" to "Frontier District",
+                                "COUNCIL" to "Beaver Center Staff",
+                            ).forEach { (key, lbl) ->
+                                FilterChip(
+                                    selected = directoryFilter == key,
+                                    onClick = { directoryFilter = key },
+                                    label = { Text(lbl) },
                                 )
                             }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            if (contact.phone.isNotBlank()) {
-                                IconButton(onClick = { FieldIntents.dialPhone(context, contact.phone) }) {
-                                    Icon(Icons.Outlined.Call, contentDescription = "Call ${contact.personName}")
+                        AssistChip(
+                            onClick = { FieldIntents.dialPhone(context, FieldIntents.BEAVER_SERVICE_CENTER_MAIN_PHONE) },
+                            leadingIcon = {
+                                Icon(Icons.Outlined.Call, contentDescription = null, modifier = Modifier.size(16.dp))
+                            },
+                            label = { Text("Main Line (610) 926-3406") },
+                        )
+                    }
+                }
+
+                filteredContacts.forEach { contact ->
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { editingLeader = contact },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(
+                                    text = contact.roleTitle,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Copper400,
+                                )
+                                Text(
+                                    text = contact.personName.ifBlank { "+ Tap to assign name" },
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (contact.personName.isNotBlank()) {
+                                        MaterialTheme.colorScheme.onSurface
+                                    } else {
+                                        EmeraldAccent
+                                    },
+                                )
+                                if (contact.phone.isNotBlank()) {
+                                    Text(
+                                        text = contact.phone,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = EmeraldAccent,
+                                    )
                                 }
-                                if (!FieldIntents.hasExtension(contact.phone)) {
-                                    IconButton(onClick = { FieldIntents.sendSms(context, contact.phone, "") }) {
-                                        Icon(Icons.Outlined.Sms, contentDescription = "Text ${contact.personName}")
-                                    }
+                                if (contact.notes.isNotBlank()) {
+                                    Text(
+                                        text = contact.notes,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
                             }
-                            if (contact.email.isNotBlank()) {
-                                IconButton(
-                                    onClick = {
-                                        FieldIntents.sendEmail(
-                                            context,
-                                            contact.email,
-                                            "Frontier District Activities Update",
-                                            "",
-                                        )
-                                    },
-                                ) {
-                                    Icon(Icons.Outlined.Email, contentDescription = "Email ${contact.personName}")
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                if (contact.phone.isNotBlank()) {
+                                    IconButton(onClick = { FieldIntents.dialPhone(context, contact.phone) }) {
+                                        Icon(Icons.Outlined.Call, contentDescription = "Call ${contact.personName}")
+                                    }
+                                    if (!FieldIntents.hasExtension(contact.phone)) {
+                                        IconButton(onClick = { FieldIntents.sendSms(context, contact.phone, "") }) {
+                                            Icon(Icons.Outlined.Sms, contentDescription = "Text ${contact.personName}")
+                                        }
+                                    }
+                                }
+                                if (contact.email.isNotBlank()) {
+                                    IconButton(
+                                        onClick = {
+                                            FieldIntents.sendEmail(
+                                                context,
+                                                contact.email,
+                                                "Frontier District Activities Update",
+                                                "",
+                                            )
+                                        },
+                                    ) {
+                                        Icon(Icons.Outlined.Email, contentDescription = "Email ${contact.personName}")
+                                    }
                                 }
                             }
                         }
@@ -526,7 +552,12 @@ fun TeamTab(
             var newRole by remember { mutableStateOf("") }
             var newPerson by remember { mutableStateOf("") }
             var newPhone by remember { mutableStateOf("") }
-            var newGroup by remember { mutableStateOf("Frontier District Leadership") }
+            val defaultGroup = if (organizationScope == "BEAVER_COUNCIL_STAFF") {
+                "Beaver Family Service Center Staff"
+            } else {
+                "Frontier District Leadership"
+            }
+            var newGroup by remember(organizationScope) { mutableStateOf(defaultGroup) }
             var newNotes by remember { mutableStateOf("") }
 
             AlertDialog(

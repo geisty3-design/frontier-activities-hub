@@ -8,6 +8,19 @@ Built for **Chad D. Geist** (`BSA ID: 14690091`) • **Frontier District, Hawk M
 
 ---
 
+## What's New in v7.1.0 — Decluttered 5-Organization Workspace Architecture (Pixel Phone, Pixel Watch 4 & Web HQ)
+
+Separates every Scouting organization into its own crisp, uncluttered workspace so nothing feels crowded on your Pixel phone, your Pixel Watch 4 rotary crown, or the live Web HQ:
+
+1. **🏕️ Cub Scouts (`Packs` Only):** Isolates the 3 yearly Cub Scout events (`Cub Scout Fall Event`, `District Pinewood Derby`, `Cub Scout Spring Event`) and **Frontier Cub Packs** (`Pack 307`, `333`, `358`, `585`) from Scouts BSA Troops, with focused 1-at-a-time sub-drawers for Pinewood Derby Perfect-N racing, Spring Regatta / Space Rocket / Fishing brackets, Den Rotation Matrix, and Cub Promo.
+2. **⚜️ Scouts BSA (`Troops` Only):** Isolates the **Fall First Aid Meet**, **Klondike Derby & Camporee**, **12 Sealed Medical Scenarios**, and **Frontier Scouts BSA Troops** (`Troop 358`, `585`, `377`) from Cub Packs.
+3. **☀️ District Day Camp:** Dedicated home for Summer Day Camp support, supplemental station & volunteer role commitments with the District Day Camp Lead, Camp Hospitality & 5-Gal Water Igloo Hydration Calculator, and Camp Station Rotation Bell Matrix.
+4. **🧭 Frontier District Committee & Support Team:** Strictly separates **Frontier District Key 3 & Committee Chairs** (`Randy Michael Harders`, `Abby Rose Wertman`, `Andrew Rimby`, `Mandy Diana Hinkel`, `Chad Geist`, `Rudolph Clay Mayrhofer`, `Dudley Edward Snyder`, `Elizabeth Jane Witters`, `Andrew Clifford Heizmann`) from Beaver Service Center staff, alongside Volunteer Self-Signup QR (`?volunteerBoard=<CODE>`), Ad-Hoc Support Team, 2nd-Wed Roundtable (with separated Pack vs. Troop outreach nudges), Two-Way Unit Leader Live Board (`?eventBoard=<CODE>`), Tactical Radio Dispatch, Venues/GPS, and `Frontier Fieldhouse` Sync.
+5. **🦅 Hawk Mountain Council & Beaver Family Service Center:** Dedicated home for **Beaver Family Service Center Staff (`(610) 926-3406` extensions)**, the **18-Month Council Activities Date-Lock Radar (`2027 → 2028+`)**, **Scout Shop Procurement Vault (`Victoria Krott ext. 1210`)**, **Accounting Receipt & Closeout Ledger (`Linda Preston ext. 1212` + Offline Camera OCR)**, **Zero-PII Council Safety Log (`Abby Rose Wertman ext. 1233`)**, and the **5-Section Master Council Binder Publisher** (Google Docs / Drive & PDF).
+6. **Pixel Watch 4 Organization Wrist Filter (`v7.1.0`):** New top-of-wrist 5-Organization Selector (`🏕️ Cubs`, `⚜️ BSA`, `☀️ Camp`, `🧭 Dist`, `🦅 HMC`, `✦ All`) so spinning the crown shows only the 2–3 cards for your active organization (while automatically pinning any active 30m GTSS Weather Hold alert at the top).
+
+---
+
 ## What's New in v7.0.0 — Volunteer Shift Self-Signup QR, Klondike & Spring Regatta Engines, Two-Way Unit Gate/AAR, Offline Receipt OCR, Watch Tactical Radio & Frontier Fieldhouse Sync
 
 1. **Zero-Login Volunteer Self-Signup & Station Shift Board (`?volunteerBoard=<CODE>`):** Broadcast open event-day shifts (`HQ Check-In`, `5.00 oz Scale Inspector`, `First Aid Judge`, `Shooting Sports Rangemaster`, `Health Officer`, `Hospitality`) with zero login wall and zero PII (`allow list: if false`). Parents, Scouters, and EMTs scan 1 QR, sign in with Google to submit a private shift claim (`shiftClaims/{claimId}` visible only to the board owner & claimant), and appear in your Pixel & Web inbox for **1-tap `Approve into Support Team`**.
