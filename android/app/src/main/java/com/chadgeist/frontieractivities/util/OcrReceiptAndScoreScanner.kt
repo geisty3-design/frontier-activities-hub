@@ -40,13 +40,15 @@ data class ParsedScorecardOcr(
 object OcrReceiptAndScoreScanner {
 
     private val totalKeywordRegex = Regex(
-        """(?i)\b(grand\s*total|amount\s*due|balance\s*due|total\s*due|order\s*total|sale\s*total|total)\b[^0-9$\n]{0,18}\$?\s*([0-9]{1,5}\.[0-9]{2})\b"""
+        """(?i)\b(grand\s*total|amount\s*due|balance\s*due|total\s*due|order\s*total|sale\s*total|total)\b[^0-9$\n]{0,36}\$?\s*([0-9]{1,5}\.[0-9]{2})\b"""
     )
     private val subtotalIgnoreRegex = Regex("""(?i)\b(sub\s*total|subtotal|tax|change|tender|savings|discount)\b""")
     private val anyCurrencyRegex = Regex("""\$?\s*([0-9]{1,5}\.[0-9]{2})\b""")
     private val isoDateRegex = Regex("""\b(20[2-3][0-9])[-/](0?[1-9]|1[0-2])[-/](0?[1-9]|[12][0-9]|3[01])\b""")
     private val usDateRegex = Regex("""\b(0?[1-9]|1[0-2])[/-](0?[1-9]|[12][0-9]|3[01])[/-](20[2-3][0-9]|[2-3][0-9])\b""")
-    private val refRegex = Regex("""(?i)\b(?:inv|invoice|rcpt|receipt|order|trans|trn|auth|ref)\s*[#:]?\s*([A-Z0-9-]{3,16})\b""")
+    private val refRegex = Regex(
+        """(?i)\b(?:invoice|inv|receipt|rcpt|order|trans|trn|auth|ref)\b\s*(?:no\.?|num|number)?\s*[#:.]?\s*([A-Z0-9-]*[0-9][A-Z0-9-]*)\b"""
+    )
     private val laneElapsedRegex = Regex("""\b([2-6]\.[0-9]{3})\b""")
     private val unitRegex = Regex("""(?i)\b(Pack|Troop)\s*#?\s*([0-9]{1,4})\b""")
 
