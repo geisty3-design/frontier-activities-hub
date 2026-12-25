@@ -38,7 +38,7 @@ fun MeetingsAndReportsTab(
     val context = LocalContext.current
     var selectedCadence by remember(organizationScope) {
         mutableStateOf(
-            if (organizationScope == "DISTRICT_ROUNDTABLE") MeetingCadence.FRONTIER_DISTRICT_RT
+            if (organizationScope == "DISTRICT_ROUNDTABLE") MeetingCadence.DISTRICT_RT
             else MeetingCadence.COUNCIL_ACTIVITIES
         )
     }
