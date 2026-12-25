@@ -21,6 +21,7 @@ data class ReleaseUpdateInfo(
     val apkDownloadUrl: String,
     val htmlUrl: String,
     val isNewer: Boolean,
+    val watchApkDownloadUrl: String = "",
 )
 
 object AppUpdater {
@@ -122,14 +123,21 @@ object AppUpdater {
         val htmlUrl = json.optString("html_url", "https://github.com/$cleanedRepo/releases")
 
         var apkUrl = ""
+        var watchApkUrl = ""
         val assets = json.optJSONArray("assets")
         if (assets != null) {
             for (i in 0 until assets.length()) {
                 val asset = assets.optJSONObject(i) ?: continue
                 val name = asset.optString("name", "")
-                if (name.endsWith(".apk", ignoreCase = true)) {
-                    apkUrl = asset.optString("browser_download_url", "")
-                    break
+                if (!name.endsWith(".apk", ignoreCase = true)) continue
+                val dl = asset.optString("browser_download_url", "")
+                val isWatchAsset = name.contains("watch", ignoreCase = true) || name.contains("wear", ignoreCase = true)
+                if (isWatchAsset) {
+                    if (watchApkUrl.isBlank()) watchApkUrl = dl
+                } else {
+                    if (apkUrl.isBlank() || name.contains("pixel10", ignoreCase = true)) {
+                        apkUrl = dl
+                    }
                 }
             }
         }
@@ -141,6 +149,7 @@ object AppUpdater {
             apkDownloadUrl = apkUrl,
             htmlUrl = htmlUrl,
             isNewer = isRemoteVersionNewer(remoteVer, currentVersion),
+            watchApkDownloadUrl = watchApkUrl,
         )
     }
 

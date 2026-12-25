@@ -1,4 +1,4 @@
-const CACHE_NAME = 'frontier-activities-hub-v5.0.0';
+const CACHE_NAME = 'frontier-activities-hub-v6.0.0';
 const ASSETS = ['/', '/index.html', '/styles.css', '/app.js', '/icon.svg', '/manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {

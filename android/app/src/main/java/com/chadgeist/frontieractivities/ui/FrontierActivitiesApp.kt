@@ -1144,6 +1144,105 @@ private fun SettingsAndVaultSheet(
             }
         }
 
+        // Native Pixel Watch 4 Companion (Two-Way Bluetooth Wearable Data Layer Sync)
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            val watchCtx = LocalContext.current
+            val watchScope = rememberCoroutineScope()
+            var connectedWatches by remember {
+                mutableStateOf<List<com.chadgeist.frontieractivities.wearsync.ConnectedWatchNode>>(emptyList())
+            }
+            var watchSyncMsg by remember { mutableStateOf("") }
+
+            LaunchedEffect(Unit) {
+                connectedWatches = com.chadgeist.frontieractivities.wearsync.PhoneWearSyncManager.listConnectedWatches(watchCtx)
+            }
+
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Pixel Watch 4 Companion (Wear OS)",
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    StatusPill(
+                        label = if (connectedWatches.isNotEmpty()) {
+                            "${connectedWatches.first().displayName} Connected"
+                        } else {
+                            "Ready to Pair"
+                        },
+                        tone = if (connectedWatches.isNotEmpty()) HorizonVerdictTone.GOOD else HorizonVerdictTone.NEUTRAL,
+                    )
+                }
+                Text(
+                    text = "Two-way offline Bluetooth sync for remote Bluetooth PA voice triggers, First Aid & Rotation wrist timers, Pinewood On-Track/On-Deck heats, 30m Weather Hold, Gate Headcount Clicker, Watch Tile & Complication.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (watchSyncMsg.isNotBlank()) {
+                    Text(
+                        text = watchSyncMsg,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = EmeraldAccent,
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            watchScope.launch {
+                                connectedWatches = com.chadgeist.frontieractivities.wearsync.PhoneWearSyncManager.listConnectedWatches(watchCtx)
+                                val count = com.chadgeist.frontieractivities.wearsync.PhoneWearSyncManager.pushSnapshotToWear(watchCtx, state)
+                                watchSyncMsg = if (count > 0) {
+                                    "Pushed live snapshot to $count connected watch(es)!"
+                                } else {
+                                    "Queued snapshot in Wearable Data Layer (install Watch APK on Pixel Watch 4)."
+                                }
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Sync Watch Now")
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            watchScope.launch {
+                                val count = com.chadgeist.frontieractivities.wearsync.PhoneWearSyncManager.sendPingToWear(watchCtx)
+                                watchSyncMsg = if (count > 0) {
+                                    "Sent wrist haptic ping to Pixel Watch 4!"
+                                } else {
+                                    "No nearby watch responded yet."
+                                }
+                            }
+                        },
+                    ) {
+                        Text("Ping Wrist")
+                    }
+                }
+                TextButton(
+                    onClick = {
+                        val watchApkUrl = latestRelease?.watchApkDownloadUrl?.ifBlank { null }
+                            ?: "https://github.com/geisty3-design/frontier-activities-hub/releases/latest/download/FrontierActivitiesHub-pixelwatch4.apk"
+                        val viewIntent = android.content.Intent(
+                            android.content.Intent.ACTION_VIEW,
+                            android.net.Uri.parse(watchApkUrl),
+                        ).apply { addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK) }
+                        runCatching { watchCtx.startActivity(viewIntent) }
+                    },
+                ) {
+                    Text("Download Pixel Watch 4 APK (FrontierActivitiesHub-pixelwatch4.apk)")
+                }
+            }
+        }
+
         // Offline Pixel Deadline Alerts & Lock-Screen Live Event Timer Card
         Surface(
             shape = RoundedCornerShape(20.dp),

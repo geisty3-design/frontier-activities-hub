@@ -1,7 +1,9 @@
 package com.chadgeist.frontieractivities
 
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -9,6 +11,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -16,6 +19,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
 import com.chadgeist.frontieractivities.data.ActivitiesRepository
 import com.chadgeist.frontieractivities.data.ActivitiesSeedAndCodec
 import com.chadgeist.frontieractivities.model.ActivitiesHubState
@@ -25,6 +29,7 @@ import com.chadgeist.frontieractivities.ui.FrontierActivitiesScreen
 import com.chadgeist.frontieractivities.ui.theme.FrontierActivitiesTheme
 import com.chadgeist.frontieractivities.util.AutopilotUpdateScheduler
 import com.chadgeist.frontieractivities.util.V300FieldSuite
+import com.chadgeist.frontieractivities.wearsync.PhoneWearSyncManager
 import com.chadgeist.frontieractivities.widget.ActivitiesWidgetProvider
 import kotlinx.coroutines.delay
 import java.time.LocalDate
@@ -73,11 +78,38 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
+            // Automatically push latest snapshot to paired Pixel Watch 4 over Bluetooth Wearable Data Layer
+            LaunchedEffect(appState.updatedAtEpochMs) {
+                PhoneWearSyncManager.pushSnapshotToWear(applicationContext, appState)
+            }
+
             var snapshots by mutableStateOf(repository.listSnapshots())
             var statusBanner by mutableStateOf<String?>(null)
             var themeMode by mutableStateOf(uiPrefs.getString("theme_mode", "ridge") ?: "ridge")
             var dynamicColor by mutableStateOf(uiPrefs.getBoolean("dynamic_color", false))
             val undoStack = remember { mutableStateListOf<ActivitiesHubState>() }
+
+            // Refresh phone UI immediately when a wrist command arrives from Pixel Watch 4
+            DisposableEffect(Unit) {
+                val receiver = object : BroadcastReceiver() {
+                    override fun onReceive(ctx: Context?, intent: Intent?) {
+                        appState = repository.loadState()
+                        val msg = intent?.getStringExtra("summary").orEmpty()
+                        if (msg.isNotBlank()) {
+                            statusBanner = msg
+                        }
+                    }
+                }
+                ContextCompat.registerReceiver(
+                    applicationContext,
+                    receiver,
+                    IntentFilter(PhoneWearSyncManager.ACTION_WATCH_STATE_UPDATED),
+                    ContextCompat.RECEIVER_NOT_EXPORTED,
+                )
+                onDispose {
+                    runCatching { applicationContext.unregisterReceiver(receiver) }
+                }
+            }
 
             // Handle frontieractivities://auth deep-link return from Web Companion Google Sign-In
             LaunchedEffect(incomingAuthUri) {

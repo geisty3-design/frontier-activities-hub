@@ -1,0 +1,411 @@
+package com.chadgeist.frontieractivities.wearsync
+
+import android.content.Context
+import android.content.Intent
+import com.chadgeist.frontieractivities.model.ActivitiesDomainLogic
+import com.chadgeist.frontieractivities.model.ActivitiesHubState
+import com.chadgeist.frontieractivities.util.FieldIntents
+import com.chadgeist.frontieractivities.util.V400CommandSuite
+import com.chadgeist.frontieractivities.util.V500CommandSuite
+import com.google.android.gms.wearable.PutDataMapRequest
+import com.google.android.gms.wearable.Wearable
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.LocalDate
+
+data class ConnectedWatchNode(
+    val id: String,
+    val displayName: String,
+    val isNearby: Boolean,
+)
+
+data class WatchCommandOutcome(
+    val updatedState: ActivitiesHubState,
+    val stateChanged: Boolean,
+    val paAnnouncementToSpeak: String? = null,
+    val phoneToDial: String? = null,
+    val summaryLabel: String = "",
+)
+
+object PhoneWearSyncManager {
+
+    const val PATH_WATCH_SNAPSHOT = "/frontier/watch_snapshot"
+    const val PATH_WATCH_SNAPSHOT_MSG = "/frontier/snapshot_push"
+    const val PATH_WATCH_CMD = "/frontier/cmd"
+    const val PATH_PHONE_PING = "/frontier/ping"
+    const val ACTION_WATCH_STATE_UPDATED = "com.chadgeist.frontieractivities.ACTION_WATCH_STATE_UPDATED"
+
+    /**
+     * Builds a compact, strictly zero-youth-PII wrist snapshot JSON (< 24 KB) for Pixel Watch 4
+     * covering Weather Hold, First Aid Meet clock & standings, Pinewood Derby On-Track/On-Deck heats,
+     * Station Rotation Bell period, Trailhead Gate Headcount Clicker, 2nd-Wed Roundtable, and Speed-Dial.
+     */
+    fun buildWatchSnapshotJson(
+        state: ActivitiesHubState,
+        today: LocalDate = LocalDate.now(),
+    ): String {
+        val yearActs = state.activities.filter { it.cycleYear == state.selectedCycleYear }
+        val rt = V500CommandSuite.computeRoundtableSchedule(today)
+        val faStandings = ActivitiesDomainLogic.computeMultiStationStandings(state.firstAidMeet)
+        val topPatrol = faStandings.firstOrNull()
+
+        val dc = state.derbyAndCheckIn
+        val derbyStandings = V400CommandSuite.computePerfectNDerbyStandings(dc.derbyCars, dc.perfectNHeats)
+        val pendingHeats = dc.perfectNHeats.filter { !it.completed }
+        val onTrack = pendingHeats.firstOrNull()
+        val onDeck = pendingHeats.getOrNull(1)
+        val topCar = derbyStandings.firstOrNull()
+
+        val slots = V400CommandSuite.generateStationRotationGrid(state.rotationConfig)
+        val activeSlot = slots.firstOrNull { it.periodNumber == state.rotationConfig.activePeriodNumber }
+            ?: slots.firstOrNull()
+
+        val root = JSONObject()
+        root.put("updatedAtEpochMs", state.updatedAtEpochMs)
+        root.put("selectedCycleYear", state.selectedCycleYear)
+        root.put("districtName", state.profile.districtName)
+        root.put("weatherHoldEpochMs", dc.lastWeatherHoldEpochMs)
+        root.put("nextRoundtableDate", rt.nextDate.toString())
+        root.put("daysUntilRoundtable", rt.daysUntil)
+        root.put(
+            "eventBoardCode",
+            if (state.publicEventBoard.isLive) state.publicEventBoard.boardCode else "",
+        )
+
+        root.put("firstAid", JSONObject().apply {
+            put("stationName", state.firstAidMeet.stationName)
+            put("scenarioTitle", state.firstAidMeet.activeScenarioTitle)
+            put("problemDurationSec", state.firstAidMeet.problemDurationSec)
+            put("rankedPatrolCount", faStandings.size)
+            put(
+                "topPatrolSummary",
+                if (topPatrol != null) {
+                    "#1 ${topPatrol.unitLabel} • ${topPatrol.patrolName} (${topPatrol.cumulativePoints} pts)"
+                } else {
+                    "No patrols scored yet"
+                }
+            )
+            put("liveRoomCode", if (state.firstAidMeet.liveRoom.isOpen) state.firstAidMeet.liveRoom.roomCode else "")
+        })
+
+        root.put("derby", JSONObject().apply {
+            put("carsPassed", maxOf(dc.carsPassedInspection, dc.derbyCars.count { it.passedInspection }))
+            put("heatsCompleted", dc.perfectNHeats.count { it.completed })
+            put("totalHeats", dc.perfectNHeats.size)
+            put("onTrackHeatNumber", onTrack?.heatNumber ?: 0)
+            put(
+                "onTrackLanes",
+                when {
+                    onTrack != null -> onTrack.lanes.joinToString(" • ") { "L${it.laneNumber} #${it.carNumber}" }
+                    dc.perfectNHeats.isNotEmpty() -> "All ${dc.perfectNHeats.size} heats complete"
+                    else -> "No Perfect-N heats queued"
+                }
+            )
+            put("onDeckHeatNumber", onDeck?.heatNumber ?: 0)
+            put(
+                "onDeckCars",
+                onDeck?.lanes?.joinToString(", ") { "#${it.carNumber}" }.orEmpty()
+            )
+            put(
+                "leaderSummary",
+                if (topCar != null) {
+                    "#1 Car #${topCar.carNumber} (${topCar.unitLabel}) • ${topCar.points} pts"
+                } else {
+                    "Awaiting first heat"
+                }
+            )
+        })
+
+        root.put("rotation", JSONObject().apply {
+            put("activePeriodNumber", activeSlot?.periodNumber ?: state.rotationConfig.activePeriodNumber)
+            put("totalPeriods", slots.size)
+            put("blockMinutes", state.rotationConfig.blockMinutes)
+            put("startClock", activeSlot?.startClock ?: state.rotationConfig.startClock)
+            put("endClock", activeSlot?.endClock ?: "")
+            put("assignments", JSONArray().apply {
+                activeSlot?.assignments?.forEach { (grp, st) ->
+                    put(JSONObject().put("group", grp).put("station", st))
+                }
+            })
+        })
+
+        root.put("activities", JSONArray().apply {
+            yearActs.forEach { act ->
+                put(JSONObject().apply {
+                    put("id", act.id)
+                    put("title", act.title)
+                    put("targetDate", act.targetDate)
+                    put("venue", act.venue)
+                    put("dateLockStatus", act.dateLockStatus)
+                    put("checkedInYouth", act.checkedInYouth)
+                    put("checkedInAdults", act.checkedInAdults)
+                })
+            }
+        })
+
+        val priorityContactIds = listOf(
+            "district-executive",
+            "hmc-camping-support",
+            "hmc-scout-shop-reg",
+            "hmc-accounting",
+            "hmc-ceo",
+            "district-commissioner",
+            "frontier-district-chair",
+            "district-vc-program",
+        )
+        val contactsById = state.leadershipContacts.associateBy { it.id }
+        root.put("speedDial", JSONArray().apply {
+            priorityContactIds.mapNotNull { contactsById[it] }
+                .filter { it.phone.isNotBlank() }
+                .forEach { c ->
+                    put(JSONObject().apply {
+                        put("name", c.personName.ifBlank { c.roleTitle })
+                        put("role", c.roleTitle)
+                        put("displayPhone", c.phone)
+                        put("dial", FieldIntents.formatDialablePhone(c.phone))
+                    })
+                }
+        })
+
+        return root.toString()
+    }
+
+    /**
+     * Pure deterministic reducer for incoming Pixel Watch 4 wrist commands.
+     */
+    fun applyWatchCommandToState(
+        state: ActivitiesHubState,
+        rawCommandJson: String,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ): WatchCommandOutcome {
+        val obj = runCatching { JSONObject(rawCommandJson) }.getOrElse {
+            return WatchCommandOutcome(state, stateChanged = false)
+        }
+        return when (obj.optString("action", "")) {
+            "REQUEST_SYNC" -> WatchCommandOutcome(
+                updatedState = state,
+                stateChanged = false,
+                summaryLabel = "Synced with Pixel Watch 4",
+            )
+
+            "TRIGGER_WEATHER_HOLD" -> {
+                val updated = state.copy(
+                    derbyAndCheckIn = state.derbyAndCheckIn.copy(lastWeatherHoldEpochMs = nowEpochMs)
+                )
+                val pa = if (obj.optBoolean("speakPa", false)) {
+                    V500CommandSuite.buildWeatherHoldPaAnnouncement()
+                } else null
+                WatchCommandOutcome(
+                    updatedState = updated,
+                    stateChanged = true,
+                    paAnnouncementToSpeak = pa,
+                    summaryLabel = "30m Weather Hold triggered from Pixel Watch 4",
+                )
+            }
+
+            "CLEAR_WEATHER_HOLD" -> {
+                val updated = state.copy(
+                    derbyAndCheckIn = state.derbyAndCheckIn.copy(lastWeatherHoldEpochMs = 0L)
+                )
+                WatchCommandOutcome(
+                    updatedState = updated,
+                    stateChanged = true,
+                    summaryLabel = "Cleared 30m Weather Hold from Pixel Watch 4",
+                )
+            }
+
+            "SPEAK_PA" -> {
+                val paKind = obj.optString("paKind", "DERBY_HEAT")
+                val slots = V400CommandSuite.generateStationRotationGrid(state.rotationConfig)
+                val activeSlot = slots.firstOrNull { it.periodNumber == state.rotationConfig.activePeriodNumber }
+                    ?: slots.firstOrNull()
+                val text = when (paKind) {
+                    "WEATHER_HOLD" -> V500CommandSuite.buildWeatherHoldPaAnnouncement()
+                    "FIRST_AID_START" -> V500CommandSuite.buildFirstAidPaAnnouncement(
+                        state.firstAidMeet.stationName,
+                        state.firstAidMeet.activeScenarioTitle,
+                        state.firstAidMeet.problemDurationSec,
+                    )
+                    "FIRST_AID_2MIN" -> V500CommandSuite.buildFirstAidPaAnnouncement(
+                        state.firstAidMeet.stationName,
+                        state.firstAidMeet.activeScenarioTitle,
+                        120,
+                    )
+                    "FIRST_AID_END" -> V500CommandSuite.buildFirstAidPaAnnouncement(
+                        state.firstAidMeet.stationName,
+                        state.firstAidMeet.activeScenarioTitle,
+                        0,
+                    )
+                    "ROTATION_BELL" -> V500CommandSuite.buildRotationBellPaAnnouncement(activeSlot)
+                    else -> V500CommandSuite.buildDerbyHeatPaAnnouncement(state.derbyAndCheckIn.perfectNHeats)
+                }
+                WatchCommandOutcome(
+                    updatedState = state,
+                    stateChanged = false,
+                    paAnnouncementToSpeak = text,
+                    summaryLabel = "Bluetooth PA voice announcement triggered from Pixel Watch 4",
+                )
+            }
+
+            "ADVANCE_ROTATION_PERIOD" -> {
+                val slots = V400CommandSuite.generateStationRotationGrid(state.rotationConfig)
+                if (slots.isEmpty()) return WatchCommandOutcome(state, stateChanged = false)
+                val nextP = (state.rotationConfig.activePeriodNumber % slots.size) + 1
+                val updatedCfg = state.rotationConfig.copy(activePeriodNumber = nextP)
+                val updated = state.copy(rotationConfig = updatedCfg)
+                val nextSlot = slots.firstOrNull { it.periodNumber == nextP }
+                val pa = if (obj.optBoolean("speakPa", false)) {
+                    V500CommandSuite.buildRotationBellPaAnnouncement(nextSlot)
+                } else null
+                WatchCommandOutcome(
+                    updatedState = updated,
+                    stateChanged = true,
+                    paAnnouncementToSpeak = pa,
+                    summaryLabel = "Advanced to Period $nextP from Pixel Watch 4",
+                )
+            }
+
+            "SET_FIRST_AID_DURATION" -> {
+                val sec = obj.optInt("durationSec", 720).coerceIn(300, 1800)
+                val updated = state.copy(
+                    firstAidMeet = state.firstAidMeet.copy(problemDurationSec = sec)
+                )
+                WatchCommandOutcome(
+                    updatedState = updated,
+                    stateChanged = true,
+                    summaryLabel = "Updated First Aid duration to ${sec / 60}m",
+                )
+            }
+
+            "COMPLETE_ACTIVE_DERBY_HEAT" -> {
+                val heats = state.derbyAndCheckIn.perfectNHeats
+                val active = heats.firstOrNull { !it.completed }
+                    ?: return WatchCommandOutcome(state, stateChanged = false)
+                val updatedHeats = heats.map { h ->
+                    if (h.heatNumber == active.heatNumber) {
+                        val filledLanes = if (h.lanes.all { it.finishPlace == 0 }) {
+                            h.lanes.map { ln -> ln.copy(finishPlace = ln.laneNumber) }
+                        } else h.lanes
+                        h.copy(lanes = filledLanes, completed = true)
+                    } else h
+                }
+                val doneCount = updatedHeats.count { it.completed }
+                val nextHeat = updatedHeats.firstOrNull { !it.completed }
+                val updated = state.copy(
+                    derbyAndCheckIn = state.derbyAndCheckIn.copy(
+                        perfectNHeats = updatedHeats,
+                        heatsCompleted = doneCount,
+                        currentHeatLabel = nextHeat?.let { "Perfect-N Heat #${it.heatNumber}" } ?: "Championship Complete",
+                    )
+                )
+                val pa = if (obj.optBoolean("speakPa", false)) {
+                    V500CommandSuite.buildDerbyHeatPaAnnouncement(updatedHeats)
+                } else null
+                WatchCommandOutcome(
+                    updatedState = updated,
+                    stateChanged = true,
+                    paAnnouncementToSpeak = pa,
+                    summaryLabel = "Completed Heat #${active.heatNumber} from Pixel Watch 4",
+                )
+            }
+
+            "ADJUST_HEADCOUNT" -> {
+                val targetId = obj.optString("activityId", "")
+                val youthDelta = obj.optInt("youthDelta", 0)
+                val adultDelta = obj.optInt("adultDelta", 0)
+                val target = state.activities.firstOrNull { it.id == targetId }
+                    ?: state.activities.firstOrNull { it.cycleYear == state.selectedCycleYear }
+                    ?: return WatchCommandOutcome(state, stateChanged = false)
+                val updatedActs = state.activities.map { a ->
+                    if (a.id == target.id) {
+                        a.copy(
+                            checkedInYouth = (a.checkedInYouth + youthDelta).coerceAtLeast(0),
+                            checkedInAdults = (a.checkedInAdults + adultDelta).coerceAtLeast(0),
+                        )
+                    } else a
+                }
+                WatchCommandOutcome(
+                    updatedState = state.copy(activities = updatedActs),
+                    stateChanged = true,
+                    summaryLabel = "Updated ${target.title} gate headcount from Pixel Watch 4",
+                )
+            }
+
+            "DIAL_ON_PHONE" -> {
+                val phone = obj.optString("phone", "").trim()
+                WatchCommandOutcome(
+                    updatedState = state,
+                    stateChanged = false,
+                    phoneToDial = phone.takeIf { it.isNotBlank() },
+                    summaryLabel = "Opening dialer from Pixel Watch 4",
+                )
+            }
+
+            else -> WatchCommandOutcome(state, stateChanged = false)
+        }
+    }
+
+    suspend fun listConnectedWatches(context: Context): List<ConnectedWatchNode> = withContext(Dispatchers.IO) {
+        runCatching {
+            val nodes = Wearable.getNodeClient(context.applicationContext).connectedNodes.await()
+            nodes.map { n ->
+                ConnectedWatchNode(
+                    id = n.id,
+                    displayName = n.displayName.ifBlank { "Pixel Watch" },
+                    isNearby = n.isNearby,
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun pushSnapshotToWear(context: Context, state: ActivitiesHubState): Int = withContext(Dispatchers.IO) {
+        runCatching {
+            val appCtx = context.applicationContext
+            val json = buildWatchSnapshotJson(state)
+            val bytes = json.toByteArray(Charsets.UTF_8)
+
+            // 1. Persist latest snapshot into Wearable DataClient so watch receives it even if asleep
+            val putReq = PutDataMapRequest.create(PATH_WATCH_SNAPSHOT).apply {
+                dataMap.putString("payload_json", json)
+                dataMap.putLong("ts", System.currentTimeMillis())
+            }.asPutDataRequest().setUrgent()
+            Wearable.getDataClient(appCtx).putDataItem(putReq).await()
+
+            // 2. Also send immediate MessageClient push to all connected watch nodes for instant UI refresh
+            val nodes = Wearable.getNodeClient(appCtx).connectedNodes.await()
+            nodes.forEach { node ->
+                runCatching {
+                    Wearable.getMessageClient(appCtx)
+                        .sendMessage(node.id, PATH_WATCH_SNAPSHOT_MSG, bytes)
+                        .await()
+                }
+            }
+            nodes.size
+        }.getOrDefault(0)
+    }
+
+    suspend fun sendPingToWear(context: Context): Int = withContext(Dispatchers.IO) {
+        runCatching {
+            val appCtx = context.applicationContext
+            val nodes = Wearable.getNodeClient(appCtx).connectedNodes.await()
+            val payload = " Frontier Activities Hub • Pixel 10 Connected!".toByteArray(Charsets.UTF_8)
+            nodes.forEach { node ->
+                Wearable.getMessageClient(appCtx)
+                    .sendMessage(node.id, PATH_PHONE_PING, payload)
+                    .await()
+            }
+            nodes.size
+        }.getOrDefault(0)
+    }
+
+    fun notifyLocalUiStateUpdated(context: Context, summary: String) {
+        val intent = Intent(ACTION_WATCH_STATE_UPDATED).apply {
+            setPackage(context.packageName)
+            putExtra("summary", summary)
+        }
+        context.sendBroadcast(intent)
+    }
+}

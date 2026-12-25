@@ -1,0 +1,1 @@
+-keep class com.chadgeist.frontieractivities.wear.** { *; }

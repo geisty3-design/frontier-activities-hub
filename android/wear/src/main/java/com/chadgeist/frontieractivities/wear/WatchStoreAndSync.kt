@@ -1,0 +1,518 @@
+package com.chadgeist.frontieractivities.wear
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import android.speech.tts.TextToSpeech
+import androidx.wear.tiles.TileService
+import androidx.wear.watchface.complications.datasource.ComplicationDataSourceUpdateRequester
+import com.chadgeist.frontieractivities.wear.complication.FrontierWatchComplicationService
+import com.chadgeist.frontieractivities.wear.tile.FrontierWatchTileService
+import com.google.android.gms.wearable.DataMapItem
+import com.google.android.gms.wearable.Wearable
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import java.time.temporal.TemporalAdjusters
+import java.util.Locale
+
+data class WatchActivityStub(
+    val id: String,
+    val title: String,
+    val targetDate: String,
+    val venue: String,
+    val dateLockStatus: String,
+    val checkedInYouth: Int,
+    val checkedInAdults: Int,
+)
+
+data class WatchSpeedDialEntry(
+    val name: String,
+    val role: String,
+    val displayPhone: String,
+    val dial: String,
+)
+
+data class WatchFirstAidStub(
+    val stationName: String = "Station 1",
+    val scenarioTitle: String = "1. Compound Tibia Fracture & Trail Shock",
+    val problemDurationSec: Int = 720,
+    val rankedPatrolCount: Int = 0,
+    val topPatrolSummary: String = "No patrols scored yet",
+    val liveRoomCode: String = "",
+)
+
+data class WatchDerbyStub(
+    val carsPassed: Int = 0,
+    val heatsCompleted: Int = 0,
+    val totalHeats: Int = 0,
+    val onTrackHeatNumber: Int = 0,
+    val onTrackLanes: String = "No Perfect-N heats queued",
+    val onDeckHeatNumber: Int = 0,
+    val onDeckCars: String = "",
+    val leaderSummary: String = "Awaiting first heat",
+)
+
+data class WatchRotationAssignment(
+    val group: String,
+    val station: String,
+)
+
+data class WatchRotationStub(
+    val activePeriodNumber: Int = 1,
+    val totalPeriods: Int = 6,
+    val blockMinutes: Int = 25,
+    val startClock: String = "9:45 AM",
+    val endClock: String = "10:10 AM",
+    val assignments: List<WatchRotationAssignment> = listOf(
+        WatchRotationAssignment("Pack 307", "Station 1: Archery Range"),
+        WatchRotationAssignment("Pack 333", "Station 2: BB / Slingshot"),
+        WatchRotationAssignment("Pack 358", "Station 3: Scoutcraft & Knots"),
+        WatchRotationAssignment("Pack 585", "Station 4: Nature & Trail Lore"),
+    ),
+)
+
+data class WatchSnapshot(
+    val updatedAtEpochMs: Long,
+    val selectedCycleYear: Int,
+    val districtName: String,
+    val weatherHoldEpochMs: Long,
+    val nextRoundtableDate: String,
+    val daysUntilRoundtable: Long,
+    val eventBoardCode: String,
+    val firstAid: WatchFirstAidStub,
+    val derby: WatchDerbyStub,
+    val rotation: WatchRotationStub,
+    val activities: List<WatchActivityStub>,
+    val speedDial: List<WatchSpeedDialEntry>,
+)
+
+object WatchStoreAndSync {
+
+    const val PATH_WATCH_SNAPSHOT = "/frontier/watch_snapshot"
+    const val PATH_WATCH_SNAPSHOT_MSG = "/frontier/snapshot_push"
+    const val PATH_WATCH_CMD = "/frontier/cmd"
+    const val PATH_PHONE_PING = "/frontier/ping"
+    const val ACTION_WEAR_SNAPSHOT_UPDATED = "com.chadgeist.frontieractivities.wear.ACTION_SNAPSHOT_UPDATED"
+
+    private const val PREFS_NAME = "frontier_watch4_store"
+    private const val KEY_SNAPSHOT_JSON = "snapshot_json_v1"
+
+    fun computeDefaultRoundtable(today: LocalDate = LocalDate.now()): Pair<String, Long> {
+        val thisMonthSecondWed = today.withDayOfMonth(1)
+            .with(TemporalAdjusters.dayOfWeekInMonth(2, DayOfWeek.WEDNESDAY))
+        val next = if (!thisMonthSecondWed.isBefore(today)) {
+            thisMonthSecondWed
+        } else {
+            today.plusMonths(1).withDayOfMonth(1)
+                .with(TemporalAdjusters.dayOfWeekInMonth(2, DayOfWeek.WEDNESDAY))
+        }
+        return next.toString() to ChronoUnit.DAYS.between(today, next)
+    }
+
+    fun defaultSnapshot(today: LocalDate = LocalDate.now()): WatchSnapshot {
+        val (rtDate, rtDays) = computeDefaultRoundtable(today)
+        return WatchSnapshot(
+            updatedAtEpochMs = 0L,
+            selectedCycleYear = 2027,
+            districtName = "Frontier District",
+            weatherHoldEpochMs = 0L,
+            nextRoundtableDate = rtDate,
+            daysUntilRoundtable = rtDays,
+            eventBoardCode = "",
+            firstAid = WatchFirstAidStub(),
+            derby = WatchDerbyStub(),
+            rotation = WatchRotationStub(),
+            activities = listOf(
+                WatchActivityStub("cub-fall-2027", "Cub Scout Fall Event", "", "HMSR", "NEEDS_DATE", 0, 0),
+                WatchActivityStub("cub-pinewood-2027", "District Pinewood Derby", "", "", "NEEDS_DATE", 0, 0),
+                WatchActivityStub("cub-spring-2027", "Cub Scout Spring Event", "", "", "NEEDS_DATE", 0, 0),
+                WatchActivityStub("bsa-first-aid-2027", "Scouts BSA First Aid Meet", "", "", "NEEDS_DATE", 0, 0),
+                WatchActivityStub("day-camp-ops-2027", "District Day Camp Ops", "", "", "DAY_CAMP_COUNCIL", 0, 0),
+            ),
+            speedDial = listOf(
+                WatchSpeedDialEntry("Abby Rose Wertman", "Frontier DE • ext. 1233", "(610) 926-3406 ext. 1233", "6109263406,1233"),
+                WatchSpeedDialEntry("Cole Mitchell", "HMSR & Camping • ext. 1218", "(610) 926-3406 ext. 1218", "6109263406,1218"),
+                WatchSpeedDialEntry("Victoria Krott", "Scout Shop / Reg • ext. 1210", "(610) 926-3406 ext. 1210", "6109263406,1210"),
+                WatchSpeedDialEntry("Linda Preston", "Accounting • ext. 1212", "(610) 926-3406 ext. 1212", "6109263406,1212"),
+                WatchSpeedDialEntry("Andrew Nam", "Scout Exec / Outdoor • ext. 1225", "(610) 926-3406 ext. 1225", "6109263406,1225"),
+            ),
+        )
+    }
+
+    fun decodeSnapshot(rawJson: String): WatchSnapshot {
+        val def = defaultSnapshot()
+        val root = runCatching { JSONObject(rawJson) }.getOrElse { return def }
+        val faObj = root.optJSONObject("firstAid")
+        val dbObj = root.optJSONObject("derby")
+        val rotObj = root.optJSONObject("rotation")
+
+        val rotAssigns = buildList {
+            val arr = rotObj?.optJSONArray("assignments")
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    add(
+                        WatchRotationAssignment(
+                            group = o.optString("group", ""),
+                            station = o.optString("station", ""),
+                        )
+                    )
+                }
+            }
+        }.ifEmpty { def.rotation.assignments }
+
+        val acts = buildList {
+            val arr = root.optJSONArray("activities")
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    add(
+                        WatchActivityStub(
+                            id = o.optString("id", "act-$i"),
+                            title = o.optString("title", "Frontier Activity"),
+                            targetDate = o.optString("targetDate", ""),
+                            venue = o.optString("venue", ""),
+                            dateLockStatus = o.optString("dateLockStatus", "NEEDS_DATE"),
+                            checkedInYouth = o.optInt("checkedInYouth", 0),
+                            checkedInAdults = o.optInt("checkedInAdults", 0),
+                        )
+                    )
+                }
+            }
+        }.ifEmpty { def.activities }
+
+        val dials = buildList {
+            val arr = root.optJSONArray("speedDial")
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    add(
+                        WatchSpeedDialEntry(
+                            name = o.optString("name", ""),
+                            role = o.optString("role", ""),
+                            displayPhone = o.optString("displayPhone", ""),
+                            dial = o.optString("dial", ""),
+                        )
+                    )
+                }
+            }
+        }.ifEmpty { def.speedDial }
+
+        return WatchSnapshot(
+            updatedAtEpochMs = root.optLong("updatedAtEpochMs", def.updatedAtEpochMs),
+            selectedCycleYear = root.optInt("selectedCycleYear", def.selectedCycleYear),
+            districtName = root.optString("districtName", def.districtName),
+            weatherHoldEpochMs = root.optLong("weatherHoldEpochMs", 0L),
+            nextRoundtableDate = root.optString("nextRoundtableDate", def.nextRoundtableDate),
+            daysUntilRoundtable = root.optLong("daysUntilRoundtable", def.daysUntilRoundtable),
+            eventBoardCode = root.optString("eventBoardCode", ""),
+            firstAid = if (faObj != null) {
+                WatchFirstAidStub(
+                    stationName = faObj.optString("stationName", def.firstAid.stationName),
+                    scenarioTitle = faObj.optString("scenarioTitle", def.firstAid.scenarioTitle),
+                    problemDurationSec = faObj.optInt("problemDurationSec", 720),
+                    rankedPatrolCount = faObj.optInt("rankedPatrolCount", 0),
+                    topPatrolSummary = faObj.optString("topPatrolSummary", def.firstAid.topPatrolSummary),
+                    liveRoomCode = faObj.optString("liveRoomCode", ""),
+                )
+            } else def.firstAid,
+            derby = if (dbObj != null) {
+                WatchDerbyStub(
+                    carsPassed = dbObj.optInt("carsPassed", 0),
+                    heatsCompleted = dbObj.optInt("heatsCompleted", 0),
+                    totalHeats = dbObj.optInt("totalHeats", 0),
+                    onTrackHeatNumber = dbObj.optInt("onTrackHeatNumber", 0),
+                    onTrackLanes = dbObj.optString("onTrackLanes", def.derby.onTrackLanes),
+                    onDeckHeatNumber = dbObj.optInt("onDeckHeatNumber", 0),
+                    onDeckCars = dbObj.optString("onDeckCars", ""),
+                    leaderSummary = dbObj.optString("leaderSummary", def.derby.leaderSummary),
+                )
+            } else def.derby,
+            rotation = if (rotObj != null) {
+                WatchRotationStub(
+                    activePeriodNumber = rotObj.optInt("activePeriodNumber", 1),
+                    totalPeriods = rotObj.optInt("totalPeriods", 6).coerceAtLeast(1),
+                    blockMinutes = rotObj.optInt("blockMinutes", 25).coerceIn(10, 90),
+                    startClock = rotObj.optString("startClock", "9:45 AM"),
+                    endClock = rotObj.optString("endClock", ""),
+                    assignments = rotAssigns,
+                )
+            } else def.rotation,
+            activities = acts,
+            speedDial = dials,
+        )
+    }
+
+    fun encodeSnapshot(s: WatchSnapshot): String = JSONObject().apply {
+        put("updatedAtEpochMs", s.updatedAtEpochMs)
+        put("selectedCycleYear", s.selectedCycleYear)
+        put("districtName", s.districtName)
+        put("weatherHoldEpochMs", s.weatherHoldEpochMs)
+        put("nextRoundtableDate", s.nextRoundtableDate)
+        put("daysUntilRoundtable", s.daysUntilRoundtable)
+        put("eventBoardCode", s.eventBoardCode)
+        put("firstAid", JSONObject().apply {
+            put("stationName", s.firstAid.stationName)
+            put("scenarioTitle", s.firstAid.scenarioTitle)
+            put("problemDurationSec", s.firstAid.problemDurationSec)
+            put("rankedPatrolCount", s.firstAid.rankedPatrolCount)
+            put("topPatrolSummary", s.firstAid.topPatrolSummary)
+            put("liveRoomCode", s.firstAid.liveRoomCode)
+        })
+        put("derby", JSONObject().apply {
+            put("carsPassed", s.derby.carsPassed)
+            put("heatsCompleted", s.derby.heatsCompleted)
+            put("totalHeats", s.derby.totalHeats)
+            put("onTrackHeatNumber", s.derby.onTrackHeatNumber)
+            put("onTrackLanes", s.derby.onTrackLanes)
+            put("onDeckHeatNumber", s.derby.onDeckHeatNumber)
+            put("onDeckCars", s.derby.onDeckCars)
+            put("leaderSummary", s.derby.leaderSummary)
+        })
+        put("rotation", JSONObject().apply {
+            put("activePeriodNumber", s.rotation.activePeriodNumber)
+            put("totalPeriods", s.rotation.totalPeriods)
+            put("blockMinutes", s.rotation.blockMinutes)
+            put("startClock", s.rotation.startClock)
+            put("endClock", s.rotation.endClock)
+            put("assignments", JSONArray().apply {
+                s.rotation.assignments.forEach { a ->
+                    put(JSONObject().put("group", a.group).put("station", a.station))
+                }
+            })
+        })
+        put("activities", JSONArray().apply {
+            s.activities.forEach { a ->
+                put(JSONObject().apply {
+                    put("id", a.id)
+                    put("title", a.title)
+                    put("targetDate", a.targetDate)
+                    put("venue", a.venue)
+                    put("dateLockStatus", a.dateLockStatus)
+                    put("checkedInYouth", a.checkedInYouth)
+                    put("checkedInAdults", a.checkedInAdults)
+                })
+            }
+        })
+        put("speedDial", JSONArray().apply {
+            s.speedDial.forEach { d ->
+                put(JSONObject().apply {
+                    put("name", d.name)
+                    put("role", d.role)
+                    put("displayPhone", d.displayPhone)
+                    put("dial", d.dial)
+                })
+            }
+        })
+    }.toString()
+
+    fun loadCachedSnapshot(context: Context): WatchSnapshot {
+        val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_SNAPSHOT_JSON, null)
+        return if (raw.isNullOrBlank()) defaultSnapshot() else decodeSnapshot(raw)
+    }
+
+    fun saveCachedSnapshot(context: Context, rawJson: String): WatchSnapshot {
+        val parsed = decodeSnapshot(rawJson)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_SNAPSHOT_JSON, encodeSnapshot(parsed))
+            .apply()
+        refreshWatchSurfaces(context)
+        return parsed
+    }
+
+    fun saveSnapshotObject(context: Context, snapshot: WatchSnapshot): WatchSnapshot {
+        val raw = encodeSnapshot(snapshot)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_SNAPSHOT_JSON, raw)
+            .apply()
+        refreshWatchSurfaces(context)
+        return snapshot
+    }
+
+    fun formatWeatherHoldRemaining(weatherHoldEpochMs: Long, nowMs: Long = System.currentTimeMillis()): String? {
+        if (weatherHoldEpochMs <= 0L) return null
+        val endMs = weatherHoldEpochMs + 30L * 60_000L
+        val remSec = ((endMs - nowMs) / 1000L).toInt()
+        if (remSec <= 0) return null
+        val mins = remSec / 60
+        val secs = remSec % 60
+        val clearClock = Instant.ofEpochMilli(endMs)
+            .atZone(ZoneId.systemDefault())
+            .format(DateTimeFormatter.ofPattern("h:mm a"))
+        return "%02d:%02d left • Clear %s".format(mins, secs, clearClock)
+    }
+
+    fun nextUpcomingActivitySummary(snapshot: WatchSnapshot, today: LocalDate = LocalDate.now()): Pair<String, String> {
+        val dated = snapshot.activities.mapNotNull { act ->
+            val d = runCatching { LocalDate.parse(act.targetDate.trim()) }.getOrNull()
+            if (d != null && !d.isBefore(today)) act to ChronoUnit.DAYS.between(today, d) else null
+        }.minByOrNull { it.second }
+
+        return if (dated != null) {
+            val (act, days) = dated
+            val shortDays = if (days == 0L) "TODAY" else "${days}d"
+            shortDays to act.title
+        } else {
+            val rtShort = if (snapshot.daysUntilRoundtable == 0L) "RT NOW" else "RT ${snapshot.daysUntilRoundtable}d"
+            rtShort to "2nd Wed Roundtable (${snapshot.nextRoundtableDate})"
+        }
+    }
+
+    fun refreshWatchSurfaces(context: Context) {
+        val appCtx = context.applicationContext
+        runCatching {
+            TileService.getUpdater(appCtx).requestUpdate(FrontierWatchTileService::class.java)
+        }
+        runCatching {
+            ComplicationDataSourceUpdateRequester.create(
+                appCtx,
+                ComponentName(appCtx, FrontierWatchComplicationService::class.java),
+            ).requestUpdateAll()
+        }
+    }
+
+    fun notifyWatchUi(context: Context, toast: String = "") {
+        val intent = Intent(ACTION_WEAR_SNAPSHOT_UPDATED).apply {
+            setPackage(context.packageName)
+            putExtra("toast", toast)
+        }
+        context.sendBroadcast(intent)
+    }
+
+    suspend fun pullFromDataLayer(context: Context): WatchSnapshot? = withContext(Dispatchers.IO) {
+        runCatching {
+            val appCtx = context.applicationContext
+            val buffer = Wearable.getDataClient(appCtx).getDataItems(
+                Uri.parse("wear://*$PATH_WATCH_SNAPSHOT")
+            ).await()
+            var newestJson: String? = null
+            var newestTs = -1L
+            try {
+                for (item in buffer) {
+                    val map = DataMapItem.fromDataItem(item).dataMap
+                    val ts = map.getLong("ts", 0L)
+                    val payload = map.getString("payload_json")
+                    if (!payload.isNullOrBlank() && ts >= newestTs) {
+                        newestTs = ts
+                        newestJson = payload
+                    }
+                }
+            } finally {
+                buffer.release()
+            }
+            newestJson?.let { saveCachedSnapshot(appCtx, it) }
+        }.getOrNull()
+    }
+
+    suspend fun countConnectedPhones(context: Context): Int = withContext(Dispatchers.IO) {
+        runCatching {
+            Wearable.getNodeClient(context.applicationContext).connectedNodes.await().size
+        }.getOrDefault(0)
+    }
+
+    suspend fun sendCommandToPhone(context: Context, cmdObj: JSONObject): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val appCtx = context.applicationContext
+            val nodes = Wearable.getNodeClient(appCtx).connectedNodes.await()
+            if (nodes.isEmpty()) return@withContext false
+            val bytes = cmdObj.toString().toByteArray(Charsets.UTF_8)
+            nodes.forEach { node ->
+                Wearable.getMessageClient(appCtx)
+                    .sendMessage(node.id, PATH_WATCH_CMD, bytes)
+                    .await()
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    fun dialFromWrist(context: Context, dialDigits: String) {
+        if (dialDigits.isBlank()) return
+        val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$dialDigits")).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(intent) }
+    }
+}
+
+object WatchHaptics {
+
+    private fun vibrator(context: Context): Vibrator? {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val mgr = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+            mgr?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        }
+    }
+
+    fun tick(context: Context) {
+        runCatching {
+            vibrator(context)?.vibrate(VibrationEffect.createOneShot(32L, VibrationEffect.DEFAULT_AMPLITUDE))
+        }
+    }
+
+    fun twoMinuteWarning(context: Context) {
+        runCatching {
+            vibrator(context)?.vibrate(
+                VibrationEffect.createWaveform(longArrayOf(0L, 180L, 110L, 220L), -1)
+            )
+        }
+    }
+
+    fun timeUpAlert(context: Context) {
+        runCatching {
+            vibrator(context)?.vibrate(
+                VibrationEffect.createWaveform(longArrayOf(0L, 280L, 120L, 280L, 120L, 380L), -1)
+            )
+        }
+    }
+}
+
+object WatchVoiceSpeaker {
+    private var tts: TextToSpeech? = null
+    private var ready = false
+    private var queued: String? = null
+
+    fun speakOnWatch(context: Context, text: String) {
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        val existing = tts
+        if (existing != null && ready) {
+            existing.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "watch-pa-${System.currentTimeMillis()}")
+            return
+        }
+        queued = clean
+        if (existing == null) {
+            val appCtx = context.applicationContext
+            tts = TextToSpeech(appCtx) { status ->
+                if (status == TextToSpeech.SUCCESS) {
+                    tts?.language = Locale.US
+                    tts?.setSpeechRate(0.98f)
+                    ready = true
+                    queued?.let { q ->
+                        queued = null
+                        tts?.speak(q, TextToSpeech.QUEUE_FLUSH, null, "watch-pa-init")
+                    }
+                }
+            }
+        }
+    }
+}

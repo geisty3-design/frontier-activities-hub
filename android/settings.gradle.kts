@@ -27,4 +27,5 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "FrontierActivitiesHub"
-include(":app")
+include(":app", ":wear")
+

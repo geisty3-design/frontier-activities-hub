@@ -584,10 +584,106 @@ class ActivitiesDomainAndCodecTest {
     }
 
     @Test
+    fun pixelWatch4SnapshotAndTwoWayWristCommandsWorkCleanly() {
+        val base = ActivitiesSeedAndCodec.createCleanBaselineState()
+        val cars = (1..4).map { idx ->
+            DerbyCarEntry("c-$idx", "${300 + idx}", "Pack 307", "Wolf", 4.99, true)
+        }
+        val heats = V400CommandSuite.generatePerfectNHeats(cars, 4)
+        val seeded = base.copy(
+            derbyAndCheckIn = base.derbyAndCheckIn.copy(
+                carsPassedInspection = 4,
+                derbyCars = cars,
+                perfectNHeats = heats,
+            ),
+            teamMembers = listOf(
+                SupportTeamMember(
+                    id = "tm-sec",
+                    name = "Volunteer",
+                    focusTrack = ActivityTrack.CUB_SCOUTS,
+                    roleTitle = "Station Lead",
+                    email = "do-not-expose@example.org",
+                )
+            ),
+        )
+
+        val watchJson = com.chadgeist.frontieractivities.wearsync.PhoneWearSyncManager.buildWatchSnapshotJson(
+            seeded,
+            LocalDate.of(2026, 12, 24),
+        )
+        assertTrue(watchJson.contains("6109263406,1233"))
+        assertTrue(watchJson.contains("2027-01-13"))
+        assertTrue(watchJson.contains("#301"))
+        assertFalse(watchJson.contains("do-not-expose@example.org"))
+
+        // 1. Trigger & Clear 30m Weather Hold from wrist
+        val holdOut = com.chadgeist.frontieractivities.wearsync.PhoneWearSyncManager.applyWatchCommandToState(
+            seeded,
+            """{"action":"TRIGGER_WEATHER_HOLD","speakPa":true}""",
+            nowEpochMs = 1_750_000_000_000L,
+        )
+        assertTrue(holdOut.stateChanged)
+        assertEquals(1_750_000_000_000L, holdOut.updatedState.derbyAndCheckIn.lastWeatherHoldEpochMs)
+        assertNotNull(holdOut.paAnnouncementToSpeak)
+
+        val clearOut = com.chadgeist.frontieractivities.wearsync.PhoneWearSyncManager.applyWatchCommandToState(
+            holdOut.updatedState,
+            """{"action":"CLEAR_WEATHER_HOLD"}""",
+        )
+        assertEquals(0L, clearOut.updatedState.derbyAndCheckIn.lastWeatherHoldEpochMs)
+
+        // 2. Advance Station Rotation Period + PA Bell from wrist
+        val rotOut = com.chadgeist.frontieractivities.wearsync.PhoneWearSyncManager.applyWatchCommandToState(
+            seeded,
+            """{"action":"ADVANCE_ROTATION_PERIOD","speakPa":true}""",
+        )
+        assertTrue(rotOut.stateChanged)
+        assertEquals(2, rotOut.updatedState.rotationConfig.activePeriodNumber)
+        assertTrue(rotOut.paAnnouncementToSpeak!!.contains("Period 2"))
+
+        // 3. Complete active Pinewood Derby heat + PA callout for Heat 2
+        val heatOut = com.chadgeist.frontieractivities.wearsync.PhoneWearSyncManager.applyWatchCommandToState(
+            seeded,
+            """{"action":"COMPLETE_ACTIVE_DERBY_HEAT","speakPa":true}""",
+        )
+        assertTrue(heatOut.stateChanged)
+        assertEquals(1, heatOut.updatedState.derbyAndCheckIn.heatsCompleted)
+        assertTrue(heatOut.paAnnouncementToSpeak!!.contains("Heat 2 is now on track"))
+
+        // 4. Trailhead Gate Headcount Clicker (+5 Youth, +1 Adult, -1 Youth)
+        val firstActId = seeded.activities.first().id
+        val hc1 = com.chadgeist.frontieractivities.wearsync.PhoneWearSyncManager.applyWatchCommandToState(
+            seeded,
+            """{"action":"ADJUST_HEADCOUNT","activityId":"$firstActId","youthDelta":5,"adultDelta":1}""",
+        )
+        val hc2 = com.chadgeist.frontieractivities.wearsync.PhoneWearSyncManager.applyWatchCommandToState(
+            hc1.updatedState,
+            """{"action":"ADJUST_HEADCOUNT","activityId":"$firstActId","youthDelta":-1,"adultDelta":0}""",
+        )
+        val updatedAct = hc2.updatedState.activities.first { it.id == firstActId }
+        assertEquals(4, updatedAct.checkedInYouth)
+        assertEquals(1, updatedAct.checkedInAdults)
+
+        // 5. Remote Bluetooth PA & Dial on Phone
+        val paOut = com.chadgeist.frontieractivities.wearsync.PhoneWearSyncManager.applyWatchCommandToState(
+            seeded,
+            """{"action":"SPEAK_PA","paKind":"FIRST_AID_2MIN"}""",
+        )
+        assertFalse(paOut.stateChanged)
+        assertTrue(paOut.paAnnouncementToSpeak!!.contains("Two-minute warning"))
+
+        val dialOut = com.chadgeist.frontieractivities.wearsync.PhoneWearSyncManager.applyWatchCommandToState(
+            seeded,
+            """{"action":"DIAL_ON_PHONE","phone":"(610) 926-3406 ext. 1233"}""",
+        )
+        assertEquals("(610) 926-3406 ext. 1233", dialOut.phoneToDial)
+    }
+
+    @Test
     fun qrCodeAndOtaVersionChecksWork() {
         val matrix = QrCodeGenerator.encodeMatrix("https://hmc-bsa.org/frontier-first-aid-meet")
         assertTrue(matrix.size >= 21)
-        assertTrue(AppUpdater.isRemoteVersionNewer("v5.0.0", "4.0.1"))
-        assertFalse(AppUpdater.isRemoteVersionNewer("v5.0.0", "5.0.0"))
+        assertTrue(AppUpdater.isRemoteVersionNewer("v6.0.0", "5.0.0"))
+        assertFalse(AppUpdater.isRemoteVersionNewer("v6.0.0", "6.0.0"))
     }
 }
