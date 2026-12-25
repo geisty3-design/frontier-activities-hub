@@ -366,6 +366,7 @@ object ActivitiesSeedAndCodec {
         "proc-fall-patch",
         "proc-derby-trophies",
         "proc-fa-ribbons",
+        "proc-first-aid-awards",
         "proc-spring-patch",
     )
     private val LEGACY_SEEDED_DAY_CAMP_IDS = setOf("dc-sup-1", "dc-sup-2")
