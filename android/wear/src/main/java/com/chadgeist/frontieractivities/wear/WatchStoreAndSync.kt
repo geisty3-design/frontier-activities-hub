@@ -122,6 +122,14 @@ data class WatchRotationStub(
     ),
 )
 
+data class WatchShelterEntryStub(
+    val id: String,
+    val activityId: String = "",
+    val unitLabel: String,
+    val shelterZone: String = "Main Shelter",
+    val accountedFor: Boolean = false,
+)
+
 data class WatchSnapshot(
     val updatedAtEpochMs: Long,
     val selectedCycleYear: Int,
@@ -145,6 +153,8 @@ data class WatchSnapshot(
     val customCompetitions: List<WatchCustomCompStub> = emptyList(),
     val proactiveAlertCount: Int = 0,
     val overdueGearCount: Int = 0,
+    val expiringToteCount: Int = 0,
+    val shelterRollCalls: List<WatchShelterEntryStub> = emptyList(),
 )
 
 object WatchStoreAndSync {
@@ -351,6 +361,26 @@ object WatchStoreAndSync {
             }
         }
 
+        val shelterList = buildList {
+            val arr = root.optJSONArray("shelterRollCalls")
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val uLab = o.optString("unitLabel", "").trim()
+                    if (uLab.isBlank()) continue
+                    add(
+                        WatchShelterEntryStub(
+                            id = o.optString("id", "shrc-$i"),
+                            activityId = o.optString("activityId", ""),
+                            unitLabel = uLab,
+                            shelterZone = o.optString("shelterZone", "Main Shelter"),
+                            accountedFor = o.optBoolean("accountedFor", false),
+                        )
+                    )
+                }
+            }
+        }
+
         return WatchSnapshot(
             updatedAtEpochMs = root.optLong("updatedAtEpochMs", def.updatedAtEpochMs),
             selectedCycleYear = root.optInt("selectedCycleYear", def.selectedCycleYear),
@@ -403,6 +433,8 @@ object WatchStoreAndSync {
             customCompetitions = customComps,
             proactiveAlertCount = root.optInt("proactiveAlertCount", 0),
             overdueGearCount = root.optInt("overdueGearCount", 0),
+            expiringToteCount = root.optInt("expiringToteCount", 0),
+            shelterRollCalls = shelterList,
         )
     }
 
@@ -521,6 +553,18 @@ object WatchStoreAndSync {
         })
         put("proactiveAlertCount", s.proactiveAlertCount)
         put("overdueGearCount", s.overdueGearCount)
+        put("expiringToteCount", s.expiringToteCount)
+        put("shelterRollCalls", JSONArray().apply {
+            s.shelterRollCalls.forEach { rc ->
+                put(JSONObject().apply {
+                    put("id", rc.id)
+                    put("activityId", rc.activityId)
+                    put("unitLabel", rc.unitLabel)
+                    put("shelterZone", rc.shelterZone)
+                    put("accountedFor", rc.accountedFor)
+                })
+            }
+        })
     }.toString()
 
     fun loadCachedSnapshot(context: Context): WatchSnapshot {

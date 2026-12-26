@@ -382,8 +382,35 @@ object V900CommandSuite {
                 }
         }
 
+        // 3. v11.0.0 Gear Tote Calibration, Inspection & First-Aid Restock Expirations (User-entered totes only)
+        state.gearTotes.filter { it.expirationOrCalibrationDate.isNotBlank() }.forEach { tote ->
+            val expDate = ActivitiesDomainLogic.parseIsoDate(tote.expirationOrCalibrationDate) ?: return@forEach
+            val delta = ChronoUnit.DAYS.between(today, expDate)
+            if (delta <= upcomingWindowDays) {
+                val statusPrefix = when {
+                    delta < 0L -> "EXPIRED ${-delta}d ago"
+                    delta == 0L -> "EXPIRES / DUE TODAY"
+                    else -> "Due in ${delta}d"
+                }
+                val kindLabel = if (tote.inspectionKind.isNotBlank()) {
+                    ToteInspectionKind.label(tote.inspectionKind)
+                } else {
+                    "Inspection / Calibration"
+                }
+                alerts += ProactiveChairAlert(
+                    dedupKey = "tote_exp_${tote.id}_${tote.expirationOrCalibrationDate}_${if (delta < 0L) "exp" else "soon"}",
+                    category = "TOTE_EXPIRATION",
+                    title = "⚖️ Tote $statusPrefix: ${tote.label}",
+                    detail = "$kindLabel • Holder: ${tote.holderOrLocation.ifBlank { "District Storage" }} • Target ${tote.expirationOrCalibrationDate}",
+                    daysDelta = delta,
+                )
+            }
+        }
+
         return alerts.sortedWith(
-            compareBy<ProactiveChairAlert> { if (it.category == "GEAR_OVERDUE" && it.daysDelta < 0L) 0 else 1 }
+            compareBy<ProactiveChairAlert> {
+                if ((it.category == "GEAR_OVERDUE" || it.category == "TOTE_EXPIRATION") && it.daysDelta < 0L) 0 else 1
+            }
                 .thenBy { it.daysDelta }
                 .thenBy { it.title }
         )
@@ -396,7 +423,7 @@ object V900CommandSuite {
      */
     fun encodeFahBackupBundle(
         state: ActivitiesHubState,
-        appVersion: String = "9.0.0",
+        appVersion: String = "11.0.0",
         nowEpochMs: Long = System.currentTimeMillis(),
     ): String {
         val workspaceRaw = ActivitiesSeedAndCodec.encodeToJson(state)

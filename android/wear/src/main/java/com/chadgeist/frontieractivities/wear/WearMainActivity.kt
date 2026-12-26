@@ -375,7 +375,88 @@ fun FrontierPixelWatch4App() {
             all.filter { it.track == activeOrgFilter }.ifEmpty { all }
         } else all
     }
+    var wristTorchMode by remember { mutableStateOf<String?>(null) }
+    var wristStrobePhase by remember { mutableStateOf(true) }
+    LaunchedEffect(wristTorchMode) {
+        if (wristTorchMode == "STROBE") {
+            while (true) {
+                wristStrobePhase = true
+                delay(220L)
+                wristStrobePhase = false
+                delay(220L)
+            }
+        } else {
+            wristStrobePhase = true
+        }
+    }
+    val scopedShelterEntries = remember(snapshot.shelterRollCalls, focusedAct?.id) {
+        val fId = focusedAct?.id.orEmpty()
+        if (fId.isNotBlank()) {
+            snapshot.shelterRollCalls.filter { it.activityId.isBlank() || it.activityId == fId }
+                .ifEmpty { snapshot.shelterRollCalls }
+        } else {
+            snapshot.shelterRollCalls
+        }
+    }
     val readyStagedFile = WatchOtaUpdater.getReadyStagedApk(context)
+
+    if (wristTorchMode != null) {
+        val torchBg = when (wristTorchMode) {
+            "RED" -> Color(0xFFB91C1C)
+            "STROBE" -> if (wristStrobePhase) Color(0xFFF59E0B) else Color(0xFF060A0D)
+            else -> Color.White
+        }
+        val torchFg = if (wristTorchMode == "WHITE" || (wristTorchMode == "STROBE" && wristStrobePhase)) {
+            Color.Black
+        } else {
+            Color.White
+        }
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxSize()
+                .background(torchBg)
+                .padding(14.dp),
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = when (wristTorchMode) {
+                        "RED" -> "🔴 RED NIGHT TORCH"
+                        "STROBE" -> "🚨 MARSHAL STROBE"
+                        else -> "🔦 WRIST FLOODLIGHT"
+                    },
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = torchFg,
+                    textAlign = TextAlign.Center,
+                )
+                CompactChip(
+                    onClick = {
+                        WatchHaptics.tick(context)
+                        wristTorchMode = when (wristTorchMode) {
+                            "RED" -> "STROBE"
+                            "STROBE" -> "WHITE"
+                            else -> "RED"
+                        }
+                    },
+                    label = { Text("↻ Mode", fontSize = 11.sp) },
+                    colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                )
+                CompactChip(
+                    onClick = {
+                        WatchHaptics.tick(context)
+                        wristTorchMode = null
+                    },
+                    label = { Text("✕ Exit Torch", fontSize = 11.sp) },
+                    colors = ChipDefaults.primaryChipColors(backgroundColor = WatchEmerald, contentColor = Color.Black),
+                )
+            }
+        }
+        return
+    }
 
     Scaffold(
         timeText = { TimeText() },
@@ -1722,6 +1803,154 @@ fun FrontierPixelWatch4App() {
                 }
             }
 
+            // 6E. v11.0.0 Wave 3 Severe-Weather Shelter Unit Accountability Roll-Call Deck
+            if (activeOrgFilter in setOf("CUB_SCOUTS", "SCOUTS_BSA", "DAY_CAMP", "FRONTIER_DISTRICT", "ALL")) {
+                item {
+                    val accCount = scopedShelterEntries.count { it.accountedFor }
+                    val totCount = scopedShelterEntries.size
+                    WatchDeckCard(
+                        eyebrow = if (activeWeatherHold != null) "⛈️ ACTIVE SHELTER ROLL-CALL" else "⛈️ SHELTER ROLL-CALL",
+                        accent = if (totCount > 0 && accCount == totCount) WatchEmerald else WatchAmber,
+                    ) {
+                        Text(
+                            text = if (totCount == 0) {
+                                "Tap Sync to load checked-in Packs/Troops"
+                            } else if (accCount == totCount) {
+                                "ALL CLEAR: $accCount/$totCount Units Safe ✓"
+                            } else {
+                                "Accounted: $accCount/$totCount Units (${totCount - accCount} Missing)"
+                            },
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (totCount > 0 && accCount == totCount) WatchEmerald else WatchAmber,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            CompactChip(
+                                onClick = {
+                                    WatchHaptics.tick(context)
+                                    scope.launch {
+                                        val ok = WatchStoreAndSync.sendCommandToPhone(
+                                            context,
+                                            JSONObject()
+                                                .put("action", "SYNC_SHELTER_UNITS")
+                                                .put("activityId", focusedAct?.id.orEmpty()),
+                                        )
+                                        showWristFeedback(if (ok) "Syncing Shelter Units..." else "Connect Pixel Phone")
+                                    }
+                                },
+                                label = { Text("🔄 Sync", fontSize = 10.sp) },
+                                colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                                modifier = Modifier.weight(1f),
+                            )
+                            CompactChip(
+                                onClick = {
+                                    triggerRemoteOrWristPa(
+                                        paKind = "SHELTER_ROLL_CALL",
+                                        fallbackSpeech = "Attention Unit Leaders: please confirm Shelter Roll-Call headcount on Channel 1 HQ.",
+                                    )
+                                },
+                                label = { Text("🔊 PA Call", fontSize = 10.sp) },
+                                colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+
+                        scopedShelterEntries.take(10).forEach { rc ->
+                            CompactChip(
+                                onClick = {
+                                    WatchHaptics.tick(context)
+                                    val nextAcc = !rc.accountedFor
+                                    val nextList = snapshot.shelterRollCalls.map {
+                                        if (it.id == rc.id) it.copy(accountedFor = nextAcc) else it
+                                    }
+                                    snapshot = WatchStoreAndSync.saveSnapshotObject(
+                                        context,
+                                        snapshot.copy(shelterRollCalls = nextList),
+                                    )
+                                    scope.launch {
+                                        val ok = WatchStoreAndSync.sendCommandToPhone(
+                                            context,
+                                            JSONObject()
+                                                .put("action", "TOGGLE_SHELTER_UNIT")
+                                                .put("entryId", rc.id)
+                                                .put("activityId", rc.activityId)
+                                                .put("unitLabel", rc.unitLabel)
+                                                .put("accountedFor", nextAcc),
+                                        )
+                                        showWristFeedback(
+                                            if (ok) {
+                                                if (nextAcc) "✓ ${rc.unitLabel} Safe" else "${rc.unitLabel} Pending"
+                                            } else "Saved on Watch"
+                                        )
+                                    }
+                                },
+                                label = {
+                                    Text(
+                                        text = "${if (rc.accountedFor) "✓" else "○"} ${rc.unitLabel} (${rc.shelterZone})",
+                                        fontSize = 10.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                colors = if (rc.accountedFor) {
+                                    ChipDefaults.primaryChipColors(backgroundColor = WatchEmerald, contentColor = Color.Black)
+                                } else {
+                                    ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh)
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 6F. v11.0.0 Wave 3 Field Marshal Wrist Torch & Strobe Deck
+            item {
+                WatchDeckCard(
+                    eyebrow = "🔦 WRIST MARSHAL TORCH & STROBE",
+                    accent = WatchCopper,
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        CompactChip(
+                            onClick = {
+                                WatchHaptics.tick(context)
+                                wristTorchMode = "RED"
+                            },
+                            label = { Text("🔴 Red", fontSize = 10.sp) },
+                            colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                            modifier = Modifier.weight(1f),
+                        )
+                        CompactChip(
+                            onClick = {
+                                WatchHaptics.tick(context)
+                                wristTorchMode = "STROBE"
+                            },
+                            label = { Text("🚨 Strobe", fontSize = 10.sp) },
+                            colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchCopper, contentColor = Color.Black),
+                            modifier = Modifier.weight(1f),
+                        )
+                        CompactChip(
+                            onClick = {
+                                WatchHaptics.tick(context)
+                                wristTorchMode = "WHITE"
+                            },
+                            label = { Text("🔦 White", fontSize = 10.sp) },
+                            colors = ChipDefaults.primaryChipColors(backgroundColor = WatchEmerald, contentColor = Color.Black),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+
             // 7A. 2nd Wednesday Frontier District Roundtable Countdown & Deadline Pulse (Frontier District)
             if (activeOrgFilter in setOf("FRONTIER_DISTRICT", "ALL")) {
                 item {
@@ -1742,13 +1971,13 @@ fun FrontierPixelWatch4App() {
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Text(
-                            text = if (snapshot.overdueGearCount > 0 || snapshot.proactiveAlertCount > 0) {
-                                "⏰ ${snapshot.proactiveAlertCount} Gate Alert(s) • 🧰 ${snapshot.overdueGearCount} Overdue Gear"
+                            text = if (snapshot.overdueGearCount > 0 || snapshot.expiringToteCount > 0 || snapshot.proactiveAlertCount > 0) {
+                                "⏰ ${snapshot.proactiveAlertCount} Alert(s) • 🧰 ${snapshot.overdueGearCount} Loan • ⚖️ ${snapshot.expiringToteCount} Tote"
                             } else {
                                 "2nd Wednesday Monthly Unit Huddle • All Gates Clear ✓"
                             },
                             fontSize = 10.sp,
-                            color = if (snapshot.overdueGearCount > 0) WatchCoral else WatchTextMuted,
+                            color = if (snapshot.overdueGearCount > 0 || snapshot.expiringToteCount > 0) WatchCoral else WatchTextMuted,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.fillMaxWidth(),
                         )

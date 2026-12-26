@@ -373,6 +373,52 @@ object V500CommandSuite {
             }
         })
 
+        // v11.0.0 Wave 3: Campsite / Pavilion / Pit-Table Assignments & Severe-Weather Shelter Roll-Call (Zero PII)
+        val scopedZones = state.siteCapacityZones.filter { z ->
+            act == null || z.activityId.isBlank() || z.activityId == act.id
+        }
+        root.put("siteAssignments", JSONArray().apply {
+            scopedZones.take(24).forEach { z ->
+                put(JSONObject().apply {
+                    put("zoneName", z.zoneName)
+                    put("zoneKind", SiteZoneKind.label(z.zoneKind))
+                    put("maxHeadcount", z.maxHeadcount)
+                    put("usedHeadcount", z.usedHeadcount)
+                    put("isOverbooked", z.isOverbooked)
+                    put("assignedUnits", JSONArray().apply {
+                        z.assignedUnits.forEach { au ->
+                            put(JSONObject().apply {
+                                put("unitLabel", au.unitLabel)
+                                put("headcount", au.headcount)
+                                put("notes", au.notes)
+                            })
+                        }
+                    })
+                })
+            }
+        })
+
+        val scopedRollCalls = state.shelterRollCalls.filter { rc ->
+            act == null || rc.activityId.isBlank() || rc.activityId == act.id
+        }
+        val rollSummary = V1100CommandSuite.summarizeShelterAccountability(scopedRollCalls)
+        root.put("shelterRollCall", JSONObject().apply {
+            put("totalUnits", rollSummary.totalUnits)
+            put("accountedUnits", rollSummary.accountedUnits)
+            put("missingUnits", rollSummary.missingUnits)
+            put("allClear", rollSummary.allClear)
+            put("entries", JSONArray().apply {
+                scopedRollCalls.take(40).forEach { rc ->
+                    put(JSONObject().apply {
+                        put("unitLabel", rc.unitLabel)
+                        put("shelterZone", rc.shelterZone)
+                        put("accountedFor", rc.accountedFor)
+                        put("checkedAtLabel", rc.checkedAtLabel)
+                    })
+                }
+            })
+        })
+
         val serialized = root.toString()
         if (serialized.length <= 78_500) return serialized
         // Strip photo thumbnails if total boardJson approaches Firestore 80KB cap so JSON always stays valid

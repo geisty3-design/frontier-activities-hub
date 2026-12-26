@@ -190,6 +190,32 @@ class WatchStoreCodecTest {
         assertEquals(7, decodedV10.activities.first().walkInYouthCount)
         assertEquals(2, decodedV10.activities.first().walkInAdultCount)
         assertEquals(105.0, decodedV10.activities.first().envelopeDepositDollars, 0.001)
+
+        val snapV11 = decodedV10.copy(
+            expiringToteCount = 2,
+            shelterRollCalls = listOf(
+                WatchShelterEntryStub(
+                    id = "shrc-1",
+                    activityId = "act-klondike-2027",
+                    unitLabel = "Troop 415",
+                    shelterZone = "HMSR Dining Hall",
+                    accountedFor = true,
+                ),
+                WatchShelterEntryStub(
+                    id = "shrc-2",
+                    activityId = "act-klondike-2027",
+                    unitLabel = "Troop 512",
+                    shelterZone = "HMSR Dining Hall",
+                    accountedFor = false,
+                ),
+            ),
+        )
+        val decodedV11 = WatchStoreAndSync.decodeSnapshot(WatchStoreAndSync.encodeSnapshot(snapV11))
+        assertEquals(2, decodedV11.expiringToteCount)
+        assertEquals(2, decodedV11.shelterRollCalls.size)
+        assertTrue(decodedV11.shelterRollCalls.first().accountedFor)
+        assertEquals("Troop 512", decodedV11.shelterRollCalls[1].unitLabel)
     }
 }
+
 

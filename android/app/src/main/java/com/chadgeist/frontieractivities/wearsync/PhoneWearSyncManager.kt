@@ -289,6 +289,26 @@ object PhoneWearSyncManager {
             "overdueGearCount",
             state.gearLoans.count { !it.isReturned && it.isOverdue(today) },
         )
+        root.put(
+            "expiringToteCount",
+            com.chadgeist.frontieractivities.util.V1100CommandSuite
+                .evaluateGearToteExpirations(state.gearTotes, today)
+                .count {
+                    it.tone == com.chadgeist.frontieractivities.model.HorizonVerdictTone.URGENT ||
+                        it.tone == com.chadgeist.frontieractivities.model.HorizonVerdictTone.WARN
+                },
+        )
+        root.put("shelterRollCalls", JSONArray().apply {
+            state.shelterRollCalls.take(32).forEach { rc ->
+                put(JSONObject().apply {
+                    put("id", rc.id)
+                    put("activityId", rc.activityId)
+                    put("unitLabel", rc.unitLabel)
+                    put("shelterZone", rc.shelterZone)
+                    put("accountedFor", rc.accountedFor)
+                })
+            }
+        })
 
         return root.toString()
     }
@@ -312,8 +332,13 @@ object PhoneWearSyncManager {
             )
 
             "TRIGGER_WEATHER_HOLD" -> {
+                val focused = state.activities.firstOrNull { it.cycleYear == state.selectedCycleYear }
+                    ?: state.activities.firstOrNull()
+                val syncedRoll = com.chadgeist.frontieractivities.util.V1100CommandSuite
+                    .syncShelterRollCallFromEventUnits(state, focused)
                 val updated = state.copy(
-                    derbyAndCheckIn = state.derbyAndCheckIn.copy(lastWeatherHoldEpochMs = nowEpochMs)
+                    derbyAndCheckIn = state.derbyAndCheckIn.copy(lastWeatherHoldEpochMs = nowEpochMs),
+                    shelterRollCalls = syncedRoll,
                 )
                 val pa = if (obj.optBoolean("speakPa", false)) {
                     V500CommandSuite.buildWeatherHoldPaAnnouncement()
@@ -322,7 +347,7 @@ object PhoneWearSyncManager {
                     updatedState = updated,
                     stateChanged = true,
                     paAnnouncementToSpeak = pa,
-                    summaryLabel = "30m Weather Hold triggered from Pixel Watch 4",
+                    summaryLabel = "30m Weather Hold & Shelter Roll-Call triggered from Pixel Watch 4",
                 )
             }
 
@@ -345,6 +370,16 @@ object PhoneWearSyncManager {
                 val text = when (paKind) {
                     "CHAIR_BRIEFING" -> com.chadgeist.frontieractivities.util.V800CommandSuite.buildChairMorningAudioBriefing(state)
                     "WEATHER_HOLD" -> V500CommandSuite.buildWeatherHoldPaAnnouncement()
+                    "SHELTER_ROLL_CALL" -> {
+                        val missing = state.shelterRollCalls.filter { !it.accountedFor }.map { it.unitLabel }
+                        if (state.shelterRollCalls.isEmpty()) {
+                            "Attention Frontier Unit Leaders: report unit headcount to HQ Shelter Roll-Call on Channel 1."
+                        } else if (missing.isEmpty()) {
+                            "Frontier Shelter Roll-Call all clear! All ${state.shelterRollCalls.size} units are accounted for."
+                        } else {
+                            "Attention Unit Leaders: Shelter Roll-Call awaiting confirmation from ${missing.joinToString(", ")}."
+                        }
+                    }
                     "FIRST_AID_START" -> V500CommandSuite.buildFirstAidPaAnnouncement(
                         state.firstAidMeet.stationName,
                         state.firstAidMeet.activeScenarioTitle,
@@ -626,6 +661,57 @@ object PhoneWearSyncManager {
                     updatedState = nextState,
                     stateChanged = nextState != state,
                     summaryLabel = "$msg (Watch 4)",
+                )
+            }
+
+            "SYNC_SHELTER_UNITS" -> {
+                val actId = obj.optString("activityId", "")
+                val targetAct = state.activities.firstOrNull { it.id == actId }
+                    ?: state.activities.firstOrNull { it.cycleYear == state.selectedCycleYear }
+                    ?: state.activities.firstOrNull()
+                val synced = com.chadgeist.frontieractivities.util.V1100CommandSuite
+                    .syncShelterRollCallFromEventUnits(state, targetAct)
+                WatchCommandOutcome(
+                    updatedState = state.copy(shelterRollCalls = synced),
+                    stateChanged = synced != state.shelterRollCalls,
+                    summaryLabel = "Synced ${synced.size} unit(s) into Shelter Roll-Call (Watch 4)",
+                )
+            }
+
+            "TOGGLE_SHELTER_UNIT" -> {
+                val entryId = obj.optString("entryId", "")
+                val unitLabel = obj.optString("unitLabel", "").trim()
+                val accounted = obj.optBoolean("accountedFor", true)
+                val stamp = if (accounted) {
+                    java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("h:mm a"))
+                } else ""
+                val matched = state.shelterRollCalls.any {
+                    (entryId.isNotBlank() && it.id == entryId) ||
+                        (unitLabel.isNotBlank() && it.unitLabel.equals(unitLabel, ignoreCase = true))
+                }
+                val nextRoll = if (matched) {
+                    state.shelterRollCalls.map { rc ->
+                        if ((entryId.isNotBlank() && rc.id == entryId) ||
+                            (unitLabel.isNotBlank() && rc.unitLabel.equals(unitLabel, ignoreCase = true))
+                        ) {
+                            rc.copy(accountedFor = accounted, checkedAtLabel = stamp)
+                        } else rc
+                    }
+                } else if (unitLabel.isNotBlank()) {
+                    state.shelterRollCalls + com.chadgeist.frontieractivities.util.ShelterAccountabilityEntry(
+                        id = entryId.ifBlank { "shrc-watch-$nowEpochMs" },
+                        activityId = obj.optString("activityId", ""),
+                        unitLabel = unitLabel,
+                        accountedFor = accounted,
+                        checkedAtLabel = stamp,
+                    )
+                } else {
+                    state.shelterRollCalls
+                }
+                WatchCommandOutcome(
+                    updatedState = state.copy(shelterRollCalls = nextRoll),
+                    stateChanged = nextRoll != state.shelterRollCalls,
+                    summaryLabel = "${unitLabel.ifBlank { "Unit" }} Shelter Roll-Call: ${if (accounted) "Accounted ✓" else "Awaiting"} (Watch 4)",
                 )
             }
 

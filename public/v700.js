@@ -1693,10 +1693,26 @@ export function evaluateWebProactiveAlerts(st = {}, todayIso = new Date().toISOS
     });
   });
 
+  (st.gearTotes || []).forEach((tote) => {
+    const exp = String(tote?.expirationOrCalibrationDate || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(exp)) return;
+    const expMs = new Date(`${exp}T12:00:00`).getTime();
+    const delta = Math.round((expMs - todayMs) / 86400000);
+    if (delta <= 21) {
+      const prefix = delta < 0 ? `EXPIRED ${-delta}d ago` : delta === 0 ? 'EXPIRES TODAY' : `Due in ${delta}d`;
+      alerts.push({
+        category: 'TOTE_EXPIRATION',
+        daysDelta: delta,
+        title: `⚖️ Tote ${prefix}: ${tote.label || 'District Tote'}`,
+        detail: `${tote.inspectionKind || 'Calibration / Restock'} • ${tote.holderOrLocation || 'District Storage'} • Target ${exp}`,
+      });
+    }
+  });
+
   return alerts.sort((a, b) => a.daysDelta - b.daysDelta);
 }
 
-export function encodeWebFahBackupBundle(st = {}, appVersion = '9.0.0') {
+export function encodeWebFahBackupBundle(st = {}, appVersion = '11.0.0') {
   const nowMs = Date.now();
   return JSON.stringify({
     format: FAH_BACKUP_FORMAT_V9,
@@ -2926,6 +2942,475 @@ export async function pushAllWebOrgEventsToRoutedCalendars(clientId, appState) {
   }
   return pushed;
 }
+
+// =========================================================================
+// 9. v11.0.0 WAVE 3 WEB HQ ENGINE
+//    (Scouting America SAFE & Range Pre-Flight Vault • 1:8 Range Throughput •
+//     1-Page Laminated EAP Card • Severe-Weather Shelter Roll-Call •
+//     Campsite/Pavilion/Pit-Table Matrix • Gear Tote Calibration Radar •
+//     Web Audio Dual-Oscillator Marshal Pea-Whistle)
+// =========================================================================
+
+export const WEB_SAFE_DISCIPLINES = [
+  ['ARCHERY', '🏹 Archery Range (1:8 Ratio)'],
+  ['BB_GUN', '🎯 BB Gun Range (1:8 Ratio)'],
+  ['SLINGSHOT', '🪨 Slingshot / Wrist-Rocket (1:8)'],
+  ['CAMPFIRE_PROGRAM', '🔥 Campfire Arena & Fire-Guard'],
+  ['PARKING_TRAFFIC', '🚧 Parking, Cones & EMS Fire-Lane'],
+  ['TWO_DEEP_GENERAL', '🛡️ Scouting America SAFE & 2-Deep'],
+];
+
+export const WEB_TOTE_INSPECTION_KINDS = [
+  ['SCALE_5OZ_CALIBRATION', '⚖️ 5.00 oz Derby Scale Calibration'],
+  ['FIRST_AID_RESTOCK', '🩺 First Aid Tote Restock & Expiration'],
+  ['RANGE_BOW_BB_CHECK', '🏹 Bowstring / BB Eye-Pro Safety Check'],
+  ['FIRE_EXTINGUISHER_TAG', '🧯 Fire Extinguisher & Camp Stove Tag'],
+  ['RADIO_BATTERY_CYCLE', '📻 FRS/GMRS Radio Battery Cycle'],
+  ['GENERAL_TOTE_AUDIT', '🧰 General Equipment Tote Inspection'],
+];
+
+const WEB_SAFE_ITEMS_MAP = {
+  ARCHERY: [
+    ['arch-cert', 'Current Scouting America / USA Archery Rangemaster credential verified on-site (21+)'],
+    ['arch-ratio', '1:8 maximum shooters-to-Rangemaster firing-line ratio & Two-Deep leadership active'],
+    ['arch-zones', 'Firing line, 5-yd waiting line, spectator boundary & clear downrange safety curtain roped'],
+    ['arch-gear', 'Bows, bowstrings, nocks, arrows, armguards & finger tabs inspected (damaged gear pulled)'],
+    ['arch-cmds', "Whistle / voice commands ('Line Ready', 'Begin Shooting', 'Cease Fire / Retrieve') briefed"],
+    ['arch-flag', 'Range-Hot red flag raised, trauma First-Aid kit staged & Ch 3 Medical radio tested'],
+  ],
+  BB_GUN: [
+    ['bb-cert', 'Current Scouting America / NRA Rifle or BB Rangemaster credential verified on-site (21+)'],
+    ['bb-ratio', '1:8 maximum shooters-to-Rangemaster firing-line ratio (Lions excluded per GTSS age matrix)'],
+    ['bb-eyepro', 'ANSI Z87.1 wrap-around safety glasses worn by ALL shooters, coaches & range staff'],
+    ['bb-backstop', 'Approved BB trap / heavy canvas backstop, 5-m target line & downrange danger zone clear'],
+    ['bb-muzzle', "Muzzles pointed downrange on mats, actions open / safeties engaged until 'Commence Firing'"],
+    ['bb-med', 'Hand-washing / wipes after BB handling, trauma kit & Ch 3 Medical radio verified'],
+  ],
+  SLINGSHOT: [
+    ['sl-cert', 'Qualified Scouting America Shooting Sports Rangemaster & Two-Deep adults on firing line'],
+    ['sl-ratio', '1:8 maximum shooters-to-Rangemaster ratio & roped waiting/spectator lines enforced'],
+    ['sl-eyepro', 'ANSI safety glasses worn by everyone inside the range perimeter'],
+    ['sl-ammo', 'Biodegradable clay / paper-wad ammo only (zero rocks/steel shot); bands inspected for cracks'],
+    ['sl-backstop', 'Energy-absorbing catch curtain / safe downrange backdrop free of ricochet hazards'],
+    ['sl-med', 'Range commands briefed, First-Aid kit staged & Ch 3 Medical radio tested'],
+  ],
+  CAMPFIRE_PROGRAM: [
+    ['cf-permit', 'Local / HMSR burn status checked (no Red Flag wind warning) & site cleared 10 ft to mineral soil'],
+    ['cf-water', 'Charged ABC fire extinguisher + two 5-gal Fire-Guard water buckets & shovel at ring edge'],
+    ['cf-supervision', 'Designated Adult Fire Warden assigned; zero liquid accelerants permitted in camp'],
+    ['cf-seating', 'Walkways, arena benches & dimly lit steps marked; trip hazards cleared before dusk'],
+    ['cf-skits', 'Program skits/songs pre-screened for Scouting Oath & Law appropriateness'],
+    ['cf-coldout', 'Cold-out ash dousing & stir-test owner assigned before lights-out'],
+  ],
+  PARKING_TRAFFIC: [
+    ['pk-firelane', '20-ft Emergency EMS / Fire Apparatus lane coned & kept 100% clear to HQ / trailhead'],
+    ['pk-vests', 'Adult traffic marshals wearing high-visibility vests (no youth directing moving vehicles per GTSS)'],
+    ['pk-dropoff', 'One-way Pack/Troop trailer & Scout gear drop-off loop separated from pedestrian crosswalk'],
+    ['pk-ada', 'Accessible parking spaces & dry path to Check-In canopy marked'],
+    ['pk-lighting', 'Dusk / evening headlamp & amber marshal beacon coverage ready for departure window'],
+    ['pk-radio', 'Parking Lead checked in on FRS/GMRS Ch 1 HQ with Gate Check-In table'],
+  ],
+  TWO_DEEP_GENERAL: [
+    ['td-ypt', 'Two-Deep 21+ registered leadership & current YPT verified across every active station'],
+    ['td-buddy', 'Youth buddy system & age-appropriate Scouting America SAFE station boundaries enforced'],
+    ['td-health', 'Qualified Event Health Officer on-site with First-Aid HQ logbook & laminated EAP card posted'],
+    ['td-wx', 'NWS forecast & 30-minute GTSS lightning / wind-chill / heat-index shelter trigger reviewed'],
+    ['td-water', 'Potable drinking water igloos, hand-washing & restrooms unlocked and stocked'],
+    ['td-comms', 'Beaver Service Center emergency extensions (Abby ext. 1233 / Andrew Nam ext. 1225) on clipboard'],
+  ],
+};
+
+export function getWebSafeChecklistForDiscipline(discipline = 'ARCHERY') {
+  return WEB_SAFE_ITEMS_MAP[discipline] || WEB_SAFE_ITEMS_MAP.TWO_DEEP_GENERAL;
+}
+
+export function isWebSafeRecordSigned(rec = {}) {
+  const items = getWebSafeChecklistForDiscipline(rec.discipline || 'ARCHERY');
+  const checked = new Set(Array.isArray(rec.checkedItemKeys) ? rec.checkedItemKeys : []);
+  return items.every(([k]) => checked.has(k)) &&
+    Boolean(String(rec.rangemasterOrLeadName || '').trim()) &&
+    Boolean(String(rec.verifierTwoDeepName || '').trim()) &&
+    Boolean(String(rec.signedOffAtIso || '').trim());
+}
+
+export function computeWebShootingSportsThroughput({
+  discipline = 'ARCHERY',
+  firingBays = 8,
+  relayMinutes = 15,
+  rotationBlockMinutes = 45,
+  operatingHours = 5,
+  expectedYouth = 64,
+} = {}) {
+  const safeBays = Math.min(40, Math.max(1, Number(firingBays) || 8));
+  const safeRelay = Math.min(60, Math.max(5, Number(relayMinutes) || 15));
+  const safeBlock = Math.min(240, Math.max(safeRelay, Number(rotationBlockMinutes) || 45));
+  const safeHours = Math.min(14, Math.max(0.5, Number(operatingHours) || 5));
+  const safeYouth = Math.max(0, Number(expectedYouth) || 0);
+  const ratioCap = 8;
+  const reqRangemasters = Math.max(1, Math.ceil(safeBays / ratioCap));
+  const reqAssistants = discipline === 'RIFLE_SHOTGUN_1_TO_1' ? safeBays : Math.max(1, 2 - reqRangemasters);
+  const relaysPerBlock = Math.max(1, Math.floor(safeBlock / safeRelay));
+  const maxPerBlock = safeBays * relaysPerBlock;
+  const scoutsPerHour = Math.max(1, Math.round((safeBays * 60) / safeRelay));
+  const maxDailyCap = Math.round(scoutsPerHour * safeHours);
+  const totalRelays = safeYouth === 0 ? 0 : Math.ceil(safeYouth / safeBays);
+  const hoursNeeded = (totalRelays * safeRelay) / 60;
+  const margin = maxDailyCap - safeYouth;
+
+  let pillCls = 'good';
+  let verdictBadge = `Clears ${safeYouth} Scouts ✓ (+${margin})`;
+  let recommendation = `Completes ${totalRelays} relays in ${hoursNeeded.toFixed(1)}h with ${reqRangemasters} Certified Rangemaster(s) + ${reqAssistants} Line/Waiting Marshal(s).`;
+
+  if (safeYouth === 0) {
+    pillCls = '';
+    verdictBadge = `${scoutsPerHour} Scouts/hr`;
+    recommendation = 'Enter expected youth turnout to verify full-day range throughput.';
+  } else if (margin < 0) {
+    const extraBays = Math.max(1, Math.ceil(safeYouth / ((60 / safeRelay) * safeHours)) - safeBays);
+    pillCls = 'urgent';
+    verdictBadge = `Over by ${-margin} Scouts`;
+    recommendation = `Add +${extraBays} firing bay(s), extend range window to ${hoursNeeded.toFixed(1)}h, or trim relay cycle minutes.`;
+  } else if (margin < safeBays * 2) {
+    pillCls = 'warn';
+    verdictBadge = `Tight (+${margin} Buffer)`;
+    recommendation = `Fits ${safeYouth} Scouts in ${hoursNeeded.toFixed(1)}h (${totalRelays} relays) with minimal weather-hold cushion.`;
+  }
+
+  return {
+    discipline,
+    firingBays: safeBays,
+    relayMinutes: safeRelay,
+    rotationBlockMinutes: safeBlock,
+    operatingHours: safeHours,
+    expectedYouth: safeYouth,
+    maxShootersPerRangemaster: ratioCap,
+    requiredCertifiedRangemasters: reqRangemasters,
+    requiredLineCoachesOrAssistants: reqAssistants,
+    relaysPerBlock,
+    maxYouthPerRotationBlock: maxPerBlock,
+    scoutsPerHour,
+    maxDailyCapacity: maxDailyCap,
+    totalRelaysNeededForExpectedYouth: totalRelays,
+    hoursNeededForExpectedYouth: hoursNeeded,
+    capacityMarginYouth: margin,
+    pillCls,
+    verdictBadge,
+    recommendation,
+  };
+}
+
+export function collectWebRealEventUnits(st = {}, act = null) {
+  const byKey = new Map();
+  const actId = act?.id || '';
+
+  (st.derbyAndCheckIn?.unitCheckIns || [])
+    .filter((ci) => !actId || !ci.activityId || ci.activityId === actId)
+    .forEach((ci) => {
+      const clean = String(ci.unitLabel || '').trim();
+      if (clean) byKey.set(clean.toLowerCase(), { unitLabel: clean, youthCount: Number(ci.youthCount) || 0, adultCount: Number(ci.adultCount) || 0 });
+    });
+
+  (st.unitBoardSubmissions || [])
+    .filter((sub) => sub.submissionType === 'GATE_CHECKIN' && String(sub.unitLabel || '').trim())
+    .forEach((sub) => {
+      const clean = String(sub.unitLabel).trim();
+      if (!byKey.has(clean.toLowerCase())) {
+        byKey.set(clean.toLowerCase(), { unitLabel: clean, youthCount: Number(sub.youthCount) || 0, adultCount: Number(sub.adultCount) || 0 });
+      }
+    });
+
+  if (actId) {
+    const snaps = (st.csvImportSnapshots || []).filter((s) => s.activityId === actId);
+    const latestSnap = snaps.sort((a, b) => String(b.importedAtIso || '').localeCompare(String(a.importedAtIso || '')))[0];
+    if (latestSnap && Array.isArray(latestSnap.units)) {
+      latestSnap.units.forEach((u) => {
+        const clean = String(u || '').trim();
+        if (clean && !byKey.has(clean.toLowerCase())) {
+          const hc = Number((latestSnap.unitHeadcounts || {})[clean]) || 0;
+          byKey.set(clean.toLowerCase(), { unitLabel: clean, youthCount: hc, adultCount: 0 });
+        }
+      });
+    }
+
+    Object.entries(act?.unitParticipation || {}).forEach(([uId, stage]) => {
+      if (stage === 'REGISTERED' || stage === 'CHECKED_IN') {
+        const unitObj = (st.frontierUnits || []).find((u) => u.id === uId);
+        const clean = String(unitObj?.unitLabel || uId).trim();
+        if (clean && !byKey.has(clean.toLowerCase())) {
+          byKey.set(clean.toLowerCase(), { unitLabel: clean, youthCount: 0, adultCount: 0 });
+        }
+      }
+    });
+  }
+
+  return Array.from(byKey.values());
+}
+
+export function syncWebShelterRollCallFromUnits(st = {}, act = null, defaultShelterZone = 'Main Hard-Topped Shelter') {
+  const actId = act?.id || '';
+  const all = Array.isArray(st.shelterRollCalls) ? st.shelterRollCalls : [];
+  const others = all.filter((r) => (r.activityId || '') !== actId);
+  const scoped = all.filter((r) => (r.activityId || '') === actId).map((r) => ({ ...r }));
+  const known = new Set(scoped.map((r) => String(r.unitLabel || '').trim().toLowerCase()));
+
+  const zoneByUnit = new Map();
+  (st.siteCapacityZones || [])
+    .filter((z) => !actId || !z.activityId || z.activityId === actId)
+    .forEach((z) => {
+      (z.assignedUnits || []).forEach((au) => {
+        zoneByUnit.set(String(au.unitLabel || '').trim().toLowerCase(), z.zoneName);
+      });
+    });
+
+  collectWebRealEventUnits(st, act).forEach((u) => {
+    const key = u.unitLabel.toLowerCase();
+    if (!known.has(key)) {
+      known.add(key);
+      scoped.push({
+        id: `shrc-${Date.now()}-${known.size}`,
+        activityId: actId,
+        unitLabel: u.unitLabel,
+        youthCount: u.youthCount,
+        adultCount: u.adultCount,
+        shelterZone: zoneByUnit.get(key) || defaultShelterZone,
+        accountedFor: false,
+        checkedAtLabel: '',
+        notes: '',
+      });
+    }
+  });
+
+  return [...others, ...scoped];
+}
+
+export function summarizeWebShelterRollCall(entries = [], actId = '') {
+  const list = Array.isArray(entries) ? entries : [];
+  const scoped = actId ? list.filter((e) => !e.activityId || e.activityId === actId) : list;
+  const totalUnits = scoped.length;
+  const accountedUnits = scoped.filter((e) => e.accountedFor).length;
+  const missingUnits = Math.max(0, totalUnits - accountedUnits);
+  return {
+    totalUnits,
+    accountedUnits,
+    missingUnits,
+    allClear: totalUnits > 0 && accountedUnits === totalUnits,
+    scoped,
+  };
+}
+
+export function evaluateWebGearToteExpirations(gearTotes = [], todayIso = new Date().toISOString().slice(0, 10)) {
+  const todayMs = new Date(`${todayIso}T12:00:00`).getTime();
+  const kindMap = Object.fromEntries(WEB_TOTE_INSPECTION_KINDS);
+  return (Array.isArray(gearTotes) ? gearTotes : []).map((tote) => {
+    const exp = String(tote.expirationOrCalibrationDate || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(exp)) {
+      return {
+        tote,
+        daysRemaining: null,
+        pillCls: '',
+        statusBadge: 'No Expiration Set',
+        kindLabel: kindMap[tote.inspectionKind] || 'Equipment Tote',
+      };
+    }
+    const delta = Math.round((new Date(`${exp}T12:00:00`).getTime() - todayMs) / 86400000);
+    if (delta < 0) {
+      return { tote, daysRemaining: delta, pillCls: 'urgent', statusBadge: `EXPIRED ${-delta}d ago`, kindLabel: kindMap[tote.inspectionKind] || 'Inspection' };
+    }
+    if (delta === 0) {
+      return { tote, daysRemaining: 0, pillCls: 'urgent', statusBadge: 'DUE TODAY', kindLabel: kindMap[tote.inspectionKind] || 'Inspection' };
+    }
+    if (delta <= 30) {
+      return { tote, daysRemaining: delta, pillCls: 'warn', statusBadge: `Due in ${delta}d (${exp})`, kindLabel: kindMap[tote.inspectionKind] || 'Inspection' };
+    }
+    return { tote, daysRemaining: delta, pillCls: 'good', statusBadge: `Current ✓ (${exp})`, kindLabel: kindMap[tote.inspectionKind] || 'Inspection' };
+  }).sort((a, b) => (a.daysRemaining ?? 999999) - (b.daysRemaining ?? 999999));
+}
+
+function escPrint(s) {
+  return String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+export function buildWebSafePreflightPrintHtml(st = {}, act = null, records = []) {
+  const safeRecs = records.length ? records : [{
+    discipline: 'TWO_DEEP_GENERAL',
+    rangemasterOrLeadName: st.profile?.name || 'Chad D. Geist',
+    verifierTwoDeepName: '',
+    bayCount: 8,
+    checkedItemKeys: [],
+    signedOffAtIso: '',
+  }];
+  const discMap = Object.fromEntries(WEB_SAFE_DISCIPLINES);
+  return `<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"/><title>SAFE &amp; Shooting Sports Pre-Flight Packet</title>
+<style>
+  @page { size: letter portrait; margin: 0.45in; }
+  body { font-family: system-ui, -apple-system, sans-serif; color: #0f172a; margin: 0; }
+  .hdr { background: #0c222a; color: #fff; padding: 14px 18px; border-radius: 10px; margin-bottom: 14px; }
+  .hdr h1 { margin: 0 0 4px; font-size: 16px; }
+  .hdr div { font-size: 11px; color: #cbd5e1; }
+  .box { border: 1.5px solid #cbd5e1; border-radius: 10px; padding: 14px; margin-bottom: 14px; page-break-inside: avoid; }
+  .row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+  .badge-ok { color: #047857; font-weight: 800; font-size: 11px; }
+  .badge-pend { color: #b45309; font-weight: 800; font-size: 11px; }
+  ul { list-style: none; padding: 0; margin: 8px 0; }
+  li { font-size: 11.5px; padding: 4px 0; border-bottom: 1px dashed #e2e8f0; }
+  .sigs { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; margin-top: 22px; font-size: 10.5px; color: #475569; }
+  .sigline { border-top: 1px solid #64748b; padding-top: 4px; }
+</style></head><body>
+  <div class="hdr">
+    <h1>SCOUTING AMERICA SAFE &amp; SHOOTING SPORTS RANGE PRE-FLIGHT VAULT</h1>
+    <div>${escPrint(act?.title || 'Frontier District Field Operations')}${act?.targetDate ? ` • Date: ${escPrint(act.targetDate)}` : ''}${act?.venue ? ` • Venue: ${escPrint(act.venue)}` : ''}</div>
+    <div>Hawk Mountain Council (#528) • Routing: Abby Rose Wertman (Frontier DE, ext. 1233) &amp; Andrew Nam (Outdoor Program / SE, ext. 1225)</div>
+  </div>
+  ${safeRecs.map((rec) => {
+    const items = getWebSafeChecklistForDiscipline(rec.discipline);
+    const chk = new Set(Array.isArray(rec.checkedItemKeys) ? rec.checkedItemKeys : []);
+    const signed = isWebSafeRecordSigned(rec);
+    return `<div class="box">
+      <div class="row">
+        <strong>${escPrint(discMap[rec.discipline] || rec.discipline)}</strong>
+        <span class="${signed ? 'badge-ok' : 'badge-pend'}">${signed ? `SIGNED &amp; CLEARED ✓ (${escPrint(String(rec.signedOffAtIso).slice(0, 16).replace('T', ' '))})` : `IN PROGRESS (${chk.size}/${items.length})`}</span>
+      </div>
+      <div style="font-size:11.5px;margin-bottom:6px;">
+        <strong>Rangemaster / Safety Lead:</strong> ${escPrint(rec.rangemasterOrLeadName || 'Pending')} &nbsp;•&nbsp;
+        <strong>Cert/Note:</strong> ${escPrint(rec.credentialOrCertNote || 'Verified on-site')} &nbsp;•&nbsp;
+        <strong>Bays:</strong> ${Number(rec.bayCount) || 8} &nbsp;•&nbsp;
+        <strong>Two-Deep Verifier:</strong> ${escPrint(rec.verifierTwoDeepName || 'Pending')}
+      </div>
+      <ul>
+        ${items.map(([k, txt]) => `<li>${chk.has(k) ? '☑' : '☐'} ${escPrint(txt)}</li>`).join('')}
+      </ul>
+      ${rec.notes ? `<div style="font-size:11px;color:#475569;"><strong>Field Notes:</strong> ${escPrint(rec.notes)}</div>` : ''}
+      <div class="sigs">
+        <div class="sigline">Rangemaster / Station Lead Signature</div>
+        <div class="sigline">District Activities Chair / Two-Deep Verifier Signature</div>
+      </div>
+    </div>`;
+  }).join('')}
+  <div style="font-size:10px;color:#64748b;">Prepared by ${escPrint(st.profile?.name || 'Chad D. Geist')} (BSA ID ${escPrint(st.profile?.bsaId || '14690091')}) • Strictly Zero Youth PII</div>
+</body></html>`;
+}
+
+export function buildWebLaminatedEapPrintHtml(st = {}, act = null, eap = {}) {
+  const venueName = eap.venueOverrideName || act?.venue || 'Hawk Mountain Scout Reservation / Frontier District Grounds';
+  const gps = lookupVenueGps(venueName);
+  const resolved = resolveWebEventVenueLocation(act, st.venueDirectory || []);
+  const hqLat = act?.venue ? resolved.lat : gps.hqLat;
+  const hqLon = act?.venue ? resolved.lon : gps.hqLon;
+  return `<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"/><title>1-Page Laminated Emergency Action Plan (EAP)</title>
+<style>
+  @page { size: letter portrait; margin: 0.35in; }
+  body { font-family: system-ui, -apple-system, sans-serif; color: #0f172a; margin: 0; }
+  .frame { border: 5px solid #b91c1c; border-radius: 14px; overflow: hidden; }
+  .banner { background: #b91c1c; color: #fff; padding: 14px 18px; }
+  .banner h1 { margin: 0 0 4px; font-size: 19px; letter-spacing: 0.3px; }
+  .banner div { font-size: 11px; font-weight: 700; color: #fee2e2; }
+  .sec { margin: 12px 16px; padding: 11px 14px; border: 1.5px solid #cbd5e1; border-radius: 10px; background: #f8fafc; }
+  .sec h2 { margin: 0 0 6px; font-size: 13px; color: #b91c1c; text-transform: uppercase; }
+  .sec p { margin: 4px 0; font-size: 12px; line-height: 1.35; }
+  .hmc { background: #0c222a; color: #fff; padding: 6px 10px; border-radius: 6px; font-size: 12px; font-weight: 800; margin-bottom: 6px; }
+</style></head><body>
+  <div class="frame">
+    <div class="banner">
+      <h1>EMERGENCY ACTION PLAN (EAP) &amp; 911 EMS GATE-DROP CARD</h1>
+      <div>POST AT CHECK-IN HQ, FIRST-AID STATION &amp; ALL SHOOTING SPORTS RANGES • CALL 911 FOR LIFE / LIMB EMERGENCY</div>
+    </div>
+    <div class="sec">
+      <h2>1. Read Verbatim to 911 County EMS Dispatcher</h2>
+      <p><strong>Event &amp; Venue:</strong> ${escPrint(act?.title || 'Frontier District Scouting Event')} @ ${escPrint(venueName)}</p>
+      <p><strong>HQ WGS84 GPS Coordinates:</strong> ${hqLat.toFixed(5)}, ${hqLon.toFixed(5)} &nbsp;•&nbsp; <strong>EMS Gate / Parking GPS:</strong> ${gps.parkingLat.toFixed(5)}, ${gps.parkingLon.toFixed(5)}</p>
+      <p><strong>EMS Gate-Drop Protocol:</strong> ${escPrint(eap.emsGateDropInstructions || 'Keep main camp / school fire-lane clear; meet EMS rig at main entrance with orange strobe & guide to station.')}</p>
+      <p><strong>Event Radio Net:</strong> ${escPrint(eap.radioMedicalChannel || 'FRS/GMRS Ch 3 • Medical / Safety (Ch 1 • Event HQ)')}</p>
+    </div>
+    <div class="sec">
+      <h2>2. On-Site Medical Lead, Event Command &amp; Nearest Hospital ER</h2>
+      <p><strong>Event Health Officer / EMT:</strong> ${escPrint(eap.healthOfficerName ? `${eap.healthOfficerName} (${eap.healthOfficerPhone || 'Radio Ch 3 Medical'})` : 'Designated Event Health Officer @ First-Aid HQ (Monitor Ch 3 Medical)')}</p>
+      <p><strong>District Activities Chair:</strong> ${escPrint(st.profile?.name || 'Chad D. Geist')} (BSA ID ${escPrint(st.profile?.bsaId || '14690091')}) • Event HQ Ch 1</p>
+      <p><strong>Nearest Hospital Emergency Room:</strong> ${escPrint(gps.erName)} — ${escPrint(gps.erAddress)}</p>
+      <p style="font-size:10.5px;color:#475569;">Two-Deep 21+ adult leadership is mandatory on any non-EMS private vehicle hospital transport.</p>
+    </div>
+    <div class="sec">
+      <h2>3. Severe Weather, Lightning (30-Min GTSS Hold) &amp; Shelter Roll-Call</h2>
+      <p><strong>Designated Hard-Topped Shelter:</strong> ${escPrint(eap.severeWeatherShelterZone || 'Main Dining Hall / School Gymnasium Interior Corridor')}</p>
+      <p>• Sound 3 Long Whistle / Horn Blasts &amp; broadcast 30-Minute Weather Hold on Ch 1–3 &amp; Live Unit QR Board.</p>
+      <p>• Immediately clear Archery/BB/Slingshot ranges, waterfront, parade fields &amp; ridge lines; avoid isolated trees.</p>
+      <p>• Unit Leaders confirm Pack/Troop headcount 'Accounted For ✓' on Shelter Roll-Call Board before hold lifts.</p>
+    </div>
+    <div class="sec">
+      <div class="hmc">4. HAWK MOUNTAIN COUNCIL EMERGENCY &amp; INCIDENT ESCALATION CHAIN</div>
+      <p><strong>Beaver Family Service Center:</strong> 5027 Pottsville Pike, Reading, PA 19605 • <strong>Main: (610) 926-3406</strong></p>
+      <p>• <strong>Scout Executive / CEO &amp; Outdoor Program (Interim):</strong> Andrew Nam — (610) 926-3406 ext. 1225</p>
+      <p>• <strong>Frontier District Executive:</strong> Abby Rose Wertman — (610) 926-3406 ext. 1233</p>
+      <p>• <strong>Field Director:</strong> Brennan Malenovitch — (610) 926-3406 ext. 1224</p>
+      <p>• <strong>Office Manager / Camping &amp; HMSR Support:</strong> Cole Mitchell — (610) 926-3406 ext. 1218</p>
+      <p style="font-size:10.5px;color:#475569;">Notify Scout Executive / DE immediately following 911 EMS dispatch &amp; log Zero-PII Incident Report within 24 hours. Never transmit youth names over open FRS/GMRS radio.</p>
+    </div>
+  </div>
+</body></html>`;
+}
+
+let sharedMarshalAudioCtx = null;
+
+export function playWebMarshalWhistle({ durationMs = 650, tripleBlast = false } = {}) {
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return false;
+  if (!sharedMarshalAudioCtx) {
+    sharedMarshalAudioCtx = new Ctx();
+  }
+  const ctx = sharedMarshalAudioCtx;
+  if (ctx.state === 'suspended') {
+    ctx.resume().catch(() => {});
+  }
+  const segments = tripleBlast
+    ? [[0, 0.20], [0.30, 0.20], [0.60, 0.42]]
+    : [[0, Math.min(1.8, Math.max(0.2, durationMs / 1000))]];
+
+  const baseNow = ctx.currentTime + 0.01;
+  segments.forEach(([offsetSec, lenSec]) => {
+    const t0 = baseNow + offsetSec;
+    const t1 = t0 + lenSec;
+
+    const osc1 = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
+    const peaLfo = ctx.createOscillator();
+    const lfoGain = ctx.createGain();
+    const masterGain = ctx.createGain();
+
+    osc1.type = 'sine';
+    osc2.type = 'triangle';
+    osc1.frequency.setValueAtTime(2845, t0);
+    osc2.frequency.setValueAtTime(3140, t0);
+
+    peaLfo.type = 'sine';
+    peaLfo.frequency.setValueAtTime(23, t0);
+    lfoGain.gain.setValueAtTime(0.14, t0);
+
+    masterGain.gain.setValueAtTime(0.0001, t0);
+    masterGain.gain.linearRampToValueAtTime(0.32, t0 + 0.02);
+    masterGain.gain.setValueAtTime(0.30, Math.max(t0 + 0.02, t1 - 0.03));
+    masterGain.gain.linearRampToValueAtTime(0.0001, t1);
+
+    peaLfo.connect(lfoGain);
+    lfoGain.connect(masterGain.gain);
+    osc1.connect(masterGain);
+    osc2.connect(masterGain);
+    masterGain.connect(ctx.destination);
+
+    osc1.start(t0);
+    osc2.start(t0);
+    peaLfo.start(t0);
+    osc1.stop(t1 + 0.01);
+    osc2.stop(t1 + 0.01);
+    peaLfo.stop(t1 + 0.01);
+  });
+  return true;
+}
+
 
 
 

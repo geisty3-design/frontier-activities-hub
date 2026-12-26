@@ -8,6 +8,18 @@ Built for **Chad D. Geist** (`BSA ID: 14690091`) • **Frontier District, Hawk M
 
 ---
 
+## What's New in v11.0.0 (Wave 3) — Scouting America SAFE & Shooting Sports Range Pre-Flight Vault, 1:8 Rangemaster Throughput Calculator, 1-Page Laminated EAP & EMS Gate Card, Severe-Weather Shelter Roll-Call, Campsite/Pit-Table Matrix, Tote Calibration Radar & Field Marshal Strobe/Whistle
+
+1. **Interactive Scouting America SAFE & Shooting Sports Range Pre-Flight Sign-Off Vault (`ext. 1233` & `ext. 1225`):** Timestamped event-morning safety checklists for `Archery`, `BB Gun`, `Slingshot`, `Campfire Arena`, `Parking / EMS Fire-Lane`, and `Two-Deep Leadership` with Rangemaster / Safety Lead credential notes and 1-tap signed Compliance PDF export for **Abby Rose Wertman (`ext. 1233`)** and **Andrew Nam (`ext. 1225`)**.
+2. **Shooting Sports Rangemaster Ratio & Hourly Bay Throughput Calculator:** Computes Scouting America `1:8` certified Rangemaster & Two-Deep Line/Waiting Marshal staffing, maximum Scouts per rotation block, hourly throughput (`Scouts/hr`), and full-day capacity buffer from your firing bays, relay minutes, and expected youth turnout.
+3. **1-Page Laminated Emergency Action Plan (EAP) & 911 EMS Gate-Drop Card PDF:** High-visibility red-bordered printable station card auto-filled with your venue's WGS84 HQ & Parking GPS coordinates, 911 EMS Gate-Drop protocol, `Ch 3 Medical` radio net, nearest Hospital ER address, Event Health Officer, and Hawk Mountain Council emergency extensions (`(610) 926-3406`, `ext. 1225`, `ext. 1233`, `ext. 1224`, `ext. 1218`).
+4. **Severe-Weather Shelter Unit Accountability Roll-Call Board (`Pixel + Watch 4 + Web HQ`):** Automatically surfaces whenever a 30-Minute GTSS Weather Hold is active (or drilled on demand), pulling *only* your checked-in/registered Packs & Troops into a live `Accounted For ✓` shelter roll-call synced across Pixel Phone, **Pixel Watch 4**, Web HQ, and `?eventBoard=<CODE>`.
+5. **Campsite, Pavilion & Pit-Table Capacity Assignment Matrix:** Assign checked-in/registered Troops and Packs to HMSR campsites, pavilions, or gym pit tables with live capacity-overbooking alerts and instant broadcast onto your public Unit Leader Live Board (`?eventBoard=<CODE>`).
+6. **Gear Tote Calibration, Inspection & Restock Expiration Radar:** Track `5.00 oz` Pinewood Derby scale calibration dates, First-Aid tote trauma restock expirations, bowstring/eye-pro checks, and fire-extinguisher inspection tags on the equipment totes *you* enter — wired directly into `WorkManager` proactive alerts.
+7. **Field Marshal Night-Strobe, Dual-Tone Whistle & Floor Timer Toolbar:** 1-thumb Pixel, **Pixel Watch 4**, and Web HQ utility featuring a full-screen Red Night-Vision Camporee Torch & Amber Marshal Strobe, zero-asset synthesized dual-frequency referee pea-whistle (`AudioTrack` PCM on Android + Web `AudioContext` on Web HQ), and `30s / 60s / 2m / 5m` gym floor timer with haptics.
+
+---
+
 ## What's New in v10.0.0 (Wave 2) — Gate Cash & Check Deposit Transmittal (`ext. 1212`), Black Pug CSV Delta Diff, Closing-Flags Landscape Unit Certificates, Camporee Commissary Scaler, Support Team Comms Blast, Resizable Material You Widget v2 & Per-Organization Google Calendar Routing
 
 1. **Event-Day Walk-In Fee, Cash & Check Deposit Envelope Tally (`ext. 1212`):** Reconciles pre-paid Black Pug registrations against event-day walk-in Youth/Adult counts, bill/coin cash denominations (`$20/$10/$5/$1/Coins`), itemized Unit checks (`Pack/Troop #`, `Check #`, `Amount`), and Two-Deep adult verification — generating a 1-page **Beaver Family Service Center Deposit Transmittal PDF** for **Linda Preston (`ext. 1212`)**, plus wrist walk-in tallying (`-1Y / +1Y / +1A`) on **Pixel Watch 4**.

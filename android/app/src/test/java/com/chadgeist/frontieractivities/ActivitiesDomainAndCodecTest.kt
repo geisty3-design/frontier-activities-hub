@@ -1575,6 +1575,162 @@ class ActivitiesDomainAndCodecTest {
         assertEquals(5, watchWalkIn.updatedState.gateDeposits.first().walkInYouthCount)
         assertEquals(1, watchWalkIn.updatedState.gateDeposits.first().walkInAdultCount)
     }
+
+    @Test
+    fun wave3SafeRangeThroughputShelterRollCallSiteCapacityAndToteExpirationRoundTrip() {
+        val baseline = ActivitiesSeedAndCodec.createCleanBaselineState()
+        assertTrue(baseline.safeRangeSignOffs.isEmpty())
+        assertTrue(baseline.shelterRollCalls.isEmpty())
+        assertTrue(baseline.siteCapacityZones.isEmpty())
+        assertTrue(baseline.eapCards.isEmpty())
+        assertTrue(baseline.gearTotes.isEmpty())
+
+        // 1. Shooting Sports Rangemaster Ratio & Hourly Throughput
+        val archeryOk = com.chadgeist.frontieractivities.util.V1100CommandSuite.computeShootingSportsThroughput(
+            discipline = com.chadgeist.frontieractivities.util.SafeRangeDiscipline.ARCHERY,
+            firingBays = 10,
+            relayMinutes = 15,
+            rotationBlockMinutes = 45,
+            operatingHours = 5.0,
+            expectedYouth = 120,
+        )
+        assertEquals(2, archeryOk.requiredCertifiedRangemasters) // ceil(10 / 8) = 2
+        assertEquals(3, archeryOk.relaysPerBlock)
+        assertEquals(30, archeryOk.maxYouthPerRotationBlock)
+        assertEquals(40, archeryOk.scoutsPerHour)
+        assertEquals(200, archeryOk.maxDailyCapacity)
+        assertEquals(HorizonVerdictTone.GOOD, archeryOk.tone)
+
+        val bbOver = com.chadgeist.frontieractivities.util.V1100CommandSuite.computeShootingSportsThroughput(
+            discipline = com.chadgeist.frontieractivities.util.SafeRangeDiscipline.BB_GUN,
+            firingBays = 4,
+            relayMinutes = 20,
+            rotationBlockMinutes = 40,
+            operatingHours = 3.0,
+            expectedYouth = 90,
+        )
+        assertEquals(HorizonVerdictTone.URGENT, bbOver.tone)
+
+        // 2. SAFE Range Sign-Off Compliance & Site Capacity Overbooking
+        val act = DistrictActivity(
+            id = "act-camporee-2027",
+            title = "Frontier Spring Shooting Sports & Camporee",
+            track = ActivityTrack.SCOUTS_BSA,
+            categoryKey = "CAMPOREE",
+            cycleYear = 2027,
+            seasonLabel = "Spring",
+            targetDate = "2027-05-15",
+            venue = "Hawk Mountain Scout Reservation (HMSR)",
+        )
+        val archKeys = com.chadgeist.frontieractivities.util.V1100CommandSuite
+            .checklistItemsForDiscipline(com.chadgeist.frontieractivities.util.SafeRangeDiscipline.ARCHERY)
+            .map { it.first }
+        val signOff = com.chadgeist.frontieractivities.util.SafeRangePreflightRecord(
+            id = "sr-arch-1",
+            activityId = act.id,
+            discipline = com.chadgeist.frontieractivities.util.SafeRangeDiscipline.ARCHERY,
+            rangemasterOrLeadName = "Rudolph Clay Mayrhofer",
+            credentialOrCertNote = "USA Archery L1 / BSA Rangemaster",
+            verifierTwoDeepName = "Chad D. Geist",
+            bayCount = 8,
+            checkedItemKeys = archKeys,
+            signedOffAtIso = "2027-05-15T07:45:00Z",
+        )
+        assertTrue(signOff.isSignedAndCompliant)
+
+        val zone = com.chadgeist.frontieractivities.util.SiteCapacityZone(
+            id = "zone-hmsr-1",
+            activityId = act.id,
+            zoneName = "HMSR Campsite Delaware",
+            zoneKind = com.chadgeist.frontieractivities.util.SiteZoneKind.CAMPSITE,
+            maxHeadcount = 30,
+            assignedUnits = listOf(
+                com.chadgeist.frontieractivities.util.AssignedZoneUnit("Troop 415", 18),
+                com.chadgeist.frontieractivities.util.AssignedZoneUnit("Troop 512", 16),
+            ),
+        )
+        assertEquals(34, zone.usedHeadcount)
+        assertTrue(zone.isOverbooked)
+
+        // 3. Shelter Roll-Call sync strictly from real checked-in units
+        var working = baseline.copy(
+            activities = listOf(act),
+            safeRangeSignOffs = listOf(signOff),
+            siteCapacityZones = listOf(zone),
+            eapCards = listOf(
+                com.chadgeist.frontieractivities.util.EmergencyActionPlanConfig(
+                    id = "eap-1",
+                    activityId = act.id,
+                    severeWeatherShelterZone = "HMSR Dining Hall",
+                    healthOfficerName = "Dr. Sarah Kline",
+                )
+            ),
+            derbyAndCheckIn = baseline.derbyAndCheckIn.copy(
+                unitCheckIns = listOf(
+                    UnitEventCheckIn("ci-1", act.id, "Troop 415", 14, 4),
+                    UnitEventCheckIn("ci-2", act.id, "Troop 512", 12, 4),
+                )
+            ),
+            gearTotes = listOf(
+                EventGearTote(
+                    id = "tote-user-scale",
+                    label = "District 5.00 oz Digital Scale",
+                    category = "Derby Tech",
+                    holderOrLocation = "Chad's Garage",
+                    inspectionKind = com.chadgeist.frontieractivities.util.ToteInspectionKind.SCALE_5OZ_CALIBRATION,
+                    lastInspectedDate = "2026-01-10",
+                    expirationOrCalibrationDate = "2026-12-20",
+                )
+            ),
+        )
+        val syncedRoll = com.chadgeist.frontieractivities.util.V1100CommandSuite
+            .syncShelterRollCallFromEventUnits(working, act, "HMSR Dining Hall")
+        assertEquals(2, syncedRoll.size)
+        assertEquals("HMSR Campsite Delaware", syncedRoll.first().shelterZone)
+        working = working.copy(
+            shelterRollCalls = syncedRoll.mapIndexed { idx, r ->
+                if (idx == 0) r.copy(accountedFor = true, checkedAtLabel = "14:05") else r
+            }
+        )
+        val rollSum = com.chadgeist.frontieractivities.util.V1100CommandSuite
+            .summarizeShelterAccountability(working.shelterRollCalls, act.id)
+        assertEquals(2, rollSum.totalUnits)
+        assertEquals(1, rollSum.accountedUnits)
+        assertFalse(rollSum.allClear)
+
+        // 4. Gear Tote Expiration Radar + Proactive Alerts integration + boardJson + Codec Round-Trip
+        val today = LocalDate.of(2026, 12, 26)
+        val toteEval = com.chadgeist.frontieractivities.util.V1100CommandSuite
+            .evaluateGearToteExpirations(working.gearTotes, today)
+        assertEquals(HorizonVerdictTone.URGENT, toteEval.first().tone)
+        val proactive = com.chadgeist.frontieractivities.util.V900CommandSuite.evaluateProactiveAlerts(working, today)
+        assertTrue(proactive.any { it.category == "TOTE_EXPIRATION" && it.daysDelta == -6L })
+
+        val boardJson = V500CommandSuite.buildPublicEventBoardJson(working, act, "⚡ 30m Weather Hold")
+        assertTrue(boardJson.contains("siteAssignments"))
+        assertTrue(boardJson.contains("HMSR Campsite Delaware"))
+        assertTrue(boardJson.contains("shelterRollCall"))
+
+        val decoded = ActivitiesSeedAndCodec.decodeFromJson(ActivitiesSeedAndCodec.encodeToJson(working))
+        assertEquals(1, decoded.safeRangeSignOffs.size)
+        assertTrue(decoded.safeRangeSignOffs.first().isSignedAndCompliant)
+        assertEquals(2, decoded.shelterRollCalls.size)
+        assertEquals(1, decoded.siteCapacityZones.size)
+        assertEquals(1, decoded.eapCards.size)
+        assertEquals("2026-12-20", decoded.gearTotes.first().expirationOrCalibrationDate)
+
+        val watchShelter = com.chadgeist.frontieractivities.wearsync.PhoneWearSyncManager.applyWatchCommandToState(
+            decoded,
+            """{"action":"TOGGLE_SHELTER_UNIT","unitLabel":"Troop 512","accountedFor":true}""",
+        )
+        assertTrue(watchShelter.stateChanged)
+        assertTrue(
+            com.chadgeist.frontieractivities.util.V1100CommandSuite
+                .summarizeShelterAccountability(watchShelter.updatedState.shelterRollCalls, act.id)
+                .allClear
+        )
+    }
 }
+
 
 

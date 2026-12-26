@@ -339,6 +339,10 @@ data class EventGearTote(
     val category: String,
     val status: String = GearToteStatus.STORED_READY,
     val holderOrLocation: String = "",
+    val inspectionKind: String = "",
+    val lastInspectedDate: String = "",
+    val expirationOrCalibrationDate: String = "",
+    val inspectionNotes: String = "",
 )
 
 data class DayCampSupportItem(
@@ -417,6 +421,10 @@ data class ActivitiesHubState(
     val csvImportSnapshots: List<com.chadgeist.frontieractivities.util.CsvSnapshotHistory> = emptyList(),
     val orgCalendarRouting: com.chadgeist.frontieractivities.util.OrgCalendarRoutingConfig =
         com.chadgeist.frontieractivities.util.OrgCalendarRoutingConfig(),
+    val safeRangeSignOffs: List<com.chadgeist.frontieractivities.util.SafeRangePreflightRecord> = emptyList(),
+    val shelterRollCalls: List<com.chadgeist.frontieractivities.util.ShelterAccountabilityEntry> = emptyList(),
+    val siteCapacityZones: List<com.chadgeist.frontieractivities.util.SiteCapacityZone> = emptyList(),
+    val eapCards: List<com.chadgeist.frontieractivities.util.EmergencyActionPlanConfig> = emptyList(),
     val dayCampSupport: List<DayCampSupportItem> = emptyList(),
     val meetingNotes: List<MeetingNote> = emptyList(),
     val actionItems: List<CommitteeActionItem> = emptyList(),

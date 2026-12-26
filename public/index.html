@@ -21,6 +21,7 @@
       <div class="top-actions">
         <button id="gcalSyncTopBtn" class="emerald" type="button">📅 Sync Google Calendar</button>
         <button id="addEventTopBtn" type="button">+ Add Event</button>
+        <button id="marshalToolbarTopBtn" type="button">📣 Marshal &amp; Strobe</button>
         <button id="voiceMemoTopBtn" type="button">🎙️ Voice Note</button>
         <button id="chairBriefingTopBtn" type="button">🔊 20s Briefing</button>
         <button id="rtSlideTopBtn" type="button">📽️ RT Slide</button>
@@ -37,9 +38,9 @@
 
     <section class="hero" id="heroSection">
       <div>
-        <div class="eyebrow" id="heroEyebrow">Frontier District Activities HQ • v10.0.0 (Gate Cash Deposit Transmittal + CSV Delta Diff + Landscape Certificates + Per-Org Calendar Routing)</div>
+        <div class="eyebrow" id="heroEyebrow">Frontier District Activities HQ • v11.0.0 (SAFE &amp; Shooting Sports Pre-Flight Vault + Range Throughput + Laminated EAP Card + Shelter Roll-Call + Site Matrix)</div>
         <h1 id="heroTitle">Cub Scout Yearly Events, Frontier Packs &amp; Derby / Regatta HQ</h1>
-        <div class="muted" id="heroSub">100% User-Only Data • Gate Deposit Transmittal (ext. 1212) • CSV Delta Diff • Closing-Flags Landscape Unit Certificates • Commissary Scaler • Per-Org Calendar Routing</div>
+        <div class="muted" id="heroSub">100% User-Only Data • Scouting America SAFE &amp; Range Pre-Flight PDF • 1:8 Rangemaster Throughput • 1-Page Laminated EAP Card • Shelter Roll-Call • Campsite/Pit-Table Capacity</div>
       </div>
       <div class="kpi-grid" id="kpiStrip"></div>
     </section>
@@ -249,6 +250,47 @@
     <div class="row-between">
       <button type="button" id="wsCancelBtn">Cancel</button>
       <button type="button" class="primary" id="wsConfirmBtn">Confirm &amp; Create in Google Docs / Drive</button>
+    </div>
+  </dialog>
+
+  <!-- v11.0.0 Wave 3 Field Marshal Night-Strobe, Dual-Tone Whistle & Floor Timer Dialog -->
+  <dialog id="marshalTorchDialog" role="dialog" aria-modal="true" aria-labelledby="marshalDialogTitle" closedby="any" style="max-width:540px;width:94vw;">
+    <div class="row-between">
+      <h3 id="marshalDialogTitle" style="margin:0;">📣 Field Marshal Strobe, Whistle &amp; Floor Timer</h3>
+      <button type="button" id="closeMarshalDialogBtn">Close</button>
+    </div>
+    <p class="muted" style="margin:8px 0 12px;">
+      Zero-asset dual-oscillator referee pea-whistle, full-screen evening Camporee Night-Vision / Strobe beacon, and quick gym floor timer.
+    </p>
+    <div style="display:grid;gap:12px;">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="primary" id="marshalSingleWhistleBtn">📣 1-Tap Referee Whistle</button>
+        <button type="button" class="emerald" id="marshalTripleWhistleBtn">🚨 3-Blast Floor Attention</button>
+      </div>
+      <div id="marshalBeaconStage" style="border-radius:16px;padding:18px;text-align:center;border:1.5px solid var(--border);background:#12252e;transition:background 80ms linear;">
+        <div id="marshalBeaconLabel" style="font-weight:800;font-size:15px;">Torch Standby — Choose Beacon Mode</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:10px;">
+          <button type="button" data-marshal-torch="RED">🔴 Red Night-Vision</button>
+          <button type="button" data-marshal-torch="STROBE">🚨 Amber Strobe</button>
+          <button type="button" data-marshal-torch="WHITE">🔦 Max White Flood</button>
+          <button type="button" data-marshal-torch="OFF">Off</button>
+        </div>
+      </div>
+      <div class="subtile">
+        <div class="row-between">
+          <strong id="marshalTimerReadout" style="font-size:20px;">Floor Timer: 1:00</strong>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="primary" id="marshalTimerToggleBtn">Start</button>
+            <button type="button" id="marshalTimerResetBtn">Reset</button>
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;margin-top:8px;">
+          <button type="button" data-marshal-sec="30">30s</button>
+          <button type="button" data-marshal-sec="60">60s</button>
+          <button type="button" data-marshal-sec="120">2m</button>
+          <button type="button" data-marshal-sec="300">5m</button>
+        </div>
+      </div>
     </div>
   </dialog>
 

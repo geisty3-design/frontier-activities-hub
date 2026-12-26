@@ -177,6 +177,12 @@ fun OrganizationSectionsHost(
                     }
                 }
             }
+            V1100ShelterAccountabilityRollCallCard(
+                state = state,
+                isWeatherHoldActive = true,
+                onUpdateState = onUpdateState,
+                onShowToast = onShowToast,
+            )
         }
 
         when (activeOrg) {
@@ -192,7 +198,7 @@ fun OrganizationSectionsHost(
                     photoResId = R.drawable.photo_frontier_ridge,
                     eyebrow = "Organization 1 • Cub Scouts (Frontier Packs)",
                     title = "Cub Scout Events & Pack Operations",
-                    subtitle = "Cub Fall Event • District Pinewood Derby • Cub Spring Regatta, Rocket & Fishing",
+                    subtitle = "Cub Fall Event • District Pinewood Derby • Cub Spring Regatta, Rocket & Fishing • SAFE & Range",
                     stats = listOf(
                         "Cub Events" to "${cubActs.size}",
                         "Frontier Packs" to "$packsCount",
@@ -204,6 +210,7 @@ fun OrganizationSectionsHost(
                 OrganizationSubPillBar(
                     items = listOf(
                         "EVENTS" to "Events & Packs",
+                        "SAFE_RANGE" to "SAFE, Range & Marshal",
                         "GATE_DESK" to "Gate, Cash & Certs",
                         "PINEWOOD" to "Pinewood Derby",
                         "SPRING" to "Spring Regatta / Rocket",
@@ -215,6 +222,38 @@ fun OrganizationSectionsHost(
                 )
 
                 when (cubSub) {
+                    "SAFE_RANGE" -> {
+                        V1100FieldMarshalToolbarCard(onShowToast = onShowToast)
+                        V1100SafeAndRangePreflightCard(
+                            state = state,
+                            trackScope = ActivityTrack.CUB_SCOUTS,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
+                        V1100ShootingSportsThroughputCard(
+                            state = state,
+                            trackScope = ActivityTrack.CUB_SCOUTS,
+                        )
+                        V1100EapAndEmsGateCard(
+                            state = state,
+                            trackScope = ActivityTrack.CUB_SCOUTS,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
+                        V1100SiteCapacityMatrixCard(
+                            state = state,
+                            trackScope = ActivityTrack.CUB_SCOUTS,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
+                        V1100ShelterAccountabilityRollCallCard(
+                            state = state,
+                            trackScope = ActivityTrack.CUB_SCOUTS,
+                            isWeatherHoldActive = activeWeatherHold != null,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
+                    }
                     "GATE_DESK" -> {
                         V1000CsvDeltaAndUnitCertificatesCard(
                             state = state,
@@ -287,7 +326,7 @@ fun OrganizationSectionsHost(
                     photoResId = R.drawable.photo_klondike_sled,
                     eyebrow = "Organization 2 • Scouts BSA (Frontier Troops)",
                     title = "Troop Events, First Aid & Klondike",
-                    subtitle = "Fall First Aid Meet • Live Multi-Judge Room • 12 Medical Scenarios • Klondike & Custom Scorecards",
+                    subtitle = "Fall First Aid Meet • Klondike & Camporee • SAFE Range Ops • HMSR Campsite Capacity & EAP",
                     stats = listOf(
                         "Troop Events" to "${bsaActs.size}",
                         "Frontier Troops" to "$troopsCount",
@@ -299,6 +338,7 @@ fun OrganizationSectionsHost(
                 OrganizationSubPillBar(
                     items = listOf(
                         "EVENTS" to "Events & Troops",
+                        "SAFE_RANGE" to "SAFE, Range & Campsites",
                         "GATE_DESK" to "Gate, Commissary & Certs",
                         "FIRST_AID" to "First Aid Meet & Scenarios",
                         "KLONDIKE" to "Klondike & Camporee",
@@ -309,6 +349,38 @@ fun OrganizationSectionsHost(
                 )
 
                 when (bsaSub) {
+                    "SAFE_RANGE" -> {
+                        V1100FieldMarshalToolbarCard(onShowToast = onShowToast)
+                        V1100SafeAndRangePreflightCard(
+                            state = state,
+                            trackScope = ActivityTrack.SCOUTS_BSA,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
+                        V1100ShootingSportsThroughputCard(
+                            state = state,
+                            trackScope = ActivityTrack.SCOUTS_BSA,
+                        )
+                        V1100SiteCapacityMatrixCard(
+                            state = state,
+                            trackScope = ActivityTrack.SCOUTS_BSA,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
+                        V1100EapAndEmsGateCard(
+                            state = state,
+                            trackScope = ActivityTrack.SCOUTS_BSA,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
+                        V1100ShelterAccountabilityRollCallCard(
+                            state = state,
+                            trackScope = ActivityTrack.SCOUTS_BSA,
+                            isWeatherHoldActive = activeWeatherHold != null,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
+                    }
                     "GATE_DESK" -> {
                         V1000CsvDeltaAndUnitCertificatesCard(
                             state = state,
@@ -386,7 +458,7 @@ fun OrganizationSectionsHost(
                     photoResId = R.drawable.photo_trail_bridge,
                     eyebrow = "Organization 3 • Frontier District Day Camp",
                     title = "Day Camp Supplemental Support",
-                    subtitle = "Supplemental Activity Stations • Volunteer Recruiting • Camp Bell Schedule & Scorecards",
+                    subtitle = "Archery/BB/Slingshot Range Throughput • SAFE Pre-Flight • Pavilion Shelter Roll-Call & Bell Schedule",
                     stats = listOf(
                         "Roles Filled" to "$dcFilled/$dcNeeded",
                         "Day Camp Team" to "$dcTeam",
@@ -398,6 +470,7 @@ fun OrganizationSectionsHost(
                 OrganizationSubPillBar(
                     items = listOf(
                         "CAMP_ROLES" to "Camp Playbook & Roles",
+                        "SAFE_RANGE" to "Range, SAFE & EAP",
                         "GATE_DESK" to "CSV, Snacks & Certs",
                         "BELL_SCHEDULE" to "Camp Bell Schedule",
                         "CUSTOM_COMP" to "Custom Scorecard",
@@ -407,6 +480,32 @@ fun OrganizationSectionsHost(
                 )
 
                 when (dayCampSub) {
+                    "SAFE_RANGE" -> {
+                        V1100ShootingSportsThroughputCard(
+                            state = state,
+                            trackScope = ActivityTrack.DAY_CAMP,
+                        )
+                        V1100SafeAndRangePreflightCard(
+                            state = state,
+                            trackScope = ActivityTrack.DAY_CAMP,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
+                        V1100EapAndEmsGateCard(
+                            state = state,
+                            trackScope = ActivityTrack.DAY_CAMP,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
+                        V1100ShelterAccountabilityRollCallCard(
+                            state = state,
+                            trackScope = ActivityTrack.DAY_CAMP,
+                            isWeatherHoldActive = activeWeatherHold != null,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
+                        V1100FieldMarshalToolbarCard(onShowToast = onShowToast)
+                    }
                     "GATE_DESK" -> {
                         V1000CsvDeltaAndUnitCertificatesCard(
                             state = state,
@@ -473,7 +572,7 @@ fun OrganizationSectionsHost(
                     photoResId = R.drawable.photo_trail_bridge,
                     eyebrow = "Organization 4 • Frontier District Committee & Team",
                     title = "Frontier District Command & Support Team",
-                    subtitle = "Key 3 & Chairs • Voice Notes & Briefing • Volunteer Shift QR • Lost & Found • Gear Loans",
+                    subtitle = "Key 3 & Chairs • Field Marshal Strobe/Whistle • Live Board & Shelter Roll-Call • Tote Calibration Radar",
                     stats = listOf(
                         "District Chairs" to "$districtChairsCount",
                         "Support Team" to "$confirmedTeam/${state.teamMembers.size}",
@@ -486,8 +585,8 @@ fun OrganizationSectionsHost(
                     items = listOf(
                         "COMMITTEE" to "Committee, Voice & RT",
                         "SUPPORT_TEAM" to "Volunteer QR & Team",
-                        "LIVE_BOARD" to "Live Board & Lost/Found",
-                        "VENUES_TOTES" to "Venues, Totes & Loans",
+                        "LIVE_BOARD" to "Live Board & Marshal",
+                        "VENUES_TOTES" to "Venues, Totes & Calibration",
                     ),
                     selectedKey = districtSub,
                     onSelect = { districtSub = it },
@@ -509,6 +608,18 @@ fun OrganizationSectionsHost(
                         )
                     }
                     "LIVE_BOARD" -> {
+                        V1100FieldMarshalToolbarCard(onShowToast = onShowToast)
+                        V1100ShelterAccountabilityRollCallCard(
+                            state = state,
+                            isWeatherHoldActive = activeWeatherHold != null,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
+                        V1100SiteCapacityMatrixCard(
+                            state = state,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
                         V1000SupportTeamChannelBlastCard(
                             state = state,
                             onShowToast = onShowToast,
@@ -536,6 +647,16 @@ fun OrganizationSectionsHost(
                         )
                     }
                     "VENUES_TOTES" -> {
+                        V1100GearToteExpirationRadarCard(
+                            state = state,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
+                        V1100EapAndEmsGateCard(
+                            state = state,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
                         ActivitiesTab(
                             state = state,
                             onUpdateState = onUpdateState,
@@ -609,8 +730,8 @@ fun OrganizationSectionsHost(
                 PhotographicStageCard(
                     photoResId = R.drawable.photo_compass_topo,
                     eyebrow = "Organization 5 • Hawk Mountain Council & Beaver Center",
-                    title = "Council Staff, 18m Locks, COI & Accounting",
-                    subtitle = "5027 Pottsville Pike, Reading, PA 19605 • (610) 926-3406 • Camping/COI (ext. 1218) • Shop (ext. 1210) • Acct (ext. 1212)",
+                    title = "Council Staff, 18m Locks, COI, SAFE & Accounting",
+                    subtitle = "5027 Pottsville Pike, Reading, PA 19605 • (610) 926-3406 • SAFE/Program (ext. 1225/1233) • COI (ext. 1218) • Acct (ext. 1212)",
                     stats = listOf(
                         "Beaver Staff" to "$councilStaffCount",
                         "18m Locks" to "$lockedCount/${districtActs.size}",
@@ -621,7 +742,7 @@ fun OrganizationSectionsHost(
 
                 OrganizationSubPillBar(
                     items = listOf(
-                        "BEAVER_STAFF" to "Staff, COI & Email PDFs",
+                        "BEAVER_STAFF" to "Staff, COI, SAFE & EAP",
                         "HORIZON_18M" to "18m Date Locks",
                         "SHOP_ACCOUNTING" to "Scout Shop & Accounting",
                         "BINDER_MEETINGS" to "Master Binder & Meetings",
@@ -700,6 +821,16 @@ fun OrganizationSectionsHost(
                     else -> {
                         V800QuickCommsDispatchCard(
                             state = state,
+                            onShowToast = onShowToast,
+                        )
+                        V1100SafeAndRangePreflightCard(
+                            state = state,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
+                        V1100EapAndEmsGateCard(
+                            state = state,
+                            onUpdateState = onUpdateState,
                             onShowToast = onShowToast,
                         )
                         V800FacilityAndCoiPacketCard(

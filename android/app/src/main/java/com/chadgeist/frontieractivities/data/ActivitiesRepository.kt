@@ -775,6 +775,10 @@ object ActivitiesSeedAndCodec {
                     put("category", g.category)
                     put("status", g.status)
                     put("holderOrLocation", g.holderOrLocation)
+                    put("inspectionKind", g.inspectionKind)
+                    put("lastInspectedDate", g.lastInspectedDate)
+                    put("expirationOrCalibrationDate", g.expirationOrCalibrationDate)
+                    put("inspectionNotes", g.inspectionNotes)
                 })
             }
         })
@@ -1229,6 +1233,77 @@ object ActivitiesSeedAndCodec {
             put("frontierDistrictCalLabel", r.frontierDistrictCalLabel)
         })
 
+        root.put("safeRangeSignOffs", JSONArray().apply {
+            state.safeRangeSignOffs.forEach { sr ->
+                put(JSONObject().apply {
+                    put("id", sr.id)
+                    put("activityId", sr.activityId)
+                    put("discipline", sr.discipline)
+                    put("rangemasterOrLeadName", sr.rangemasterOrLeadName)
+                    put("credentialOrCertNote", sr.credentialOrCertNote)
+                    put("verifierTwoDeepName", sr.verifierTwoDeepName)
+                    put("bayCount", sr.bayCount)
+                    put("checkedItemKeys", JSONArray().apply { sr.checkedItemKeys.forEach { put(it) } })
+                    put("notes", sr.notes)
+                    put("signedOffAtIso", sr.signedOffAtIso)
+                })
+            }
+        })
+
+        root.put("shelterRollCalls", JSONArray().apply {
+            state.shelterRollCalls.forEach { rc ->
+                put(JSONObject().apply {
+                    put("id", rc.id)
+                    put("activityId", rc.activityId)
+                    put("unitLabel", rc.unitLabel)
+                    put("youthCount", rc.youthCount)
+                    put("adultCount", rc.adultCount)
+                    put("shelterZone", rc.shelterZone)
+                    put("accountedFor", rc.accountedFor)
+                    put("checkedAtLabel", rc.checkedAtLabel)
+                    put("notes", rc.notes)
+                })
+            }
+        })
+
+        root.put("siteCapacityZones", JSONArray().apply {
+            state.siteCapacityZones.forEach { z ->
+                put(JSONObject().apply {
+                    put("id", z.id)
+                    put("activityId", z.activityId)
+                    put("zoneName", z.zoneName)
+                    put("zoneKind", z.zoneKind)
+                    put("maxHeadcount", z.maxHeadcount)
+                    put("notes", z.notes)
+                    put("assignedUnits", JSONArray().apply {
+                        z.assignedUnits.forEach { au ->
+                            put(JSONObject().apply {
+                                put("unitLabel", au.unitLabel)
+                                put("headcount", au.headcount)
+                                put("notes", au.notes)
+                            })
+                        }
+                    })
+                })
+            }
+        })
+
+        root.put("eapCards", JSONArray().apply {
+            state.eapCards.forEach { ep ->
+                put(JSONObject().apply {
+                    put("id", ep.id)
+                    put("activityId", ep.activityId)
+                    put("venueOverrideName", ep.venueOverrideName)
+                    put("emsGateDropInstructions", ep.emsGateDropInstructions)
+                    put("severeWeatherShelterZone", ep.severeWeatherShelterZone)
+                    put("healthOfficerName", ep.healthOfficerName)
+                    put("healthOfficerPhone", ep.healthOfficerPhone)
+                    put("radioMedicalChannel", ep.radioMedicalChannel)
+                    put("customNotes", ep.customNotes)
+                })
+            }
+        })
+
         return root.toString(2)
     }
 
@@ -1646,6 +1721,10 @@ object ActivitiesSeedAndCodec {
                             category = o.optString("category", "Gear"),
                             status = o.optString("status", GearToteStatus.STORED_READY),
                             holderOrLocation = o.optString("holderOrLocation", ""),
+                            inspectionKind = o.optString("inspectionKind", ""),
+                            lastInspectedDate = o.optString("lastInspectedDate", ""),
+                            expirationOrCalibrationDate = o.optString("expirationOrCalibrationDate", ""),
+                            inspectionNotes = o.optString("inspectionNotes", ""),
                         )
                     )
                 }
@@ -2352,6 +2431,117 @@ object ActivitiesSeedAndCodec {
             )
         } ?: com.chadgeist.frontieractivities.util.OrgCalendarRoutingConfig()
 
+        val safeRangeSignOffs = root.optJSONArray("safeRangeSignOffs")?.let { arr ->
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val keys = o.optJSONArray("checkedItemKeys")?.let { kArr ->
+                        buildList {
+                            for (j in 0 until kArr.length()) {
+                                val k = kArr.optString(j, "").trim()
+                                if (k.isNotBlank()) add(k)
+                            }
+                        }
+                    } ?: emptyList()
+                    add(
+                        com.chadgeist.frontieractivities.util.SafeRangePreflightRecord(
+                            id = o.optString("id", "sr-$i"),
+                            activityId = o.optString("activityId", ""),
+                            discipline = o.optString("discipline", com.chadgeist.frontieractivities.util.SafeRangeDiscipline.ARCHERY),
+                            rangemasterOrLeadName = o.optString("rangemasterOrLeadName", ""),
+                            credentialOrCertNote = o.optString("credentialOrCertNote", ""),
+                            verifierTwoDeepName = o.optString("verifierTwoDeepName", ""),
+                            bayCount = o.optInt("bayCount", 8),
+                            checkedItemKeys = keys,
+                            notes = o.optString("notes", ""),
+                            signedOffAtIso = o.optString("signedOffAtIso", ""),
+                        )
+                    )
+                }
+            }
+        } ?: emptyList()
+
+        val shelterRollCalls = root.optJSONArray("shelterRollCalls")?.let { arr ->
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val label = o.optString("unitLabel", "").trim()
+                    if (label.isBlank()) continue
+                    add(
+                        com.chadgeist.frontieractivities.util.ShelterAccountabilityEntry(
+                            id = o.optString("id", "shrc-$i"),
+                            activityId = o.optString("activityId", ""),
+                            unitLabel = label,
+                            youthCount = o.optInt("youthCount", 0),
+                            adultCount = o.optInt("adultCount", 0),
+                            shelterZone = o.optString("shelterZone", "Main Shelter"),
+                            accountedFor = o.optBoolean("accountedFor", false),
+                            checkedAtLabel = o.optString("checkedAtLabel", ""),
+                            notes = o.optString("notes", ""),
+                        )
+                    )
+                }
+            }
+        } ?: emptyList()
+
+        val siteCapacityZones = root.optJSONArray("siteCapacityZones")?.let { arr ->
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val zName = o.optString("zoneName", "").trim()
+                    if (zName.isBlank()) continue
+                    val assigned = o.optJSONArray("assignedUnits")?.let { aArr ->
+                        buildList {
+                            for (j in 0 until aArr.length()) {
+                                val ao = aArr.optJSONObject(j) ?: continue
+                                val uLab = ao.optString("unitLabel", "").trim()
+                                if (uLab.isBlank()) continue
+                                add(
+                                    com.chadgeist.frontieractivities.util.AssignedZoneUnit(
+                                        unitLabel = uLab,
+                                        headcount = ao.optInt("headcount", 0),
+                                        notes = ao.optString("notes", ""),
+                                    )
+                                )
+                            }
+                        }
+                    } ?: emptyList()
+                    add(
+                        com.chadgeist.frontieractivities.util.SiteCapacityZone(
+                            id = o.optString("id", "zone-$i"),
+                            activityId = o.optString("activityId", ""),
+                            zoneName = zName,
+                            zoneKind = o.optString("zoneKind", com.chadgeist.frontieractivities.util.SiteZoneKind.CAMPSITE),
+                            maxHeadcount = o.optInt("maxHeadcount", 30),
+                            assignedUnits = assigned,
+                            notes = o.optString("notes", ""),
+                        )
+                    )
+                }
+            }
+        } ?: emptyList()
+
+        val eapCards = root.optJSONArray("eapCards")?.let { arr ->
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    add(
+                        com.chadgeist.frontieractivities.util.EmergencyActionPlanConfig(
+                            id = o.optString("id", "eap-$i"),
+                            activityId = o.optString("activityId", ""),
+                            venueOverrideName = o.optString("venueOverrideName", ""),
+                            emsGateDropInstructions = o.optString("emsGateDropInstructions", ""),
+                            severeWeatherShelterZone = o.optString("severeWeatherShelterZone", ""),
+                            healthOfficerName = o.optString("healthOfficerName", ""),
+                            healthOfficerPhone = o.optString("healthOfficerPhone", ""),
+                            radioMedicalChannel = o.optString("radioMedicalChannel", "FRS/GMRS Ch 3 • Medical / Safety"),
+                            customNotes = o.optString("customNotes", ""),
+                        )
+                    )
+                }
+            }
+        } ?: emptyList()
+
         val decodedRaw = ActivitiesHubState(
             schemaVersion = rawSchemaVersion,
             updatedAtEpochMs = root.optLong("updatedAtEpochMs", System.currentTimeMillis()),
@@ -2388,6 +2578,10 @@ object ActivitiesSeedAndCodec {
             gateDeposits = gateDeposits,
             csvImportSnapshots = csvImportSnapshots,
             orgCalendarRouting = orgCalendarRouting,
+            safeRangeSignOffs = safeRangeSignOffs,
+            shelterRollCalls = shelterRollCalls,
+            siteCapacityZones = siteCapacityZones,
+            eapCards = eapCards,
             dayCampSupport = dayCampSupport,
             meetingNotes = meetingNotes,
             actionItems = actionItems,

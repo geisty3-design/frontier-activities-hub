@@ -626,6 +626,40 @@ function buildPublicEventBoardFirestoreDoc(uid, state, boardCode, focusedActivit
       const coord = V700.interpolatePinGps(gpsMeta, Number(p.xPct) || 0.5, Number(p.yPct) || 0.5);
       return { label: p.label, category: p.category, xPct: Number(p.xPct) || 0.5, yPct: Number(p.yPct) || 0.5, lat: coord.lat, lon: coord.lon };
     }),
+    siteAssignments: (state.siteCapacityZones || [])
+      .filter((z) => !act?.id || !z.activityId || z.activityId === act.id)
+      .slice(0, 24)
+      .map((z) => {
+        const used = (z.assignedUnits || []).reduce((s, u) => s + Math.max(0, Number(u.headcount) || 0), 0);
+        const maxH = Math.max(1, Number(z.maxHeadcount) || 30);
+        return {
+          zoneName: z.zoneName,
+          zoneKind: z.zoneKind || 'CAMPSITE',
+          maxHeadcount: maxH,
+          usedHeadcount: used,
+          isOverbooked: used > maxH,
+          assignedUnits: (z.assignedUnits || []).map((au) => ({
+            unitLabel: au.unitLabel,
+            headcount: Number(au.headcount) || 0,
+            notes: au.notes || '',
+          })),
+        };
+      }),
+    shelterRollCall: (() => {
+      const sum = V700.summarizeWebShelterRollCall(state.shelterRollCalls || [], act?.id || '');
+      return {
+        totalUnits: sum.totalUnits,
+        accountedUnits: sum.accountedUnits,
+        missingUnits: sum.missingUnits,
+        allClear: sum.allClear,
+        entries: sum.scoped.slice(0, 40).map((rc) => ({
+          unitLabel: rc.unitLabel,
+          shelterZone: rc.shelterZone || 'Main Shelter',
+          accountedFor: Boolean(rc.accountedFor),
+          checkedAtLabel: rc.checkedAtLabel || '',
+        })),
+      };
+    })(),
   });
 
   let safeBoardJson = JSON.stringify(makePayload(true));
@@ -1615,6 +1649,10 @@ function renderUnitLeaderEventBoard() {
   const gps = payload.venueGps || null;
   const ros = Array.isArray(payload.runOfShow) ? payload.runOfShow : [];
   const pins = Array.isArray(payload.siteMapPins) ? payload.siteMapPins : [];
+  const siteAssignments = Array.isArray(payload.siteAssignments) ? payload.siteAssignments : [];
+  const shelterRoll = payload.shelterRollCall && Array.isArray(payload.shelterRollCall.entries)
+    ? payload.shelterRollCall
+    : { totalUnits: 0, accountedUnits: 0, allClear: false, entries: [] };
 
   document.getElementById('heroTitle').textContent = publicBoardDoc.eventTitle || payload.eventTitle || 'Frontier District Live Event HQ';
   document.getElementById('heroSub').textContent = `${publicBoardDoc.venueSummary || payload.venue || 'Frontier District'} • Updated ${new Date(publicBoardDoc.updatedAt).toLocaleTimeString()}`;
@@ -1630,6 +1668,52 @@ function renderUnitLeaderEventBoard() {
       ${weatherHold ? `
         <div class="alert-banner" role="alert" style="display:flex;border-color:#f87171;">
           <strong>${escapeHtml(weatherHold)} — Pause outdoor stations &amp; report to designated rain shelter!</strong>
+        </div>
+      ` : ''}
+
+      ${(weatherHold || shelterRoll.entries.length > 0) ? `
+        <div class="card" style="border-color:${shelterRoll.allClear ? 'var(--emerald)' : '#f87171'};">
+          <div class="row-between">
+            <h3>⛈️ Severe-Weather Shelter Unit Roll-Call Accountability</h3>
+            <span class="pill ${shelterRoll.allClear ? 'good' : 'urgent'}">${shelterRoll.totalUnits ? `${shelterRoll.accountedUnits}/${shelterRoll.totalUnits} Accounted${shelterRoll.allClear ? ' ✓' : ''}` : 'Standby'}</span>
+          </div>
+          ${shelterRoll.entries.length ? `
+            <div class="grid-2">
+              ${shelterRoll.entries.map((rc) => `
+                <div class="subtile row-between">
+                  <div>
+                    <strong>${escapeHtml(rc.unitLabel)}</strong>
+                    <div class="muted">Shelter: ${escapeHtml(rc.shelterZone || 'Main Shelter')}${rc.checkedAtLabel ? ` • ${escapeHtml(rc.checkedAtLabel)}` : ''}</div>
+                  </div>
+                  <span class="pill ${rc.accountedFor ? 'good' : 'urgent'}">${rc.accountedFor ? 'Accounted ✓' : 'Report to Shelter'}</span>
+                </div>
+              `).join('')}
+            </div>
+          ` : `<div class="muted">Unit Leaders: confirm your Pack/Troop shelter arrival with Event HQ on FRS Ch 1.</div>`}
+        </div>
+      ` : ''}
+
+      ${siteAssignments.length ? `
+        <div class="card">
+          <div class="row-between">
+            <h3>🏕️ Campsite, Pavilion &amp; Pit-Table Unit Assignments</h3>
+            <span class="pill good">${siteAssignments.length} Zone(s)</span>
+          </div>
+          <div class="grid-2">
+            ${siteAssignments.map((z) => `
+              <div class="subtile">
+                <div class="row-between">
+                  <strong>${escapeHtml(z.zoneName)}</strong>
+                  <span class="pill ${z.isOverbooked ? 'urgent' : 'good'}">${Number(z.usedHeadcount) || 0}/${Number(z.maxHeadcount) || 30} Cap</span>
+                </div>
+                <div class="muted" style="margin-top:4px;">
+                  ${Array.isArray(z.assignedUnits) && z.assignedUnits.length
+                    ? z.assignedUnits.map((au) => `<strong>${escapeHtml(au.unitLabel)}</strong> (${Number(au.headcount) || 0})`).join(' • ')
+                    : 'Open capacity'}
+                </div>
+              </div>
+            `).join('')}
+          </div>
         </div>
       ` : ''}
 
@@ -2468,6 +2552,331 @@ function render() {
     );
   };
 
+  const renderWave3ActiveShelterBannerHtml = (trackScope, scopedActs) => {
+    if (!weatherHold) return '';
+    const pool = scopedActs.length ? scopedActs : yrActs;
+    const act = pool[0] || null;
+    const actId = act?.id || '';
+    const sum = V700.summarizeWebShelterRollCall(appState.shelterRollCalls || [], actId);
+    return `
+      <div class="card" style="border:2px solid #f87171;">
+        <div class="row-between" style="flex-wrap:wrap;gap:8px;">
+          <div>
+            <h3>⚡ ACTIVE 30-MIN WEATHER HOLD • SHELTER ROLL-CALL BOARD</h3>
+            <div class="muted">${escapeHtml(weatherHold)} — Check off arriving Packs &amp; Troops below (syncs with Pixel Phone, Pixel Watch 4 &amp; Live Unit QR Board).</div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <span class="pill ${sum.allClear ? 'good' : 'urgent'}">${sum.totalUnits ? `${sum.accountedUnits}/${sum.totalUnits} Safe${sum.allClear ? ' ✓' : ''}` : '0 Units Synced'}</span>
+            <button type="button" class="emerald" data-w3-sync-shelter="${escapeHtml(trackScope)}" data-act-id="${escapeHtml(actId)}">🔄 Sync Checked-In Units</button>
+            <button type="button" data-w3-pa-shelter="${escapeHtml(actId)}">🔊 PA Missing</button>
+          </div>
+        </div>
+        ${sum.scoped.length ? `
+          <div class="grid-2" style="margin-top:8px;">
+            ${sum.scoped.map((rc) => `
+              <div class="subtile row-between">
+                <div>
+                  <strong>${escapeHtml(rc.unitLabel)}</strong>
+                  <div class="muted">Shelter: ${escapeHtml(rc.shelterZone || 'Main Shelter')}${rc.checkedAtLabel ? ` • ${escapeHtml(rc.checkedAtLabel)}` : ''}</div>
+                </div>
+                <button type="button" class="pill ${rc.accountedFor ? 'good' : 'urgent'}" data-w3-toggle-shelter="${escapeHtml(rc.id)}">${rc.accountedFor ? 'Accounted ✓' : 'Mark Safe'}</button>
+              </div>
+            `).join('')}
+          </div>
+        ` : ''}
+      </div>
+    `;
+  };
+
+  const renderWave3SafeRangeAndEapDrawerHtml = (trackScope, drawerId, scopedActs) => {
+    const pool = scopedActs.length ? scopedActs : yrActs;
+    const selKey = `__fahW3Act_${trackScope}`;
+    const chosenAct = pool.find((a) => a.id === window[selKey]) || pool[0] || null;
+    const actId = chosenAct?.id || '';
+
+    const discKey = `__fahW3Disc_${trackScope}`;
+    const selectedDisc = window[discKey] || 'ARCHERY';
+    const allSignOffs = Array.isArray(appState.safeRangeSignOffs) ? appState.safeRangeSignOffs : [];
+    const scopedSignOffs = allSignOffs.filter((r) => (r.activityId || '') === actId);
+    const activeRec = scopedSignOffs.find((r) => r.discipline === selectedDisc) || {
+      id: `sr-${actId || 'dist'}-${selectedDisc}`,
+      activityId: actId,
+      discipline: selectedDisc,
+      rangemasterOrLeadName: '',
+      credentialOrCertNote: '',
+      verifierTwoDeepName: appState.profile?.name || 'Chad D. Geist',
+      bayCount: 8,
+      checkedItemKeys: [],
+      notes: '',
+      signedOffAtIso: '',
+    };
+    const checklistItems = V700.getWebSafeChecklistForDiscipline(selectedDisc);
+    const checkedSet = new Set(Array.isArray(activeRec.checkedItemKeys) ? activeRec.checkedItemKeys : []);
+    const isSigned = V700.isWebSafeRecordSigned(activeRec);
+    const signedTotal = scopedSignOffs.filter((r) => V700.isWebSafeRecordSigned(r)).length;
+
+    const tpCfg = (window.__fahW3Tp && window.__fahW3Tp[trackScope]) || {};
+    const defaultYouth = chosenAct
+      ? ((Number(chosenAct.checkedInYouth) || 0) > 0 ? Number(chosenAct.checkedInYouth) : (Number(chosenAct.expectedYouthForBudget) || 64))
+      : 64;
+    const tpCalc = V700.computeWebShootingSportsThroughput({
+      discipline: tpCfg.discipline || (['ARCHERY', 'BB_GUN', 'SLINGSHOT'].includes(selectedDisc) ? selectedDisc : 'ARCHERY'),
+      firingBays: tpCfg.firingBays ?? 8,
+      relayMinutes: tpCfg.relayMinutes ?? 15,
+      rotationBlockMinutes: tpCfg.rotationBlockMinutes ?? 45,
+      operatingHours: tpCfg.operatingHours ?? 5,
+      expectedYouth: tpCfg.expectedYouth ?? defaultYouth,
+    });
+
+    const activeEap = (appState.eapCards || []).find((e) => (e.activityId || '') === actId) || {
+      id: `eap-${actId || 'default'}`,
+      activityId: actId,
+      venueOverrideName: '',
+      emsGateDropInstructions: 'Keep main camp / school fire-lane clear; meet EMS rig at main entrance with orange strobe & guide to station.',
+      severeWeatherShelterZone: 'Main Dining Hall / School Gymnasium Interior Corridor',
+      healthOfficerName: '',
+      healthOfficerPhone: '',
+      radioMedicalChannel: 'FRS/GMRS Ch 3 • Medical / Safety (Ch 1 • Event HQ)',
+    };
+
+    const shelterSum = V700.summarizeWebShelterRollCall(appState.shelterRollCalls || [], actId);
+    const scopedZones = (appState.siteCapacityZones || []).filter((z) => !actId || !z.activityId || z.activityId === actId);
+    const knownUnits = V700.collectWebRealEventUnits(appState, chosenAct);
+
+    const body = `
+      <div class="row-between" style="flex-wrap:wrap;gap:8px;">
+        <div class="muted">Scouting America SAFE &amp; Shooting Sports Range Pre-Flight Compliance Vault (<strong>Abby ext. 1233 &amp; Andrew Nam ext. 1225</strong>), 1:8 Rangemaster Throughput, 1-Page Laminated EAP Card, Shelter Roll-Call &amp; Campsite/Pit-Table Matrix.</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          ${pool.length > 1 ? `
+            <select data-w3-act-sel="${escapeHtml(trackScope)}" data-drawer="${escapeHtml(drawerId)}" style="max-width:250px;">
+              ${pool.map((a) => `<option value="${escapeHtml(a.id)}" ${a.id === actId ? 'selected' : ''}>${escapeHtml(a.title)} (${escapeHtml(a.targetDate || 'TBA')})</option>`).join('')}
+            </select>
+          ` : ''}
+          <button type="button" data-open-marshal-modal="1">📣 Open Marshal Strobe &amp; Whistle</button>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <!-- 1. SAFE & Range Pre-Flight Sign-Off Vault -->
+        <div class="subtile" style="display:grid;gap:8px;align-content:start;">
+          <div class="row-between">
+            <strong>🛡️ SAFE &amp; Range Pre-Flight Sign-Off Vault</strong>
+            <span class="pill ${isSigned ? 'good' : 'warn'}">${isSigned ? 'Signed ✓' : `${checkedSet.size}/${checklistItems.length} Checked`}</span>
+          </div>
+          <select data-w3-disc-sel="${escapeHtml(trackScope)}" data-drawer="${escapeHtml(drawerId)}">
+            ${V700.WEB_SAFE_DISCIPLINES.map(([code, lbl]) => {
+              const done = scopedSignOffs.some((r) => r.discipline === code && V700.isWebSafeRecordSigned(r));
+              return `<option value="${escapeHtml(code)}" ${code === selectedDisc ? 'selected' : ''}>${escapeHtml(lbl)}${done ? ' ✓' : ''}</option>`;
+            }).join('')}
+          </select>
+          <div style="display:grid;grid-template-columns:1.1fr 0.9fr;gap:6px;">
+            <input value="${escapeHtml(activeRec.rangemasterOrLeadName || '')}" placeholder="Rangemaster / Safety Lead (21+)" data-w3-safe-field="rangemasterOrLeadName" data-act-id="${escapeHtml(actId)}" data-disc="${escapeHtml(selectedDisc)}" data-drawer="${escapeHtml(drawerId)}" />
+            <input value="${escapeHtml(activeRec.credentialOrCertNote || '')}" placeholder="Cert Note (NRA / USA Arch / YPT)" data-w3-safe-field="credentialOrCertNote" data-act-id="${escapeHtml(actId)}" data-disc="${escapeHtml(selectedDisc)}" data-drawer="${escapeHtml(drawerId)}" />
+          </div>
+          <div style="display:grid;grid-template-columns:1.3fr 0.6fr;gap:6px;">
+            <input value="${escapeHtml(activeRec.verifierTwoDeepName || '')}" placeholder="Two-Deep Verifier (21+)" data-w3-safe-field="verifierTwoDeepName" data-act-id="${escapeHtml(actId)}" data-disc="${escapeHtml(selectedDisc)}" data-drawer="${escapeHtml(drawerId)}" />
+            <input type="number" min="1" max="40" value="${Number(activeRec.bayCount) || 8}" title="Firing Bays / Zones" data-w3-safe-field="bayCount" data-act-id="${escapeHtml(actId)}" data-disc="${escapeHtml(selectedDisc)}" data-drawer="${escapeHtml(drawerId)}" />
+          </div>
+          <div style="display:grid;gap:4px;">
+            ${checklistItems.map(([itemKey, itemTxt]) => `
+              <label style="display:flex;gap:8px;align-items:flex-start;font-size:12px;padding:5px 7px;border-radius:8px;background:rgba(255,255,255,0.03);cursor:pointer;">
+                <input type="checkbox" ${checkedSet.has(itemKey) ? 'checked' : ''} data-w3-safe-chk="${escapeHtml(itemKey)}" data-act-id="${escapeHtml(actId)}" data-disc="${escapeHtml(selectedDisc)}" data-drawer="${escapeHtml(drawerId)}" />
+                <span>${escapeHtml(itemTxt)}</span>
+              </label>
+            `).join('')}
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="emerald" data-w3-sign-safe="1" data-act-id="${escapeHtml(actId)}" data-disc="${escapeHtml(selectedDisc)}" data-drawer="${escapeHtml(drawerId)}">✓ Check All &amp; Stamp Sign-Off</button>
+            <button type="button" class="primary" data-w3-print-safe="1" data-act-id="${escapeHtml(actId)}" data-disc="${escapeHtml(selectedDisc)}">📄 Print SAFE Compliance PDF (${signedTotal})</button>
+          </div>
+        </div>
+
+        <!-- 2. Shooting Sports Throughput + 3. 1-Page Laminated EAP Card -->
+        <div style="display:grid;gap:10px;align-content:start;">
+          <div class="subtile" style="display:grid;gap:8px;">
+            <div class="row-between">
+              <strong>🏹 1:8 Rangemaster Ratio &amp; Hourly Bay Throughput</strong>
+              <span class="pill ${tpCalc.pillCls}">${escapeHtml(tpCalc.verdictBadge)}</span>
+            </div>
+            <div style="display:grid;grid-template-columns:1.2fr repeat(4,0.7fr);gap:6px;">
+              <select data-w3-tp-disc="${escapeHtml(trackScope)}" data-drawer="${escapeHtml(drawerId)}">
+                <option value="ARCHERY" ${tpCalc.discipline === 'ARCHERY' ? 'selected' : ''}>🏹 Archery (1:8)</option>
+                <option value="BB_GUN" ${tpCalc.discipline === 'BB_GUN' ? 'selected' : ''}>🎯 BB Gun (1:8)</option>
+                <option value="SLINGSHOT" ${tpCalc.discipline === 'SLINGSHOT' ? 'selected' : ''}>🪨 Slingshot (1:8)</option>
+                <option value="RIFLE_SHOTGUN_1_TO_1" ${tpCalc.discipline === 'RIFLE_SHOTGUN_1_TO_1' ? 'selected' : ''}>🔫 Rifle/Shotgun (1:1)</option>
+              </select>
+              <label class="muted" style="font-size:11px;">Bays<input type="number" min="1" max="32" value="${tpCalc.firingBays}" data-w3-tp-bays="${escapeHtml(trackScope)}" data-drawer="${escapeHtml(drawerId)}" /></label>
+              <label class="muted" style="font-size:11px;">Relay m<input type="number" min="5" max="60" value="${tpCalc.relayMinutes}" data-w3-tp-relay="${escapeHtml(trackScope)}" data-drawer="${escapeHtml(drawerId)}" /></label>
+              <label class="muted" style="font-size:11px;">Range h<input type="number" min="1" max="12" step="0.5" value="${tpCalc.operatingHours}" data-w3-tp-hrs="${escapeHtml(trackScope)}" data-drawer="${escapeHtml(drawerId)}" /></label>
+              <label class="muted" style="font-size:11px;">Scouts<input type="number" min="0" value="${tpCalc.expectedYouth}" data-w3-tp-youth="${escapeHtml(trackScope)}" data-drawer="${escapeHtml(drawerId)}" /></label>
+            </div>
+            <div class="muted" style="font-size:12px;">
+              <strong>Required Staff:</strong> ${tpCalc.requiredCertifiedRangemasters} Certified Rangemaster(s) + ${tpCalc.requiredLineCoachesOrAssistants} Line/Waiting Marshal(s) &nbsp;•&nbsp;
+              <strong>Throughput:</strong> ${tpCalc.scoutsPerHour}/hr (${tpCalc.maxYouthPerRotationBlock} per ${tpCalc.rotationBlockMinutes}m block • ${tpCalc.maxDailyCapacity}/day max)<br/>
+              ${escapeHtml(tpCalc.recommendation)}
+            </div>
+          </div>
+
+          <div class="subtile" style="display:grid;gap:8px;">
+            <div class="row-between">
+              <strong>🚑 1-Page Laminated EAP &amp; 911 EMS Gate-Drop Card</strong>
+              <span class="pill good">WGS84 + Ch 3</span>
+            </div>
+            <div style="display:grid;grid-template-columns:1.1fr 0.9fr;gap:6px;">
+              <input value="${escapeHtml(activeEap.healthOfficerName || '')}" placeholder="Event Health Officer / EMT" data-w3-eap-field="healthOfficerName" data-act-id="${escapeHtml(actId)}" data-drawer="${escapeHtml(drawerId)}" />
+              <input value="${escapeHtml(activeEap.healthOfficerPhone || '')}" placeholder="Phone or Ch 3 Medical" data-w3-eap-field="healthOfficerPhone" data-act-id="${escapeHtml(actId)}" data-drawer="${escapeHtml(drawerId)}" />
+            </div>
+            <input value="${escapeHtml(activeEap.emsGateDropInstructions || '')}" placeholder="911 EMS Gate-Drop &amp; Fire-Lane Instructions" data-w3-eap-field="emsGateDropInstructions" data-act-id="${escapeHtml(actId)}" data-drawer="${escapeHtml(drawerId)}" />
+            <input value="${escapeHtml(activeEap.severeWeatherShelterZone || '')}" placeholder="Hard-Topped Severe-Weather Shelter Location" data-w3-eap-field="severeWeatherShelterZone" data-act-id="${escapeHtml(actId)}" data-drawer="${escapeHtml(drawerId)}" />
+            <button type="button" class="primary" data-w3-print-eap="1" data-act-id="${escapeHtml(actId)}">🚑 Print 1-Page Laminated EAP &amp; EMS Gate Card PDF</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <!-- 4. Severe-Weather Shelter Roll-Call Board -->
+        <div class="subtile" style="display:grid;gap:8px;align-content:start;">
+          <div class="row-between">
+            <strong>⛈️ Severe-Weather Shelter Unit Roll-Call</strong>
+            <span class="pill ${shelterSum.allClear ? 'good' : shelterSum.totalUnits ? 'warn' : ''}">${shelterSum.totalUnits ? `${shelterSum.accountedUnits}/${shelterSum.totalUnits} Safe` : '0 Units'}</span>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="emerald" data-w3-sync-shelter="${escapeHtml(trackScope)}" data-act-id="${escapeHtml(actId)}" data-drawer="${escapeHtml(drawerId)}">🔄 Sync Checked-In Units</button>
+            <button type="button" data-w3-pa-shelter="${escapeHtml(actId)}">🔊 PA Missing Units</button>
+            ${shelterSum.totalUnits ? `<button type="button" data-w3-reset-shelter="${escapeHtml(actId)}" data-drawer="${escapeHtml(drawerId)}">Reset Drill</button>` : ''}
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:6px;">
+            <input id="w3ShelterUnit_${escapeHtml(drawerId)}" placeholder="Add Pack / Troop #" />
+            <input id="w3ShelterLoc_${escapeHtml(drawerId)}" value="${escapeHtml(activeEap.severeWeatherShelterZone || 'Main Shelter')}" placeholder="Shelter Location" />
+            <button type="button" data-w3-add-shelter="${escapeHtml(drawerId)}" data-act-id="${escapeHtml(actId)}">+ Unit</button>
+          </div>
+          ${shelterSum.scoped.length ? `
+            <div style="display:grid;gap:5px;">
+              ${shelterSum.scoped.map((rc) => `
+                <div class="row-between" style="padding:6px 8px;border-radius:8px;background:rgba(255,255,255,0.03);">
+                  <div>
+                    <strong>${escapeHtml(rc.unitLabel)}</strong>
+                    <span class="muted"> • ${escapeHtml(rc.shelterZone || 'Main Shelter')}${rc.checkedAtLabel ? ` (${escapeHtml(rc.checkedAtLabel)})` : ''}</span>
+                  </div>
+                  <div style="display:flex;gap:6px;align-items:center;">
+                    <button type="button" class="pill ${rc.accountedFor ? 'good' : 'urgent'}" data-w3-toggle-shelter="${escapeHtml(rc.id)}" data-drawer="${escapeHtml(drawerId)}">${rc.accountedFor ? 'Accounted ✓' : 'Awaiting'}</button>
+                    <button type="button" data-w3-del-shelter="${escapeHtml(rc.id)}" data-drawer="${escapeHtml(drawerId)}">✕</button>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          ` : `<div class="muted">Tap <strong>Sync Checked-In Units</strong> to load your real event Packs/Troops.</div>`}
+        </div>
+
+        <!-- 5. Campsite, Pavilion & Pit-Table Capacity Assignment Matrix -->
+        <div class="subtile" style="display:grid;gap:8px;align-content:start;">
+          <div class="row-between">
+            <strong>🏕️ Campsite, Pavilion &amp; Pit-Table Capacity Matrix</strong>
+            <span class="pill ${scopedZones.some((z) => (z.assignedUnits || []).reduce((s, u) => s + (Number(u.headcount) || 0), 0) > (Number(z.maxHeadcount) || 30)) ? 'urgent' : 'good'}">${scopedZones.length} Zone(s)</span>
+          </div>
+          <div style="display:grid;grid-template-columns:1.2fr 0.9fr 0.6fr auto;gap:6px;">
+            <input id="w3ZoneName_${escapeHtml(drawerId)}" placeholder="HMSR Campsite / Pavilion / Pit A" />
+            <select id="w3ZoneKind_${escapeHtml(drawerId)}">
+              <option value="CAMPSITE">HMSR Campsite</option>
+              <option value="PAVILION">Pavilion / Shelter</option>
+              <option value="PIT_TABLE">Gym Pit Table</option>
+              <option value="ACTIVITY_BAY">Activity / Range Area</option>
+            </select>
+            <input id="w3ZoneMax_${escapeHtml(drawerId)}" type="number" min="1" value="32" title="Max Capacity" />
+            <button type="button" class="primary" data-w3-add-zone="${escapeHtml(drawerId)}" data-act-id="${escapeHtml(actId)}">+ Zone</button>
+          </div>
+          ${scopedZones.length ? `
+            <div style="display:grid;grid-template-columns:1fr 1fr 0.6fr auto;gap:6px;">
+              <select id="w3AssignZone_${escapeHtml(drawerId)}">
+                ${scopedZones.map((z) => `<option value="${escapeHtml(z.id)}">${escapeHtml(z.zoneName)} (Max ${z.maxHeadcount})</option>`).join('')}
+              </select>
+              <input id="w3AssignUnit_${escapeHtml(drawerId)}" list="w3KnownUnits_${escapeHtml(drawerId)}" placeholder="Pack / Troop #" />
+              <datalist id="w3KnownUnits_${escapeHtml(drawerId)}">
+                ${knownUnits.map((u) => `<option value="${escapeHtml(u.unitLabel)}"></option>`).join('')}
+              </datalist>
+              <input id="w3AssignHc_${escapeHtml(drawerId)}" type="number" min="1" value="14" title="Headcount" />
+              <button type="button" class="emerald" data-w3-assign-unit="${escapeHtml(drawerId)}">Assign</button>
+            </div>
+            <div style="display:grid;gap:6px;">
+              ${scopedZones.map((z) => {
+                const used = (z.assignedUnits || []).reduce((s, u) => s + Math.max(0, Number(u.headcount) || 0), 0);
+                const maxH = Math.max(1, Number(z.maxHeadcount) || 30);
+                const over = used > maxH;
+                return `
+                  <div style="padding:7px 9px;border-radius:8px;background:rgba(255,255,255,0.03);">
+                    <div class="row-between">
+                      <strong>${escapeHtml(z.zoneName)} <span class="muted">(${escapeHtml(z.zoneKind || 'CAMPSITE')})</span></strong>
+                      <div style="display:flex;gap:6px;align-items:center;">
+                        <span class="pill ${over ? 'urgent' : 'good'}">${used}/${maxH} ${over ? `OVER +${used - maxH}` : 'Cap'}</span>
+                        <button type="button" data-w3-del-zone="${escapeHtml(z.id)}" data-drawer="${escapeHtml(drawerId)}">✕</button>
+                      </div>
+                    </div>
+                    ${(z.assignedUnits || []).length ? `
+                      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:5px;">
+                        ${(z.assignedUnits || []).map((au) => `
+                          <button type="button" class="pill" data-w3-unassign-unit="${escapeHtml(au.unitLabel)}" data-zone-id="${escapeHtml(z.id)}" data-drawer="${escapeHtml(drawerId)}">${escapeHtml(au.unitLabel)} (${au.headcount}) ✕</button>
+                        `).join('')}
+                      </div>
+                    ` : `<div class="muted" style="font-size:11.5px;">No units assigned yet — broadcasts automatically to <code>?eventBoard=CODE</code>.</div>`}
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          ` : `<div class="muted">Add HMSR campsites, rain pavilions, or Pinewood gym pit tables above to prevent overbooking and broadcast unit assignments on your Live Unit Board.</div>`}
+        </div>
+      </div>
+    `;
+
+    return drawerHtml(
+      drawerId,
+      '🛡️ Scouting America SAFE &amp; Range Pre-Flight Vault, 1:8 Throughput, Laminated EAP &amp; Site Matrix',
+      `<span class="pill ${signedTotal > 0 ? 'good' : ''}">${signedTotal} Signed • ${tpCalc.scoutsPerHour}/hr Range</span>`,
+      body
+    );
+  };
+
+  const renderWave3GearToteCalibrationDrawerHtml = (drawerId) => {
+    const totes = Array.isArray(appState.gearTotes) ? appState.gearTotes : [];
+    const evals = V700.evaluateWebGearToteExpirations(totes);
+    const attentionCount = evals.filter((e) => e.pillCls === 'urgent' || e.pillCls === 'warn').length;
+    const body = `
+      <div class="muted">Empty by default — track your real equipment totes (e.g., <strong>5.00 oz Digital Derby Scale</strong>, <strong>First-Aid Tote #1</strong>, <strong>Archery Bow Tote</strong>, <strong>ABC Fire Extinguisher</strong>) with calibration &amp; trauma-restock expiration dates wired straight into Proactive Alerts.</div>
+      <div style="display:grid;grid-template-columns:1.3fr 1.1fr 1fr 0.9fr auto;gap:8px;align-items:center;">
+        <input id="w3ToteLabel" placeholder="Tote / Equipment (e.g. 5.00 oz Digital Derby Scale)" />
+        <select id="w3ToteKind">
+          ${V700.WEB_TOTE_INSPECTION_KINDS.map(([k, lbl]) => `<option value="${escapeHtml(k)}">${escapeHtml(lbl)}</option>`).join('')}
+        </select>
+        <input id="w3ToteHolder" placeholder="Custodian / Storage Location" />
+        <input id="w3ToteExpDate" type="date" title="Next Calibration / Restock Expiration Date" />
+        <button type="button" class="primary" id="w3AddToteBtn">+ Add Tote</button>
+      </div>
+      ${evals.length === 0 ? `<div class="muted">Zero equipment totes added yet — add your totes above to monitor calibration &amp; restock expirations.</div>` : `
+        <div style="display:grid;gap:8px;">
+          ${evals.map((ev) => `
+            <div class="subtile row-between" style="flex-wrap:wrap;gap:8px;">
+              <div>
+                <strong>${escapeHtml(ev.tote.label)}</strong> — <span class="muted">${escapeHtml(ev.kindLabel)}</span>
+                <div class="muted">Location: ${escapeHtml(ev.tote.holderOrLocation || 'District Storage')}${ev.tote.lastInspectedDate ? ` • Last Checked: ${escapeHtml(ev.tote.lastInspectedDate)}` : ''}</div>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                <span class="pill ${ev.pillCls}">${escapeHtml(ev.statusBadge)}</span>
+                <input type="date" value="${escapeHtml(ev.tote.expirationOrCalibrationDate || '')}" data-w3-tote-exp="${escapeHtml(ev.tote.id)}" style="max-width:150px;" />
+                <button type="button" class="emerald" data-w3-tote-plus12m="${escapeHtml(ev.tote.id)}">✓ Stamp +12m</button>
+                <button type="button" data-w3-del-tote="${escapeHtml(ev.tote.id)}">✕</button>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      `}
+    `;
+    return drawerHtml(
+      drawerId,
+      '⚖️ Gear Tote Calibration, Inspection &amp; First-Aid Restock Expiration Radar',
+      `<span class="pill ${attentionCount > 0 ? 'urgent' : totes.length ? 'good' : ''}">${attentionCount > 0 ? `${attentionCount} Attention` : `${totes.length} Tote(s)`}</span>`,
+      body
+    );
+  };
+
   // =========================================================================
   // 1. CUB SCOUTS (PACKS) WORKSPACE
   // =========================================================================
@@ -2480,9 +2889,9 @@ function render() {
     const openSpringMatches = (cubSpring.matches || []).filter((m) => !m.winnerCraft && m.craftB !== 'BYE');
     const activeCubPacks = packsOnly.filter((p) => cubActs.some((a) => ['REGISTERED', 'CHECKED_IN'].includes((a.unitParticipation || {})[p.id]))).length;
 
-    document.getElementById('heroEyebrow').textContent = `🏕️ Organization 1 of 5 • Cub Scouts & Frontier Packs • v10.0.0`;
+    document.getElementById('heroEyebrow').textContent = `🏕️ Organization 1 of 5 • Cub Scouts & Frontier Packs • v11.0.0`;
     document.getElementById('heroTitle').textContent = `Cub Scout Yearly Events, Frontier Packs & Derby / Regatta HQ`;
-    document.getElementById('heroSub').textContent = `Closing-Flags Pack Certificates • CSV Delta Diff • Live NWS GTSS Radar • What-If Break-Even Slider • Pinewood Derby & Regatta`;
+    document.getElementById('heroSub').textContent = `Scouting America SAFE & Shooting Sports Pre-Flight • 1:8 Range Throughput • Laminated EAP Card • Shelter Roll-Call • Derby & Regatta`;
     document.getElementById('kpiStrip').innerHTML = `
       <div class="kpi"><div class="kpi-label">Cycle Year</div><div class="kpi-val">${yr}</div></div>
       <div class="kpi"><div class="kpi-label">Cub Events Locked</div><div class="kpi-val">${cubActs.filter((a) => a.dateLockStatus === 'COUNCIL_LOCKED').length}/${cubActs.length}</div></div>
@@ -2580,11 +2989,13 @@ function render() {
           ${cycleSwitcherHtml()}
         </div>
         ${renderNwsWeatherBannerHtml('CUB_SCOUTS', cubActs)}
+        ${renderWave3ActiveShelterBannerHtml('CUB_SCOUTS', cubActs)}
         <div class="grid-2">
           ${cubActs.length ? cubActs.map(renderActivityCardHtml).join('') : renderEmptyEventsCardHtml('Cub Scout')}
           ${renderUnitRosterCardHtml('PACK', packsOnly, cubActs, 'Frontier Cub Scout Packs Roster', 'Add Frontier Pack (e.g. Pack 412)')}
         </div>
-        <div class="org-section-label">Cub Scout Event-Day Desk, Race &amp; Station Drawers (Click to Expand / Collapse)</div>
+        <div class="org-section-label">Cub Scout SAFE, Range, Event-Day Desk &amp; Race Drawers (Click to Expand / Collapse)</div>
+        ${renderWave3SafeRangeAndEapDrawerHtml('CUB_SCOUTS', 'cub-w3-safe', cubActs)}
         ${renderWave2CertsAndCommissaryDrawerHtml('CUB_SCOUTS', 'cub-w2-desk', cubActs)}
         ${drawerHtml('cub-derby', '🏎 Pinewood Derby Perfect-N 4-Lane Engine &amp; Electronic Timer', `<span class="pill good">${cars.length} Cars • ${dc.heatsCompleted || 0}/${heats.length} Heats</span>`, derbyDrawerBody)}
         ${drawerHtml('cub-spring', '⛵ Cub Spring Raingutter Regatta, Space Rocket &amp; Fishing Scorer', `<span class="pill">${(cubSpring.entries || []).length} Entries</span>`, springDrawerBody)}
@@ -2601,9 +3012,9 @@ function render() {
     const activeTroops = troopsOnly.filter((t) => bsaActs.some((a) => ['REGISTERED', 'CHECKED_IN'].includes((a.unitParticipation || {})[t.id]))).length;
     const scenarios = appState.medicalScenarios?.length ? appState.medicalScenarios : DEFAULT_SCENARIOS;
 
-    document.getElementById('heroEyebrow').textContent = `⚜️ Organization 2 of 5 • Scouts BSA & Frontier Troops • v10.0.0`;
+    document.getElementById('heroEyebrow').textContent = `⚜️ Organization 2 of 5 • Scouts BSA & Frontier Troops • v11.0.0`;
     document.getElementById('heroTitle').textContent = `Scouts BSA First Aid Meet, Klondike Derby & Frontier Troops HQ`;
-    document.getElementById('heroSub').textContent = `Closing-Flags Honor Patrol Streamers • Camporee Commissary Scaler • Live NWS Wind-Chill • Multi-Judge Room & Klondike`;
+    document.getElementById('heroSub').textContent = `SAFE & Range Pre-Flight • HMSR Campsite Capacity Matrix • Laminated EAP Card • Shelter Roll-Call • First Aid Meet & Klondike`;
     document.getElementById('kpiStrip').innerHTML = `
       <div class="kpi"><div class="kpi-label">Cycle Year</div><div class="kpi-val">${yr}</div></div>
       <div class="kpi"><div class="kpi-label">Frontier Troops</div><div class="kpi-val">${activeTroops}/${troopsOnly.length} Active</div></div>
@@ -2707,11 +3118,13 @@ function render() {
           ${cycleSwitcherHtml()}
         </div>
         ${renderNwsWeatherBannerHtml('SCOUTS_BSA', bsaActs)}
+        ${renderWave3ActiveShelterBannerHtml('SCOUTS_BSA', bsaActs)}
         <div class="grid-2">
           ${bsaActs.length ? bsaActs.map(renderActivityCardHtml).join('') : renderEmptyEventsCardHtml('Scouts BSA')}
           ${renderUnitRosterCardHtml('TROOP', troopsOnly, bsaActs, 'Frontier Scouts BSA Troops Roster', 'Add Frontier Troop (e.g. Troop 415)')}
         </div>
-        <div class="org-section-label">Scouts BSA Event-Day Desk, Competition &amp; Medical Scenario Drawers</div>
+        <div class="org-section-label">Scouts BSA SAFE, Range, Campsites, Competition &amp; Medical Drawers</div>
+        ${renderWave3SafeRangeAndEapDrawerHtml('SCOUTS_BSA', 'bsa-w3-safe', bsaActs)}
         ${renderWave2CertsAndCommissaryDrawerHtml('SCOUTS_BSA', 'bsa-w2-desk', bsaActs)}
         ${drawerHtml('bsa-first-aid', '🩺 Live Multi-Judge Room &amp; 100-Pt First Aid Meet Scorer', `<span class="pill ${room.isOpen ? 'good' : ''}">${room.roomCode ? `${room.isOpen ? 'LIVE' : 'LOCKED'} • ${escapeHtml(room.roomCode)}` : `${standings.length} Patrols`}</span>`, firstAidBody)}
         ${drawerHtml('bsa-klondike', '🛷 Klondike Derby &amp; Camporee Scorer (Sled + 6 Towns + Sprint)', `<span class="pill good">${klondikeStandings.length} Patrols</span>`, klondikeBody)}
@@ -2736,9 +3149,9 @@ function render() {
     const hospPlan = computeHospitalityPlan(hospYouth, hospAdults, hospAct.budgetNotes || '');
     const allergyText = Object.entries(hospPlan.allergyBreakdown).map(([k, v]) => `${v} ${k}`).join(' • ') || 'None flagged in CSV notes yet';
 
-    document.getElementById('heroEyebrow').textContent = `☀️ Organization 3 of 5 • District Day Camp Operations • v10.0.0`;
+    document.getElementById('heroEyebrow').textContent = `☀️ Organization 3 of 5 • District Day Camp Operations • v11.0.0`;
     document.getElementById('heroTitle').textContent = `District Day Camp Supplemental Stations, Volunteers & Hydration HQ`;
-    document.getElementById('heroSub').textContent = `Closing-Flags Pack Certificates • Commissary Scaler • Live NWS Heat-Index • Supplemental Stations (David McKeown ext. 1217)`;
+    document.getElementById('heroSub').textContent = `Archery/BB/Slingshot 1:8 Range Throughput • SAFE Pre-Flight • Laminated EAP Card • Shelter Roll-Call (David McKeown ext. 1217)`;
     document.getElementById('kpiStrip').innerHTML = `
       <div class="kpi"><div class="kpi-label">Cycle Year</div><div class="kpi-val">${yr}</div></div>
       <div class="kpi"><div class="kpi-label">Camp Date</div><div class="kpi-val">${escapeHtml(dcAct.targetDate || 'Not Set')}</div></div>
@@ -2772,6 +3185,7 @@ function render() {
           ${cycleSwitcherHtml()}
         </div>
         ${renderNwsWeatherBannerHtml('DAY_CAMP', dayCampActs)}
+        ${renderWave3ActiveShelterBannerHtml('DAY_CAMP', dayCampActs)}
         <div class="grid-2">
           ${dayCampActs.length ? dayCampActs.map(renderActivityCardHtml).join('') : renderEmptyEventsCardHtml('District Day Camp')}
           <div class="card">
@@ -2803,7 +3217,8 @@ function render() {
             </div>
           </div>
         </div>
-        <div class="org-section-label">Day Camp Certificates, Hydration, Competitions &amp; Rotation Drawers</div>
+        <div class="org-section-label">Day Camp Range Throughput, SAFE, Certificates &amp; Rotation Drawers</div>
+        ${renderWave3SafeRangeAndEapDrawerHtml('DAY_CAMP', 'camp-w3-safe', dayCampActs)}
         ${renderWave2CertsAndCommissaryDrawerHtml('DAY_CAMP', 'camp-w2-desk', dayCampActs)}
         ${drawerHtml('camp-hosp', '🧊 Camp Hospitality, Hydration &amp; Allergy-Safe Pack Calculator', `<span class="pill good">${hospPlan.waterGallons} gal • $${hospPlan.estimatedCostUsd.toFixed(2)}</span>`, hospDrawerBody)}
         ${renderCustomCompDrawerHtml('DAY_CAMP', 'camp-custom-comp')}
@@ -2836,9 +3251,9 @@ function render() {
     const lostFound = Array.isArray(appState.lostAndFoundItems) ? appState.lostAndFoundItems : [];
     const briefingPreview = V700.buildWebChairAudioBriefing(appState, rt);
 
-    document.getElementById('heroEyebrow').textContent = `🧭 Organization 4 of 5 • Frontier District Committee & Support Team • v10.0.0`;
+    document.getElementById('heroEyebrow').textContent = `🧭 Organization 4 of 5 • Frontier District Committee & Support Team • v11.0.0`;
     document.getElementById('heroTitle').textContent = `Frontier District Key 3, Committee Chairs, Support Team & Live Ops`;
-    document.getElementById('heroSub').textContent = `Support Team Channel Comms Blast • Per-Org Google Calendar Routing • Roundtable Slide Mode 6 • Voice Notes & 20s Briefing`;
+    document.getElementById('heroSub').textContent = `Gear Tote Calibration & Restock Radar • Shelter Roll-Call • Field Marshal Strobe/Whistle • Support Team Comms Blast • Per-Org Calendar Routing`;
     document.getElementById('kpiStrip').innerHTML = `
       <div class="kpi"><div class="kpi-label">Frontier Chairs</div><div class="kpi-val">${frontierCommitteeContacts.length} Leaders</div></div>
       <div class="kpi"><div class="kpi-label">Support Team</div><div class="kpi-val">${confirmedTeam} Confirmed</div></div>
@@ -3108,6 +3523,7 @@ function render() {
 
     canvas.innerHTML = `
       <div class="org-workspace">
+        ${renderWave3ActiveShelterBannerHtml('FRONTIER_DISTRICT', yrActs)}
         <div class="grid-2">
           <div class="card">
             <div class="row-between">
@@ -3177,11 +3593,11 @@ function render() {
           const alerts = V700.evaluateWebProactiveAlerts(appState);
           const alertsBody = `
             <div class="row-between" style="flex-wrap:wrap;gap:8px;">
-              <div class="muted">Scans ONLY your real events (-18m Date Lock, -90d COI, -60d Reg, -45d Victoria Patch Cutoff, -14d RT) and signed-out District Gear Loans (on Pixel phone, runs automatically in the background via WorkManager).</div>
+              <div class="muted">Scans ONLY your real events (-18m Date Lock, -90d COI, -60d Reg, -45d Victoria Patch Cutoff, -14d RT), signed-out District Gear Loans, and Gear Tote Calibration / First-Aid Restock Expirations.</div>
               <button type="button" id="webBrowserAlertSweepBtn">🔔 Run Browser Alert Check</button>
             </div>
             ${alerts.length === 0
-              ? `<div class="subtile"><strong style="color:var(--emerald);">✅ All Clear — Zero overdue gear loans and zero urgent milestone gates in the next 21 days.</strong></div>`
+              ? `<div class="subtile"><strong style="color:var(--emerald);">✅ All Clear — Zero overdue gear loans, zero expiring totes, and zero urgent milestone gates in the next 21 days.</strong></div>`
               : `<div style="display:grid;gap:6px;">${alerts.map((al) => `
                   <div class="subtile row-between">
                     <div>
@@ -3192,8 +3608,10 @@ function render() {
                   </div>
                 `).join('')}</div>`}
           `;
-          return drawerHtml('dist-alerts', '⏰ Proactive Milestone Cutoffs &amp; Overdue Gear Alerts Radar', `<span class="pill ${alerts.some((x) => x.daysDelta < 0) ? 'urgent' : alerts.length ? 'warn' : 'good'}">${alerts.length} Active Alert(s)</span>`, alertsBody);
+          return drawerHtml('dist-alerts', '⏰ Proactive Milestone Cutoffs, Overdue Loans &amp; Tote Expiration Radar', `<span class="pill ${alerts.some((x) => x.daysDelta < 0) ? 'urgent' : alerts.length ? 'warn' : 'good'}">${alerts.length} Active Alert(s)</span>`, alertsBody);
         })()}
+        ${renderWave3GearToteCalibrationDrawerHtml('dist-w3-totes')}
+        ${renderWave3SafeRangeAndEapDrawerHtml('FRONTIER_DISTRICT', 'dist-w3-safe', yrActs)}
         ${drawerHtml('dist-voice', '🎙️ Hands-Free Voice Field Notes &amp; 🔊 20-Second Chair Audio Briefing', `<span class="pill good">${memos.length} Voice Note(s)</span>`, voiceAndBriefingBody)}
         ${(() => {
           const blastScope = window.__fahBlastScope || 'ALL_CONFIRMED';
@@ -3407,9 +3825,9 @@ function render() {
     const shopContact = contacts.find((c) => c.id === 'hmc-scout-shop-reg') || {};
     const commishContact = contacts.find((c) => c.id === 'district-commissioner') || {};
 
-    document.getElementById('heroEyebrow').textContent = `🦅 Organization 5 of 5 • Hawk Mountain Council & Beaver Family Service Center • v10.0.0`;
-    document.getElementById('heroTitle').textContent = `Beaver Service Center Staff, Gate Deposit Transmittals, Sheets Closeout & .fahbackup Vault`;
-    document.getElementById('heroSub').textContent = `5027 Pottsville Pike, Reading, PA 19605 • (610) 926-3406 • Walk-In Cash/Check Deposit Transmittal (ext. 1212) • Google Sheets 2-Way Closeout • .fahbackup Restore`;
+    document.getElementById('heroEyebrow').textContent = `🦅 Organization 5 of 5 • Hawk Mountain Council & Beaver Family Service Center • v11.0.0`;
+    document.getElementById('heroTitle').textContent = `Beaver Service Center Staff, SAFE & Range Compliance, Deposit Transmittals & .fahbackup Vault`;
+    document.getElementById('heroSub').textContent = `5027 Pottsville Pike, Reading, PA 19605 • (610) 926-3406 • SAFE & Range Compliance PDF (ext. 1225/1233) • Laminated EAP Card • Deposit Transmittal (ext. 1212)`;
     document.getElementById('kpiStrip').innerHTML = `
       <div class="kpi"><div class="kpi-label">Service Center</div><div class="kpi-val">(610) 926-3406</div></div>
       <div class="kpi"><div class="kpi-label">18m Council Locks</div><div class="kpi-val">${locked}/${distActs.length} Locked</div></div>
@@ -3704,7 +4122,8 @@ function render() {
           </div>
         </div>
 
-        <div class="org-section-label">Hawk Mountain Council Reservations, Closeout &amp; Binder Drawers</div>
+        <div class="org-section-label">Hawk Mountain Council SAFE Compliance, Reservations, Closeout &amp; Binder Drawers</div>
+        ${renderWave3SafeRangeAndEapDrawerHtml('HAWK_MOUNTAIN_COUNCIL', 'hmc-w3-safe', yrActs)}
         ${(() => {
           const allActs = appState.activities || [];
           const depAct = allActs.find((a) => a.id === window.__fahDepActId) || yrActs[0] || allActs[0] || null;
@@ -5773,6 +6192,404 @@ function render() {
     });
     showBanner(`Synced $${tot.grandGross.toFixed(2)} gross & ${tot.combinedYouth}Y/${tot.combinedAdults}A to ${act.title} ✓`);
   });
+
+  // =========================================================================
+  // v11.0.0 Wave 3: SAFE & Range Pre-Flight, Throughput, Laminated EAP,
+  // Shelter Roll-Call, Site Capacity Matrix & Gear Tote Calibration Radar
+  // =========================================================================
+
+  canvas.querySelectorAll('[data-open-marshal-modal]').forEach((btn) => {
+    btn.onclick = () => document.getElementById('marshalToolbarTopBtn')?.click();
+  });
+
+  canvas.querySelectorAll('[data-w3-act-sel]').forEach((sel) => {
+    sel.onchange = () => {
+      window[`__fahW3Act_${sel.dataset.w3ActSel}`] = sel.value;
+      if (sel.dataset.drawer) openDrawers.add(sel.dataset.drawer);
+      render();
+    };
+  });
+
+  canvas.querySelectorAll('[data-w3-disc-sel]').forEach((sel) => {
+    sel.onchange = () => {
+      window[`__fahW3Disc_${sel.dataset.w3DiscSel}`] = sel.value;
+      if (sel.dataset.drawer) openDrawers.add(sel.dataset.drawer);
+      render();
+    };
+  });
+
+  const mutateSafeRecord = (actId, disc, drawerId, mutator) => {
+    if (drawerId) openDrawers.add(drawerId);
+    ensureSignedInAndSave((st) => {
+      const list = Array.isArray(st.safeRangeSignOffs) ? st.safeRangeSignOffs : [];
+      const existing = list.find((r) => (r.activityId || '') === actId && r.discipline === disc) || {
+        id: `sr-${actId || 'dist'}-${disc}`,
+        activityId: actId,
+        discipline: disc,
+        rangemasterOrLeadName: '',
+        credentialOrCertNote: '',
+        verifierTwoDeepName: st.profile?.name || 'Chad D. Geist',
+        bayCount: 8,
+        checkedItemKeys: [],
+        notes: '',
+        signedOffAtIso: '',
+      };
+      mutator(existing);
+      st.safeRangeSignOffs = list
+        .filter((r) => !((r.activityId || '') === actId && r.discipline === disc))
+        .concat([existing]);
+    });
+  };
+
+  canvas.querySelectorAll('[data-w3-safe-field]').forEach((inp) => {
+    inp.onchange = () => {
+      const field = inp.dataset.w3SafeField;
+      mutateSafeRecord(inp.dataset.actId || '', inp.dataset.disc || 'ARCHERY', inp.dataset.drawer, (rec) => {
+        rec[field] = field === 'bayCount' ? Math.min(40, Math.max(1, Number(inp.value) || 8)) : inp.value.trim();
+      });
+    };
+  });
+
+  canvas.querySelectorAll('[data-w3-safe-chk]').forEach((cb) => {
+    cb.onchange = () => {
+      const key = cb.dataset.w3SafeChk;
+      mutateSafeRecord(cb.dataset.actId || '', cb.dataset.disc || 'ARCHERY', cb.dataset.drawer, (rec) => {
+        const set = new Set(Array.isArray(rec.checkedItemKeys) ? rec.checkedItemKeys : []);
+        if (cb.checked) set.add(key);
+        else set.delete(key);
+        rec.checkedItemKeys = Array.from(set);
+      });
+    };
+  });
+
+  canvas.querySelectorAll('[data-w3-sign-safe]').forEach((btn) => {
+    btn.onclick = () => {
+      const disc = btn.dataset.disc || 'ARCHERY';
+      const allKeys = V700.getWebSafeChecklistForDiscipline(disc).map(([k]) => k);
+      mutateSafeRecord(btn.dataset.actId || '', disc, btn.dataset.drawer, (rec) => {
+        rec.checkedItemKeys = allKeys;
+        rec.rangemasterOrLeadName = rec.rangemasterOrLeadName || appState.profile?.name || 'Chad D. Geist';
+        rec.verifierTwoDeepName = rec.verifierTwoDeepName || appState.profile?.name || 'Chad D. Geist';
+        rec.signedOffAtIso = new Date().toISOString();
+      });
+      showBanner(`Signed off ${escapeHtml(disc)} Pre-Flight Checklist ✓`);
+    };
+  });
+
+  canvas.querySelectorAll('[data-w3-print-safe]').forEach((btn) => {
+    btn.onclick = () => {
+      const actId = btn.dataset.actId || '';
+      const act = (appState.activities || []).find((a) => a.id === actId) || null;
+      const recs = (appState.safeRangeSignOffs || []).filter((r) => (r.activityId || '') === actId);
+      const html = V700.buildWebSafePreflightPrintHtml(appState, act, recs);
+      const win = window.open('', '_blank', 'width=860,height=940');
+      if (win) {
+        win.document.open();
+        win.document.write(html);
+        win.document.close();
+        win.focus();
+        setTimeout(() => win.print(), 240);
+      } else {
+        showBanner('Allow popups to print the SAFE & Shooting Sports Pre-Flight Compliance PDF.', true);
+      }
+    };
+  });
+
+  // Shooting Sports Throughput Calculator interactive controls
+  const bindTpInput = (attr, key, isNum) => {
+    canvas.querySelectorAll(`[${attr}]`).forEach((el) => {
+      el.onchange = () => {
+        const trk = el.getAttribute(attr);
+        window.__fahW3Tp = window.__fahW3Tp || {};
+        window.__fahW3Tp[trk] = window.__fahW3Tp[trk] || {};
+        window.__fahW3Tp[trk][key] = isNum ? Number(el.value) || 0 : el.value;
+        if (el.dataset.drawer) openDrawers.add(el.dataset.drawer);
+        render();
+      };
+    });
+  };
+  bindTpInput('data-w3-tp-disc', 'discipline', false);
+  bindTpInput('data-w3-tp-bays', 'firingBays', true);
+  bindTpInput('data-w3-tp-relay', 'relayMinutes', true);
+  bindTpInput('data-w3-tp-hrs', 'operatingHours', true);
+  bindTpInput('data-w3-tp-youth', 'expectedYouth', true);
+
+  // 1-Page Laminated EAP Card
+  canvas.querySelectorAll('[data-w3-eap-field]').forEach((inp) => {
+    inp.onchange = () => {
+      const actId = inp.dataset.actId || '';
+      const field = inp.dataset.w3EapField;
+      if (inp.dataset.drawer) openDrawers.add(inp.dataset.drawer);
+      ensureSignedInAndSave((st) => {
+        const list = Array.isArray(st.eapCards) ? st.eapCards : [];
+        const cur = list.find((e) => (e.activityId || '') === actId) || {
+          id: `eap-${actId || 'default'}`,
+          activityId: actId,
+          venueOverrideName: '',
+          emsGateDropInstructions: 'Keep main camp / school fire-lane clear; meet EMS rig at main entrance with orange strobe & guide to station.',
+          severeWeatherShelterZone: 'Main Dining Hall / School Gymnasium Interior Corridor',
+          healthOfficerName: '',
+          healthOfficerPhone: '',
+          radioMedicalChannel: 'FRS/GMRS Ch 3 • Medical / Safety (Ch 1 • Event HQ)',
+        };
+        cur[field] = inp.value.trim();
+        st.eapCards = list.filter((e) => (e.activityId || '') !== actId).concat([cur]);
+      });
+    };
+  });
+
+  canvas.querySelectorAll('[data-w3-print-eap]').forEach((btn) => {
+    btn.onclick = () => {
+      const actId = btn.dataset.actId || '';
+      const act = (appState.activities || []).find((a) => a.id === actId) || null;
+      const eap = (appState.eapCards || []).find((e) => (e.activityId || '') === actId) || {};
+      const html = V700.buildWebLaminatedEapPrintHtml(appState, act, eap);
+      const win = window.open('', '_blank', 'width=860,height=960');
+      if (win) {
+        win.document.open();
+        win.document.write(html);
+        win.document.close();
+        win.focus();
+        setTimeout(() => win.print(), 240);
+      } else {
+        showBanner('Allow popups to print the 1-Page Laminated Emergency Action Plan (EAP) Card.', true);
+      }
+    };
+  });
+
+  // Severe-Weather Shelter Roll-Call handlers
+  canvas.querySelectorAll('[data-w3-sync-shelter]').forEach((btn) => {
+    btn.onclick = () => {
+      const actId = btn.dataset.actId || '';
+      if (btn.dataset.drawer) openDrawers.add(btn.dataset.drawer);
+      ensureSignedInAndSave((st) => {
+        const act = (st.activities || []).find((a) => a.id === actId) || null;
+        const eap = (st.eapCards || []).find((e) => (e.activityId || '') === actId);
+        const defShelter = eap?.severeWeatherShelterZone || 'Main Hard-Topped Shelter';
+        st.shelterRollCalls = V700.syncWebShelterRollCallFromUnits(st, act, defShelter);
+        const count = (st.shelterRollCalls || []).filter((r) => (r.activityId || '') === actId).length;
+        showBanner(count ? `Synced ${count} checked-in/registered unit(s) into Shelter Roll-Call ✓` : 'No checked-in/registered units yet — add a unit manually or import Gate Check-In.');
+      });
+    };
+  });
+
+  canvas.querySelectorAll('[data-w3-pa-shelter]').forEach((btn) => {
+    btn.onclick = () => {
+      const actId = btn.dataset.w3PaShelter || '';
+      const sum = V700.summarizeWebShelterRollCall(appState.shelterRollCalls || [], actId);
+      const missing = sum.scoped.filter((e) => !e.accountedFor).map((e) => e.unitLabel);
+      const speech = !sum.totalUnits
+        ? 'Attention Frontier Unit Leaders: please confirm unit shelter arrival on Channel 1 HQ.'
+        : missing.length === 0
+          ? `Frontier Shelter Roll-Call complete: all ${sum.totalUnits} units are accounted for.`
+          : `Attention Unit Leaders: Shelter Roll-Call awaiting confirmation from ${missing.join(', ')}.`;
+      speakBrowserPa(speech);
+      showBanner(`🔊 PA Shelter Roll-Call: "${escapeHtml(speech)}"`);
+    };
+  });
+
+  canvas.querySelectorAll('[data-w3-add-shelter]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.dataset.w3AddShelter;
+      const actId = btn.dataset.actId || '';
+      const unitLabel = document.getElementById(`w3ShelterUnit_${dId}`)?.value.trim();
+      const shelterZone = document.getElementById(`w3ShelterLoc_${dId}`)?.value.trim() || 'Main Shelter';
+      if (!unitLabel) return;
+      openDrawers.add(dId);
+      ensureSignedInAndSave((st) => {
+        st.shelterRollCalls = Array.isArray(st.shelterRollCalls) ? st.shelterRollCalls : [];
+        st.shelterRollCalls.push({
+          id: `shrc-${Date.now()}`,
+          activityId: actId,
+          unitLabel,
+          youthCount: 0,
+          adultCount: 0,
+          shelterZone,
+          accountedFor: false,
+          checkedAtLabel: '',
+          notes: '',
+        });
+      });
+    };
+  });
+
+  canvas.querySelectorAll('[data-w3-toggle-shelter]').forEach((btn) => {
+    btn.onclick = () => {
+      const rcId = btn.dataset.w3ToggleShelter;
+      if (btn.dataset.drawer) openDrawers.add(btn.dataset.drawer);
+      ensureSignedInAndSave((st) => {
+        st.shelterRollCalls = (st.shelterRollCalls || []).map((rc) => {
+          if (rc.id !== rcId) return rc;
+          const next = !rc.accountedFor;
+          return {
+            ...rc,
+            accountedFor: next,
+            checkedAtLabel: next ? new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '',
+          };
+        });
+      });
+    };
+  });
+
+  canvas.querySelectorAll('[data-w3-del-shelter]').forEach((btn) => {
+    btn.onclick = () => {
+      if (btn.dataset.drawer) openDrawers.add(btn.dataset.drawer);
+      ensureSignedInAndSave((st) => {
+        st.shelterRollCalls = (st.shelterRollCalls || []).filter((rc) => rc.id !== btn.dataset.w3DelShelter);
+      });
+    };
+  });
+
+  canvas.querySelectorAll('[data-w3-reset-shelter]').forEach((btn) => {
+    btn.onclick = () => {
+      const actId = btn.dataset.w3ResetShelter || '';
+      if (btn.dataset.drawer) openDrawers.add(btn.dataset.drawer);
+      ensureSignedInAndSave((st) => {
+        st.shelterRollCalls = (st.shelterRollCalls || []).map((rc) =>
+          (!actId || (rc.activityId || '') === actId) ? { ...rc, accountedFor: false, checkedAtLabel: '' } : rc
+        );
+      });
+      showBanner('Reset Shelter Roll-Call checkmarks for next drill ✓');
+    };
+  });
+
+  // Campsite, Pavilion & Pit-Table Capacity Assignment Matrix handlers
+  canvas.querySelectorAll('[data-w3-add-zone]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.dataset.w3AddZone;
+      const actId = btn.dataset.actId || '';
+      const zoneName = document.getElementById(`w3ZoneName_${dId}`)?.value.trim();
+      const zoneKind = document.getElementById(`w3ZoneKind_${dId}`)?.value || 'CAMPSITE';
+      const maxHeadcount = Math.max(1, Number(document.getElementById(`w3ZoneMax_${dId}`)?.value) || 30);
+      if (!zoneName) return;
+      openDrawers.add(dId);
+      ensureSignedInAndSave((st) => {
+        st.siteCapacityZones = Array.isArray(st.siteCapacityZones) ? st.siteCapacityZones : [];
+        st.siteCapacityZones.push({
+          id: `zone-${Date.now()}`,
+          activityId: actId,
+          zoneName,
+          zoneKind,
+          maxHeadcount,
+          assignedUnits: [],
+          notes: '',
+        });
+      });
+      showBanner(`Added ${escapeHtml(zoneName)} (max ${maxHeadcount}) ✓`);
+    };
+  });
+
+  canvas.querySelectorAll('[data-w3-assign-unit]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.dataset.w3AssignUnit;
+      const zoneId = document.getElementById(`w3AssignZone_${dId}`)?.value || '';
+      const unitLabel = document.getElementById(`w3AssignUnit_${dId}`)?.value.trim();
+      const headcount = Math.max(1, Number(document.getElementById(`w3AssignHc_${dId}`)?.value) || 1);
+      if (!zoneId || !unitLabel) return;
+      openDrawers.add(dId);
+      ensureSignedInAndSave((st) => {
+        st.siteCapacityZones = (st.siteCapacityZones || []).map((z) => {
+          if (z.id !== zoneId) return z;
+          const nextUnits = (z.assignedUnits || [])
+            .filter((u) => u.unitLabel.toLowerCase() !== unitLabel.toLowerCase())
+            .concat([{ unitLabel, headcount, notes: '' }]);
+          const used = nextUnits.reduce((s, u) => s + (Number(u.headcount) || 0), 0);
+          if (used > (Number(z.maxHeadcount) || 30)) {
+            showBanner(`⚠️ ${escapeHtml(z.zoneName)} is over capacity (${used}/${z.maxHeadcount})!`, true);
+          } else {
+            showBanner(`Assigned ${escapeHtml(unitLabel)} (${headcount}) to ${escapeHtml(z.zoneName)} ✓`);
+          }
+          return { ...z, assignedUnits: nextUnits };
+        });
+      });
+    };
+  });
+
+  canvas.querySelectorAll('[data-w3-unassign-unit]').forEach((btn) => {
+    btn.onclick = () => {
+      const zId = btn.dataset.zoneId;
+      const uLab = btn.dataset.w3UnassignUnit;
+      if (btn.dataset.drawer) openDrawers.add(btn.dataset.drawer);
+      ensureSignedInAndSave((st) => {
+        st.siteCapacityZones = (st.siteCapacityZones || []).map((z) =>
+          z.id === zId
+            ? { ...z, assignedUnits: (z.assignedUnits || []).filter((u) => u.unitLabel !== uLab) }
+            : z
+        );
+      });
+    };
+  });
+
+  canvas.querySelectorAll('[data-w3-del-zone]').forEach((btn) => {
+    btn.onclick = () => {
+      if (btn.dataset.drawer) openDrawers.add(btn.dataset.drawer);
+      ensureSignedInAndSave((st) => {
+        st.siteCapacityZones = (st.siteCapacityZones || []).filter((z) => z.id !== btn.dataset.w3DelZone);
+      });
+    };
+  });
+
+  // Gear Tote Calibration & Restock Expiration Radar handlers
+  onId('w3AddToteBtn', () => {
+    const label = document.getElementById('w3ToteLabel')?.value.trim();
+    if (!label) return;
+    const inspectionKind = document.getElementById('w3ToteKind')?.value || 'SCALE_5OZ_CALIBRATION';
+    const holderOrLocation = document.getElementById('w3ToteHolder')?.value.trim() || '';
+    const expirationOrCalibrationDate = document.getElementById('w3ToteExpDate')?.value || '';
+    openDrawers.add('dist-w3-totes');
+    ensureSignedInAndSave((st) => {
+      st.gearTotes = Array.isArray(st.gearTotes) ? st.gearTotes : [];
+      st.gearTotes.push({
+        id: `tote-${Date.now()}`,
+        label,
+        category: 'District Gear',
+        status: 'STORED_READY',
+        holderOrLocation,
+        inspectionKind,
+        lastInspectedDate: new Date().toISOString().slice(0, 10),
+        expirationOrCalibrationDate,
+        inspectionNotes: '',
+      });
+    });
+    showBanner(`Added ${escapeHtml(label)} to Gear Tote Calibration Radar ✓`);
+  });
+
+  canvas.querySelectorAll('[data-w3-tote-exp]').forEach((inp) => {
+    inp.onchange = () => {
+      const toteId = inp.dataset.w3ToteExp;
+      openDrawers.add('dist-w3-totes');
+      ensureSignedInAndSave((st) => {
+        st.gearTotes = (st.gearTotes || []).map((t) =>
+          t.id === toteId ? { ...t, expirationOrCalibrationDate: inp.value } : t
+        );
+      });
+    };
+  });
+
+  canvas.querySelectorAll('[data-w3-tote-plus12m]').forEach((btn) => {
+    btn.onclick = () => {
+      const toteId = btn.dataset.w3TotePlus12m;
+      const now = new Date();
+      const todayIso = now.toISOString().slice(0, 10);
+      const nextYr = new Date(now.getFullYear() + 1, now.getMonth(), now.getDate()).toISOString().slice(0, 10);
+      openDrawers.add('dist-w3-totes');
+      ensureSignedInAndSave((st) => {
+        st.gearTotes = (st.gearTotes || []).map((t) =>
+          t.id === toteId ? { ...t, lastInspectedDate: todayIso, expirationOrCalibrationDate: nextYr } : t
+        );
+      });
+      showBanner(`Stamped tote inspected today (next due ${nextYr}) ✓`);
+    };
+  });
+
+  canvas.querySelectorAll('[data-w3-del-tote]').forEach((btn) => {
+    btn.onclick = () => {
+      openDrawers.add('dist-w3-totes');
+      ensureSignedInAndSave((st) => {
+        st.gearTotes = (st.gearTotes || []).filter((t) => t.id !== btn.dataset.w3DelTote);
+      });
+    };
+  });
 }
 
 // Wire top navigation and CSV Delta Diff dialog
@@ -6298,6 +7115,133 @@ document.getElementById('confirmClearEvBtn').onclick = () => {
     showBanner('Cleared all events — workspace now only holds events you add or sync from Google Calendar ✓');
   });
 };
+
+// =========================================================================
+// v11.0.0 Wave 3: Field Marshal Night-Strobe, Web Audio Whistle & Floor Timer
+// =========================================================================
+const marshalDialog = document.getElementById('marshalTorchDialog');
+let marshalStrobeTimer = null;
+let marshalFloorInterval = null;
+let marshalFloorSec = 60;
+let marshalFloorRunning = false;
+
+function stopMarshalBeacon() {
+  if (marshalStrobeTimer) {
+    clearInterval(marshalStrobeTimer);
+    marshalStrobeTimer = null;
+  }
+  const stage = document.getElementById('marshalBeaconStage');
+  const lbl = document.getElementById('marshalBeaconLabel');
+  if (stage) {
+    stage.style.background = '#12252e';
+    stage.style.color = '#edf6f8';
+  }
+  if (lbl) lbl.textContent = 'Torch Standby — Choose Beacon Mode';
+}
+
+function updateMarshalFloorReadout() {
+  const el = document.getElementById('marshalTimerReadout');
+  const btn = document.getElementById('marshalTimerToggleBtn');
+  const mins = Math.floor(Math.max(0, marshalFloorSec) / 60);
+  const secs = String(Math.max(0, marshalFloorSec) % 60).padStart(2, '0');
+  if (el) el.textContent = `Floor Timer: ${mins}:${secs}`;
+  if (btn) btn.textContent = marshalFloorRunning ? 'Pause' : 'Start';
+}
+
+function setMarshalFloorRunning(run) {
+  marshalFloorRunning = run;
+  if (marshalFloorInterval) {
+    clearInterval(marshalFloorInterval);
+    marshalFloorInterval = null;
+  }
+  if (marshalFloorRunning) {
+    marshalFloorInterval = setInterval(() => {
+      marshalFloorSec -= 1;
+      if (marshalFloorSec <= 0) {
+        marshalFloorSec = 0;
+        setMarshalFloorRunning(false);
+        V700.playWebMarshalWhistle({ durationMs: 850 });
+      }
+      updateMarshalFloorReadout();
+    }, 1000);
+  }
+  updateMarshalFloorReadout();
+}
+
+const marshalTopBtn = document.getElementById('marshalToolbarTopBtn');
+if (marshalTopBtn) {
+  marshalTopBtn.onclick = () => {
+    updateMarshalFloorReadout();
+    marshalDialog?.showModal();
+  };
+}
+const closeMarshalBtn = document.getElementById('closeMarshalDialogBtn');
+if (closeMarshalBtn) {
+  closeMarshalBtn.onclick = () => {
+    stopMarshalBeacon();
+    marshalDialog?.close();
+  };
+}
+marshalDialog?.addEventListener('close', () => stopMarshalBeacon());
+
+const singleWhistleBtn = document.getElementById('marshalSingleWhistleBtn');
+if (singleWhistleBtn) {
+  singleWhistleBtn.onclick = () => V700.playWebMarshalWhistle({ durationMs: 680, tripleBlast: false });
+}
+const tripleWhistleBtn = document.getElementById('marshalTripleWhistleBtn');
+if (tripleWhistleBtn) {
+  tripleWhistleBtn.onclick = () => V700.playWebMarshalWhistle({ tripleBlast: true });
+}
+
+document.querySelectorAll('[data-marshal-torch]').forEach((btn) => {
+  btn.onclick = () => {
+    stopMarshalBeacon();
+    const mode = btn.dataset.marshalTorch;
+    const stage = document.getElementById('marshalBeaconStage');
+    const lbl = document.getElementById('marshalBeaconLabel');
+    if (!stage || !lbl || mode === 'OFF') return;
+    if (mode === 'RED') {
+      stage.style.background = '#b91c1c';
+      stage.style.color = '#ffffff';
+      lbl.textContent = '🔴 Red Night-Vision Camporee Torch Active';
+    } else if (mode === 'WHITE') {
+      stage.style.background = '#ffffff';
+      stage.style.color = '#09141a';
+      lbl.textContent = '🔦 Max White Floodlight Active';
+    } else if (mode === 'STROBE') {
+      let on = true;
+      lbl.textContent = '🚨 Amber Marshal Strobe Active';
+      stage.style.background = '#f59e0b';
+      stage.style.color = '#09141a';
+      marshalStrobeTimer = setInterval(() => {
+        on = !on;
+        stage.style.background = on ? '#f59e0b' : '#090d10';
+        stage.style.color = on ? '#09141a' : '#f8fafc';
+      }, 220);
+    }
+  };
+});
+
+const toggleFloorBtn = document.getElementById('marshalTimerToggleBtn');
+if (toggleFloorBtn) {
+  toggleFloorBtn.onclick = () => {
+    if (marshalFloorSec <= 0) marshalFloorSec = 60;
+    setMarshalFloorRunning(!marshalFloorRunning);
+  };
+}
+const resetFloorBtn = document.getElementById('marshalTimerResetBtn');
+if (resetFloorBtn) {
+  resetFloorBtn.onclick = () => {
+    marshalFloorSec = 60;
+    setMarshalFloorRunning(false);
+  };
+}
+document.querySelectorAll('[data-marshal-sec]').forEach((btn) => {
+  btn.onclick = () => {
+    marshalFloorSec = Number(btn.dataset.marshalSec) || 60;
+    setMarshalFloorRunning(true);
+  };
+});
 
 render();
 initFirebase();
