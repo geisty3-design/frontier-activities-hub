@@ -369,6 +369,12 @@ fun FrontierPixelWatch4App() {
     var selectedCompIdx by remember { mutableIntStateOf(0) }
     var selectedEntryIdx by remember { mutableIntStateOf(0) }
     var selectedCritIdx by remember { mutableIntStateOf(0) }
+    val scopedComps = remember(snapshot.customCompetitions, activeOrgFilter) {
+        val all = snapshot.customCompetitions
+        if (activeOrgFilter in setOf("CUB_SCOUTS", "SCOUTS_BSA", "DAY_CAMP")) {
+            all.filter { it.track == activeOrgFilter }.ifEmpty { all }
+        } else all
+    }
     val readyStagedFile = WatchOtaUpdater.getReadyStagedApk(context)
 
     Scaffold(
@@ -1470,12 +1476,6 @@ fun FrontierPixelWatch4App() {
             }
 
             // 6C. v9.0.0 Custom Competition Scorecard Quick-Judge Deck (Zero Youth PII)
-            val scopedComps = remember(snapshot.customCompetitions, activeOrgFilter) {
-                val all = snapshot.customCompetitions
-                if (activeOrgFilter in setOf("CUB_SCOUTS", "SCOUTS_BSA", "DAY_CAMP")) {
-                    all.filter { it.track == activeOrgFilter }.ifEmpty { all }
-                } else all
-            }
             if (activeOrgFilter in setOf("CUB_SCOUTS", "SCOUTS_BSA", "DAY_CAMP", "ALL") && scopedComps.isNotEmpty()) {
                 item {
                     val activeComp = scopedComps[selectedCompIdx.mod(scopedComps.size)]
