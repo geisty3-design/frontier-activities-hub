@@ -392,6 +392,13 @@ object CloudSyncManager {
         val mergedVoiceMemos = (primary.voiceFieldMemos + secondary.voiceFieldMemos).distinctBy { it.id }.take(60)
         val mergedCustomComps = (primary.customCompetitions + secondary.customCompetitions).distinctBy { it.id }
         val mergedLostAndFound = (primary.lostAndFoundItems + secondary.lostAndFoundItems).distinctBy { it.id }
+        val mergedGateDeposits = (primary.gateDeposits + secondary.gateDeposits).distinctBy { it.id }
+        val mergedCsvSnapshots = (primary.csvImportSnapshots + secondary.csvImportSnapshots).distinctBy { it.activityId }
+        val mergedSafeSignOffs = (primary.safeRangeSignOffs + secondary.safeRangeSignOffs).distinctBy { it.id }
+        val mergedShelterRolls = (primary.shelterRollCalls + secondary.shelterRollCalls)
+            .distinctBy { "${it.activityId}::${it.unitLabel.trim().lowercase()}" }
+        val mergedSiteZones = (primary.siteCapacityZones + secondary.siteCapacityZones).distinctBy { it.id }
+        val mergedEapCards = (primary.eapCards + secondary.eapCards).distinctBy { it.id }
 
         return primary.copy(
             schemaVersion = 6,
@@ -431,6 +438,12 @@ object CloudSyncManager {
             voiceFieldMemos = mergedVoiceMemos,
             customCompetitions = mergedCustomComps,
             lostAndFoundItems = mergedLostAndFound,
+            gateDeposits = mergedGateDeposits,
+            csvImportSnapshots = mergedCsvSnapshots,
+            safeRangeSignOffs = mergedSafeSignOffs,
+            shelterRollCalls = mergedShelterRolls,
+            siteCapacityZones = mergedSiteZones,
+            eapCards = mergedEapCards,
             meetingNotes = mergedNotes,
         )
     }

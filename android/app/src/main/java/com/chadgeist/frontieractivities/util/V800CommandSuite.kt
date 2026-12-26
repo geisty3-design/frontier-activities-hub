@@ -372,6 +372,8 @@ object V800CommandSuite {
     // =========================================================================
     // 4. HANDS-FREE VOICE FIELD NOTES (PIXEL, PIXEL WATCH 4 & WEB HQ)
     // =========================================================================
+    private val memoIdSeq = java.util.concurrent.atomic.AtomicLong(0L)
+
     fun fileVoiceFieldMemoIntoState(
         state: ActivitiesHubState,
         transcript: String,
@@ -383,10 +385,10 @@ object V800CommandSuite {
     ): Pair<ActivitiesHubState, String> {
         val clean = transcript.trim()
         if (clean.isBlank()) return state to "Voice memo was empty"
-        val ts = System.currentTimeMillis()
+        val uid = "${System.currentTimeMillis()}-${memoIdSeq.incrementAndGet()}"
         val timeFmt = LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a"))
         val memo = VoiceFieldMemo(
-            id = "vm-$ts",
+            id = "vm-$uid",
             transcript = clean,
             targetBucket = targetBucket,
             orgSection = orgSection,
@@ -421,7 +423,7 @@ object V800CommandSuite {
                     ) to "Filed voice note to ${targetAct.title} AAR Fixes"
                 } else {
                     val fallbackAction = CommitteeActionItem(
-                        id = "act-vm-$ts",
+                        id = "act-vm-$uid",
                         title = "[AAR Note] $clean",
                         ownerLabel = state.profile.name,
                     )
@@ -447,7 +449,7 @@ object V800CommandSuite {
                 } else {
                     listOf(
                         MeetingNote(
-                            id = "mn-vm-$ts",
+                            id = "mn-vm-$uid",
                             cadenceType = MeetingCadence.DISTRICT_RT,
                             date = rtDate,
                             summary = "Voice Field Memo (${sourceDevice.replace('_', ' ')})",
@@ -463,7 +465,7 @@ object V800CommandSuite {
 
             else -> {
                 val newItem = CommitteeActionItem(
-                    id = "act-vm-$ts",
+                    id = "act-vm-$uid",
                     title = clean,
                     ownerLabel = state.profile.name,
                 )
