@@ -201,6 +201,7 @@ fun OrganizationSectionsHost(
                         "PINEWOOD" to "Pinewood Derby",
                         "SPRING" to "Spring Regatta / Rocket",
                         "ROTATIONS" to "Den Rotations",
+                        "CUSTOM_COMP" to "Custom Scorecard",
                     ),
                     selectedKey = cubSub,
                     onSelect = { cubSub = it },
@@ -219,6 +220,12 @@ fun OrganizationSectionsHost(
                     )
                     "ROTATIONS" -> StationRotationSection(
                         state = state,
+                        onUpdateState = onUpdateState,
+                        onShowToast = onShowToast,
+                    )
+                    "CUSTOM_COMP" -> V800CustomCompetitionCard(
+                        state = state,
+                        trackScope = ActivityTrack.CUB_SCOUTS,
                         onUpdateState = onUpdateState,
                         onShowToast = onShowToast,
                     )
@@ -245,7 +252,7 @@ fun OrganizationSectionsHost(
                     photoResId = R.drawable.photo_klondike_sled,
                     eyebrow = "Organization 2 • Scouts BSA (Frontier Troops)",
                     title = "Troop Events, First Aid & Klondike",
-                    subtitle = "Fall First Aid Meet • Live Multi-Judge Room • 12 Medical Scenarios • Klondike Derby & Camporee",
+                    subtitle = "Fall First Aid Meet • Live Multi-Judge Room • 12 Medical Scenarios • Klondike & Custom Scorecards",
                     stats = listOf(
                         "Troop Events" to "${bsaActs.size}",
                         "Frontier Troops" to "$troopsCount",
@@ -259,6 +266,7 @@ fun OrganizationSectionsHost(
                         "EVENTS" to "Events & Troops",
                         "FIRST_AID" to "First Aid Meet & Scenarios",
                         "KLONDIKE" to "Klondike & Camporee",
+                        "CUSTOM_COMP" to "Custom Scorecard",
                     ),
                     selectedKey = bsaSub,
                     onSelect = { bsaSub = it },
@@ -281,6 +289,12 @@ fun OrganizationSectionsHost(
                     )
                     "KLONDIKE" -> V700KlondikeScorerCard(
                         state = state,
+                        onUpdateState = onUpdateState,
+                        onShowToast = onShowToast,
+                    )
+                    "CUSTOM_COMP" -> V800CustomCompetitionCard(
+                        state = state,
+                        trackScope = ActivityTrack.SCOUTS_BSA,
                         onUpdateState = onUpdateState,
                         onShowToast = onShowToast,
                     )
@@ -308,7 +322,7 @@ fun OrganizationSectionsHost(
                     photoResId = R.drawable.photo_trail_bridge,
                     eyebrow = "Organization 3 • Frontier District Day Camp",
                     title = "Day Camp Supplemental Support",
-                    subtitle = "Supplemental Activity Stations • Volunteer Recruiting • Camp Bell Schedule & Hydration",
+                    subtitle = "Supplemental Activity Stations • Volunteer Recruiting • Camp Bell Schedule & Scorecards",
                     stats = listOf(
                         "Roles Filled" to "$dcFilled/$dcNeeded",
                         "Day Camp Team" to "$dcTeam",
@@ -321,6 +335,7 @@ fun OrganizationSectionsHost(
                     items = listOf(
                         "CAMP_ROLES" to "Camp Playbook & Roles",
                         "BELL_SCHEDULE" to "Camp Bell Schedule",
+                        "CUSTOM_COMP" to "Custom Scorecard",
                     ),
                     selectedKey = dayCampSub,
                     onSelect = { dayCampSub = it },
@@ -329,6 +344,12 @@ fun OrganizationSectionsHost(
                 when (dayCampSub) {
                     "BELL_SCHEDULE" -> StationRotationSection(
                         state = state,
+                        onUpdateState = onUpdateState,
+                        onShowToast = onShowToast,
+                    )
+                    "CUSTOM_COMP" -> V800CustomCompetitionCard(
+                        state = state,
+                        trackScope = ActivityTrack.DAY_CAMP,
                         onUpdateState = onUpdateState,
                         onShowToast = onShowToast,
                     )
@@ -361,26 +382,27 @@ fun OrganizationSectionsHost(
                 val confirmedTeam = state.teamMembers.count {
                     it.stage == TeamMemberStage.CONFIRMED || it.stage == TeamMemberStage.APPOINTED
                 }
+                val activeLoansCount = state.gearLoans.count { !it.isReturned }
 
                 PhotographicStageCard(
                     photoResId = R.drawable.photo_trail_bridge,
                     eyebrow = "Organization 4 • Frontier District Committee & Team",
                     title = "Frontier District Command & Support Team",
-                    subtitle = "Key 3 & Committee Chairs • Volunteer Shift QR • 2nd-Wed Roundtable • Live Board & Fieldhouse",
+                    subtitle = "Key 3 & Chairs • Voice Notes & Briefing • Volunteer Shift QR • Lost & Found • Gear Loans",
                     stats = listOf(
                         "District Chairs" to "$districtChairsCount",
                         "Support Team" to "$confirmedTeam/${state.teamMembers.size}",
                         "Next 2nd-Wed RT" to "${rtSchedule.nextDate}",
-                        "Gear Totes" to "${state.gearTotes.size}",
+                        "Gear Out" to "$activeLoansCount",
                     ),
                 )
 
                 OrganizationSubPillBar(
                     items = listOf(
-                        "COMMITTEE" to "District Committee & RT",
+                        "COMMITTEE" to "Committee, Voice & RT",
                         "SUPPORT_TEAM" to "Volunteer QR & Team",
-                        "LIVE_BOARD" to "Live Board, Radio & Fieldhouse",
-                        "VENUES_TOTES" to "Venues, GPS & Totes",
+                        "LIVE_BOARD" to "Live Board & Lost/Found",
+                        "VENUES_TOTES" to "Venues, Totes & Loans",
                     ),
                     selectedKey = districtSub,
                     onSelect = { districtSub = it },
@@ -407,6 +429,11 @@ fun OrganizationSectionsHost(
                             onUpdateState = onUpdateState,
                             onShowToast = onShowToast,
                         )
+                        V800LostAndFoundBoardCard(
+                            state = state,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
                         V700FrontierFieldhouseSyncCard(
                             state = state,
                             onUpdateState = onUpdateState,
@@ -427,8 +454,19 @@ fun OrganizationSectionsHost(
                             onUpdateState = onUpdateState,
                             onShowToast = onShowToast,
                         )
+                        V800GearLoanTrackerCard(
+                            state = state,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
                     }
                     else -> {
+                        V800VoiceFieldMemoAndBriefingCard(
+                            state = state,
+                            activeOrgSection = activeOrg,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
                         TeamTab(
                             state = state,
                             onUpdateState = onUpdateState,
@@ -463,8 +501,8 @@ fun OrganizationSectionsHost(
                 PhotographicStageCard(
                     photoResId = R.drawable.photo_compass_topo,
                     eyebrow = "Organization 5 • Hawk Mountain Council & Beaver Center",
-                    title = "Council Staff, 18m Locks & Accounting",
-                    subtitle = "5027 Pottsville Pike, Reading, PA 19605 • (610) 926-3406 • Scout Shop (ext. 1210) • Accounting (ext. 1212)",
+                    title = "Council Staff, 18m Locks, COI & Accounting",
+                    subtitle = "5027 Pottsville Pike, Reading, PA 19605 • (610) 926-3406 • Camping/COI (ext. 1218) • Shop (ext. 1210) • Acct (ext. 1212)",
                     stats = listOf(
                         "Beaver Staff" to "$councilStaffCount",
                         "18m Locks" to "$lockedCount/${districtActs.size}",
@@ -475,7 +513,7 @@ fun OrganizationSectionsHost(
 
                 OrganizationSubPillBar(
                     items = listOf(
-                        "BEAVER_STAFF" to "Beaver Center Staff",
+                        "BEAVER_STAFF" to "Staff, COI & Email PDFs",
                         "HORIZON_18M" to "18m Date Locks",
                         "SHOP_ACCOUNTING" to "Scout Shop & Accounting",
                         "BINDER_MEETINGS" to "Master Binder & Meetings",
@@ -485,14 +523,21 @@ fun OrganizationSectionsHost(
                 )
 
                 when (councilSub) {
-                    "HORIZON_18M" -> ActivitiesTab(
-                        state = state,
-                        onUpdateState = onUpdateState,
-                        onShowToast = onShowToast,
-                        focusedActivityId = focusedActivityId,
-                        onSelectActivity = onSelectActivity,
-                        organizationScope = "COUNCIL_HORIZON",
-                    )
+                    "HORIZON_18M" -> {
+                        ActivitiesTab(
+                            state = state,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                            focusedActivityId = focusedActivityId,
+                            onSelectActivity = onSelectActivity,
+                            organizationScope = "COUNCIL_HORIZON",
+                        )
+                        V800FacilityAndCoiPacketCard(
+                            state = state,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
+                    }
                     "SHOP_ACCOUNTING" -> ActivitiesTab(
                         state = state,
                         onUpdateState = onUpdateState,
@@ -507,12 +552,23 @@ fun OrganizationSectionsHost(
                         onShowToast = onShowToast,
                         organizationScope = "COUNCIL_REPORTS",
                     )
-                    else -> TeamTab(
-                        state = state,
-                        onUpdateState = onUpdateState,
-                        onShowToast = onShowToast,
-                        organizationScope = "BEAVER_COUNCIL_STAFF",
-                    )
+                    else -> {
+                        V800QuickCommsDispatchCard(
+                            state = state,
+                            onShowToast = onShowToast,
+                        )
+                        V800FacilityAndCoiPacketCard(
+                            state = state,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
+                        TeamTab(
+                            state = state,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                            organizationScope = "BEAVER_COUNCIL_STAFF",
+                        )
+                    }
                 }
             }
         }

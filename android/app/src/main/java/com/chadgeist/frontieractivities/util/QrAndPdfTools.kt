@@ -880,6 +880,146 @@ object PdfExporter {
         context.startActivity(chooser)
     }
 
+    /**
+     * Generates a 1-Page Frontier District PDF and launches Gmail (or email chooser fallback)
+     * with recipient email(s), subject line, summary body, and PDF attachment already pre-loaded.
+     */
+    fun emailOnePageBriefPdf(
+        context: Context,
+        recipientEmails: Array<String>,
+        emailSubject: String,
+        emailBody: String,
+        fileNameStem: String,
+        eyebrow: String,
+        headline: String,
+        subhead: String,
+        bodyText: String,
+    ): Result<Unit> = runCatching {
+        val doc = PdfDocument()
+        val pageWidth = 612
+        val pageHeight = 792
+        val pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, 1).create()
+        val page = doc.startPage(pageInfo)
+        val canvas = page.canvas
+
+        val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(13, 33, 40) }
+        canvas.drawRect(0f, 0f, pageWidth.toFloat(), 118f, headerPaint)
+        val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(232, 149, 28) }
+        canvas.drawRect(0f, 114f, pageWidth.toFloat(), 118f, accentPaint)
+
+        val eyebrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(251, 191, 36)
+            textSize = 9.5f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        canvas.drawText(eyebrow.uppercase(), 40f, 34f, eyebrowPaint)
+
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 20f
+            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+        }
+        canvas.drawText(headline.take(48), 40f, 64f, titlePaint)
+
+        val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(198, 224, 232)
+            textSize = 10.5f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        }
+        canvas.drawText(subhead.take(78), 40f, 88f, subPaint)
+
+        val sectionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(16, 42, 52)
+            textSize = 11.5f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(28, 37, 41)
+            textSize = 10.2f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        }
+
+        var y = 148f
+        val maxWidth = 532f
+        bodyText.lines().forEach { rawLine ->
+            if (y > 736f) return@forEach
+            val line = rawLine.trimEnd()
+            if (line.isBlank()) {
+                y += 8f
+                return@forEach
+            }
+            if (line.startsWith("────")) {
+                val rulePaint = Paint().apply {
+                    color = Color.rgb(210, 222, 228)
+                    strokeWidth = 1f
+                }
+                canvas.drawLine(40f, y, 572f, y, rulePaint)
+                y += 12f
+                return@forEach
+            }
+            val isHeading = line == line.uppercase() && line.any { it.isLetter() } && !line.startsWith("•")
+            val activePaint = if (isHeading) sectionPaint else bodyPaint
+            wrapLine(line, activePaint, maxWidth).forEach { wrapped ->
+                if (y <= 736f) {
+                    canvas.drawText(wrapped, 40f, y, activePaint)
+                    y += if (isHeading) 16f else 14f
+                }
+            }
+        }
+
+        val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(110, 128, 136)
+            textSize = 8.5f
+        }
+        canvas.drawText(
+            "Hawk Mountain Council • Beaver Family Service Center • 5027 Pottsville Pike, Reading, PA 19605 • (610) 926-3406 • ${LocalDate.now()}",
+            40f,
+            766f,
+            footerPaint,
+        )
+        doc.finishPage(page)
+
+        val exportsDir = File(context.cacheDir, "exports").apply { mkdirs() }
+        val safeStem = fileNameStem.replace(Regex("[^A-Za-z0-9_-]+"), "-").trim('-')
+        val pdfFile = File(exportsDir, "$safeStem-${LocalDate.now()}.pdf")
+        FileOutputStream(pdfFile).use { out -> doc.writeTo(out) }
+        doc.close()
+
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            pdfFile,
+        )
+        val nonBlankRecipients = recipientEmails.map { it.trim() }.filter { it.isNotBlank() }.toTypedArray()
+
+        val gmailIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/pdf"
+            setPackage("com.google.android.gm")
+            if (nonBlankRecipients.isNotEmpty()) putExtra(Intent.EXTRA_EMAIL, nonBlankRecipients)
+            putExtra(Intent.EXTRA_SUBJECT, emailSubject)
+            putExtra(Intent.EXTRA_TEXT, emailBody)
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (runCatching { context.startActivity(gmailIntent) }.isSuccess) {
+            return@runCatching
+        }
+
+        val fallbackIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/pdf"
+            if (nonBlankRecipients.isNotEmpty()) putExtra(Intent.EXTRA_EMAIL, nonBlankRecipients)
+            putExtra(Intent.EXTRA_SUBJECT, emailSubject)
+            putExtra(Intent.EXTRA_TEXT, emailBody)
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(
+            Intent.createChooser(fallbackIntent, emailSubject).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        )
+    }
+
     private fun wrapLine(text: String, paint: Paint, maxWidth: Float): List<String> {
         if (paint.measureText(text) <= maxWidth) return listOf(text)
         val words = text.split(" ")

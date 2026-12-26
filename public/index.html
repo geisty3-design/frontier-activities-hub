@@ -21,6 +21,8 @@
       <div class="top-actions">
         <button id="gcalSyncTopBtn" class="emerald" type="button">📅 Sync Google Calendar</button>
         <button id="addEventTopBtn" type="button">+ Add Event</button>
+        <button id="voiceMemoTopBtn" type="button">🎙️ Voice Note</button>
+        <button id="chairBriefingTopBtn" type="button">🔊 20s Briefing</button>
         <button id="gymTvBtn" type="button">Gym-TV Leaderboard</button>
         <button id="csvBtn" type="button">Import Registration CSV</button>
         <a id="pixelApkBtn" class="btn-link" href="https://github.com/geisty3-design/frontier-activities-hub/releases/latest/download/FrontierActivitiesHub-pixel10.apk" target="_blank" rel="noopener noreferrer">Pixel APK</a>
@@ -34,9 +36,9 @@
 
     <section class="hero" id="heroSection">
       <div>
-        <div class="eyebrow" id="heroEyebrow">Frontier District Activities HQ • v7.2.0 (Your Events + Google Calendar Sync)</div>
+        <div class="eyebrow" id="heroEyebrow">Frontier District Activities HQ • v8.0.0 (2-Way Google Calendar + Custom Scorecards + Voice Notes)</div>
         <h1 id="heroTitle">Cub Scout Yearly Events, Frontier Packs &amp; Derby / Regatta HQ</h1>
-        <div class="muted" id="heroSub">Only your own events &amp; Google Calendar syncs • 5-Organization Workspace • Pixel + Watch 4 + Fieldhouse Bridge • Strictly Zero Youth PII</div>
+        <div class="muted" id="heroSub">100% User-Only Data • Two-Way Google Calendar Sync • Playbook Templates • Custom Competition Gym-TV Mode 5 • Voice Notes &amp; 20s Chair Briefing</div>
       </div>
       <div class="kpi-grid" id="kpiStrip"></div>
     </section>
@@ -52,14 +54,14 @@
     <main id="mainCanvas"></main>
   </div>
 
-  <!-- v7.2.0 Google Calendar Live Sync & .ics Import Dialog -->
+  <!-- v7.2.0 / v8.0.0 Google Calendar Live Sync & .ics Import Dialog -->
   <dialog id="gcalSyncDialog" closedby="any" style="max-width:680px;width:94vw;">
     <div class="row-between">
       <h3 style="margin:0;">📅 Sync Events from Google Calendar</h3>
       <button type="button" id="closeGcalDialogBtn">Close</button>
     </div>
     <p class="muted" style="margin:8px 0 12px;">
-      Only events you select or enter appear in Frontier Activities Hub. Authorize read-only Google Calendar access below, or drop/paste a Google Calendar <code>.ics</code> export.
+      Only events you select or enter appear in Frontier Activities Hub. Authorize Google Calendar access below, or drop/paste a Google Calendar <code>.ics</code> export.
     </p>
     <div style="display:grid;gap:12px;">
       <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
@@ -98,6 +100,56 @@
     </div>
   </dialog>
 
+  <!-- v8.0.0 Two-Way Google Calendar Push / Update Confirmation Modal (role="dialog" aria-modal="true") -->
+  <dialog id="gcalPushConfirmDialog" role="dialog" aria-modal="true" aria-labelledby="gcalPushConfirmTitle" closedby="any" style="max-width:540px;width:92vw;">
+    <div class="row-between">
+      <h3 id="gcalPushConfirmTitle" style="margin:0;">📅 Confirm Google Calendar Write</h3>
+      <button type="button" id="closeGcalPushTopBtn">Cancel</button>
+    </div>
+    <p id="gcalPushConfirmSummary" class="muted" style="margin:12px 0;white-space:pre-line;"></p>
+    <div id="gcalPushResultNotice" class="alert-banner" role="alert" style="display:none;margin-bottom:12px;"></div>
+    <div class="row-between" style="flex-wrap:wrap;gap:8px;">
+      <button type="button" id="cancelGcalPushBtn">Cancel</button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a id="gcalPushFallbackWebLink" class="btn-link" href="#" target="_blank" rel="noopener noreferrer">Open Google Calendar Template</a>
+        <button type="button" class="primary" id="confirmGcalPushBtn">Confirm &amp; Write 1 Event</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- v8.0.0 Hands-Free Voice Field Memo Dialog -->
+  <dialog id="voiceMemoDialog" closedby="any" style="max-width:520px;width:92vw;">
+    <div class="row-between">
+      <h3 style="margin:0;">🎙️ Hands-Free Voice Field Memo</h3>
+      <button type="button" id="closeVoiceMemoBtn">Close</button>
+    </div>
+    <p class="muted" style="margin:8px 0 12px;">
+      Dictate via browser microphone (or type) and file straight into your Action Items, an Event's AAR Fixes, or your next 2nd-Wednesday Roundtable Packet.
+    </p>
+    <div style="display:grid;gap:10px;">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        <label class="muted">Target Destination
+          <select id="vmBucketSelect">
+            <option value="ACTION_ITEM">✅ Committee Action Item</option>
+            <option value="EVENT_AAR_FIX">🔧 Event AAR Fix (Next Year)</option>
+            <option value="ROUNDTABLE_NOTE">🧭 2nd-Wed Roundtable Note</option>
+          </select>
+        </label>
+        <label class="muted">Linked Event (for AAR Fix)
+          <select id="vmActivitySelect"></select>
+        </label>
+      </div>
+      <textarea id="vmTranscriptInput" rows="3" placeholder="Tap 🎙️ Start Dictation or type your field note..."></textarea>
+      <div class="row-between">
+        <button type="button" class="emerald" id="vmStartMicBtn">🎙️ Start Dictation</button>
+        <div style="display:flex;gap:8px;">
+          <button type="button" id="cancelVoiceMemoBtn">Cancel</button>
+          <button type="button" class="primary" id="saveVoiceMemoBtn">File Field Note</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
   <!-- v7.2.0 Manual Add Event Dialog -->
   <dialog id="addEventDialog" closedby="any" style="max-width:500px;width:92vw;">
     <div class="row-between">
@@ -130,6 +182,17 @@
       </div>
       <label class="muted">Venue / Camp (optional)
         <input id="addEvVenue" placeholder="Hawk Mountain Scout Reservation / Local Gym" />
+      </label>
+      <label class="muted">Optional Turnkey Playbook Template
+        <select id="addEvTemplate">
+          <option value="">None (Minimal Blank Event)</option>
+          <option value="PINEWOOD_DERBY">🏁 Pinewood Derby Playbook &amp; Run-of-Show</option>
+          <option value="FIRST_AID_MEET">🚑 First Aid Meet Playbook &amp; Run-of-Show</option>
+          <option value="KLONDIKE_CAMPOREE">🛷 Klondike / Camporee Playbook &amp; Run-of-Show</option>
+          <option value="CUB_OUTDOOR_FEST">🏕️ Cub Fall / Spring Outdoor Playbook</option>
+          <option value="SHOOTING_SPORTS">🏹 Shooting Sports Range Playbook</option>
+          <option value="DAY_CAMP_SUPPORT">☀️ Day Camp Support Playbook</option>
+        </select>
       </label>
       <div class="row-between" style="margin-top:4px;">
         <button type="button" id="cancelAddEventBtn">Cancel</button>

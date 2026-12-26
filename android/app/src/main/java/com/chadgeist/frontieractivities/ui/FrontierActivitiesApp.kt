@@ -369,6 +369,17 @@ fun FrontierActivitiesScreen(
                                             showTopGoogleCalendarDialog = true
                                         },
                                     )
+                                    DropdownMenuItem(
+                                        text = { Text("🔊 Speak 20s Chair Audio Briefing") },
+                                        leadingIcon = { Icon(Icons.Outlined.Campaign, contentDescription = null) },
+                                        onClick = {
+                                            showFieldToolsMenu = false
+                                            val brief = com.chadgeist.frontieractivities.util.V800CommandSuite
+                                                .buildChairMorningAudioBriefing(state)
+                                            com.chadgeist.frontieractivities.util.PixelPaVoiceAnnouncer.speak(context, brief)
+                                            localToast = "Speaking 20-second Chair Audio Briefing..."
+                                        },
+                                    )
                                     if (state.activities.isNotEmpty()) {
                                         DropdownMenuItem(
                                             text = { Text("🗑 Clear All Events (${state.activities.size})") },

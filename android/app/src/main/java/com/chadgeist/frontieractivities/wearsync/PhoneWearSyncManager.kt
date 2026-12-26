@@ -214,6 +214,25 @@ object PhoneWearSyncManager {
             } else ""
         )
 
+        // v8.0.0 Chair Audio Briefing, Active Gear Loans & Custom Competition summary
+        root.put(
+            "chairBriefing",
+            com.chadgeist.frontieractivities.util.V800CommandSuite.buildChairMorningAudioBriefing(state, today),
+        )
+        root.put("activeGearLoans", state.gearLoans.count { !it.isReturned })
+        val firstComp = state.customCompetitions.firstOrNull()
+        val topCompStanding = firstComp?.let {
+            com.chadgeist.frontieractivities.util.V800CommandSuite.computeCustomCompetitionStandings(it).firstOrNull()
+        }
+        root.put(
+            "customCompSummary",
+            if (firstComp != null && topCompStanding != null) {
+                "${firstComp.title}: #1 ${topCompStanding.unitLabel} ${topCompStanding.teamOrDenName} (${topCompStanding.totalPoints} pts)"
+            } else if (firstComp != null) {
+                "${firstComp.title}: Ready for scoring"
+            } else ""
+        )
+
         return root.toString()
     }
 
@@ -267,6 +286,7 @@ object PhoneWearSyncManager {
                 val activeSlot = slots.firstOrNull { it.periodNumber == state.rotationConfig.activePeriodNumber }
                     ?: slots.firstOrNull()
                 val text = when (paKind) {
+                    "CHAIR_BRIEFING" -> com.chadgeist.frontieractivities.util.V800CommandSuite.buildChairMorningAudioBriefing(state)
                     "WEATHER_HOLD" -> V500CommandSuite.buildWeatherHoldPaAnnouncement()
                     "FIRST_AID_START" -> V500CommandSuite.buildFirstAidPaAnnouncement(
                         state.firstAidMeet.stationName,
@@ -291,6 +311,30 @@ object PhoneWearSyncManager {
                     stateChanged = false,
                     paAnnouncementToSpeak = text,
                     summaryLabel = "Bluetooth PA voice announcement triggered from Pixel Watch 4",
+                )
+            }
+
+            "ADD_VOICE_MEMO" -> {
+                val transcript = obj.optString("transcript", "").trim()
+                if (transcript.isBlank()) {
+                    return WatchCommandOutcome(state, stateChanged = false)
+                }
+                val bucket = obj.optString(
+                    "bucket",
+                    com.chadgeist.frontieractivities.util.VoiceMemoBucket.ACTION_ITEM,
+                )
+                val orgSection = obj.optString("orgSection", "FRONTIER_DISTRICT")
+                val (nextState, summary) = com.chadgeist.frontieractivities.util.V800CommandSuite.fileVoiceFieldMemoIntoState(
+                    state = state,
+                    transcript = transcript,
+                    targetBucket = bucket,
+                    orgSection = orgSection,
+                    sourceDevice = "PIXEL_WATCH_4",
+                )
+                WatchCommandOutcome(
+                    updatedState = nextState,
+                    stateChanged = nextState != state,
+                    summaryLabel = summary,
                 )
             }
 
@@ -418,11 +462,13 @@ object PhoneWearSyncManager {
                         if (r.id == targetRun.id) r.copy(sledRaceElapsedSec = elapsedSec) else r
                     }
                 } else {
+                    val unitPart = patrolLabel.substringBefore("•", "BSA Unit").trim().ifBlank { "BSA Unit" }
+                    val patrolPart = patrolLabel.substringAfter("•", "Trail Patrol").trim().ifBlank { "Trail Patrol" }
                     listOf(
                         com.chadgeist.frontieractivities.util.KlondikePatrolRun(
                             id = "kl-$nowEpochMs",
-                            unitLabel = "Troop 358",
-                            patrolName = "Trail Patrol 1",
+                            unitLabel = unitPart,
+                            patrolName = patrolPart,
                             sledRaceElapsedSec = elapsedSec,
                         )
                     )

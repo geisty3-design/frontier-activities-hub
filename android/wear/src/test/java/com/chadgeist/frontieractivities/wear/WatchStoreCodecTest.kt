@@ -112,16 +112,22 @@ class WatchStoreCodecTest {
         val currentOn720 = WatchOtaUpdater.parseWatchReleaseFromGithubJson(sampleGithubJson, currentVersion = "7.2.0")
         assertFalse(currentOn720.isNewer)
 
-        val snapV7 = WatchStoreAndSync.defaultSnapshot(LocalDate.of(2026, 12, 25)).copy(
-            klondikeSummary = "#1 Troop 358 • Raven Patrol (95 pts)",
-            klondikePatrolNames = listOf("Troop 358 • Raven Patrol"),
+        val snapV8 = WatchStoreAndSync.defaultSnapshot(LocalDate.of(2026, 12, 25)).copy(
+            klondikeSummary = "#1 Troop 415 • Raven Patrol (95 pts)",
+            klondikePatrolNames = listOf("Troop 415 • Raven Patrol"),
             latestDispatchSummary = "🚑 MEDICAL ASSIST @ Station 2 (10:15 AM)",
-            latestGateArrival = "Pack 307: 18Y / 5A ✓",
+            latestGateArrival = "Pack 412: 18Y / 5A ✓",
+            chairBriefing = "Frontier District Activities briefing for Chad D. Geist. Next up is Winter Klondike in 19 days.",
+            activeGearLoans = 2,
+            customCompSummary = "Dutch Oven Cook-Off: #1 Troop 512 Timberwolf (95 pts)",
         )
-        val decodedV7 = WatchStoreAndSync.decodeSnapshot(WatchStoreAndSync.encodeSnapshot(snapV7))
-        assertEquals("#1 Troop 358 • Raven Patrol (95 pts)", decodedV7.klondikeSummary)
-        assertEquals(listOf("Troop 358 • Raven Patrol"), decodedV7.klondikePatrolNames)
-        assertEquals("Pack 307: 18Y / 5A ✓", decodedV7.latestGateArrival)
+        val decodedV8 = WatchStoreAndSync.decodeSnapshot(WatchStoreAndSync.encodeSnapshot(snapV8))
+        assertEquals("#1 Troop 415 • Raven Patrol (95 pts)", decodedV8.klondikeSummary)
+        assertEquals(listOf("Troop 415 • Raven Patrol"), decodedV8.klondikePatrolNames)
+        assertEquals("Pack 412: 18Y / 5A ✓", decodedV8.latestGateArrival)
+        assertTrue(decodedV8.chairBriefing.contains("Winter Klondike"))
+        assertEquals(2, decodedV8.activeGearLoans)
+        assertTrue(decodedV8.customCompSummary.contains("Dutch Oven Cook-Off"))
     }
 }
 

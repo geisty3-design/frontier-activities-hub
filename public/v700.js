@@ -326,7 +326,7 @@ export function applyUnitSubmissionToState(st, sub, targetActivityId) {
 export const WORKSPACE_SCOPES = [
   'https://www.googleapis.com/auth/documents',
   'https://www.googleapis.com/auth/drive.file',
-  'https://www.googleapis.com/auth/calendar.events.readonly',
+  'https://www.googleapis.com/auth/calendar.events',
   'https://www.googleapis.com/auth/calendar.calendarlist.readonly',
 ];
 
@@ -540,6 +540,8 @@ export async function fetchGoogleCalendarEvents(clientId, calendarId = 'primary'
     const uid = `${baseUid}::${startIsoDate}`;
     results.push({
       uid,
+      rawEventId: ev.id || '',
+      calendarId,
       title,
       startIsoDate,
       location,
@@ -661,6 +663,8 @@ export function upsertCalendarEventsIntoState(st, selectedEvents = []) {
         venue: ev.location || prev.venue || '',
         promoNotes: prev.promoNotes || String(ev.description || '').slice(0, 400),
         googleCalendarEventId: ev.uid,
+        webGoogleCalendarEventId: ev.rawEventId || prev.webGoogleCalendarEventId || '',
+        webGoogleCalendarId: ev.calendarId || prev.webGoogleCalendarId || 'primary',
       };
       count += 1;
     } else {
@@ -691,6 +695,8 @@ export function upsertCalendarEventsIntoState(st, selectedEvents = []) {
         aarFix: '',
         aarNotes: '',
         googleCalendarEventId: ev.uid,
+        webGoogleCalendarEventId: ev.rawEventId || '',
+        webGoogleCalendarId: ev.calendarId || 'primary',
         unitParticipation: {},
         runOfShow: [],
         checklist: [
@@ -904,3 +910,493 @@ export async function syncTwoWayWithFrontierFieldhouse(firebaseApp, user, appSta
   appState.lastFieldhouseSyncIso = new Date().toISOString();
   return `Synced ${yrActs.length} Frontier activities & ${(appState.frontierUnits || []).length} units with Frontier Fieldhouse${unitsAdded ? ` (+${unitsAdded} new unit)` : ''} ✓`;
 }
+
+// =========================================================================
+// 5. v8.0.0 TWO-WAY GOOGLE CALENDAR WRITE, PLAYBOOK TEMPLATES, CUSTOM COMP,
+//    VOICE FIELD MEMOS, FACILITY/COI PACKET, GEAR LOANS & LOST & FOUND
+// =========================================================================
+
+function addOneDayIso(isoDate = '') {
+  const [y, m, d] = String(isoDate).split('-').map(Number);
+  const dt = new Date(Date.UTC(y || 2027, (m || 1) - 1, (d || 1) + 1));
+  return dt.toISOString().slice(0, 10);
+}
+
+export function formatWebCalendarDescription(activity = {}) {
+  const lines = [
+    `Frontier District Activity (${activity.track || 'CUB_SCOUTS'}) • ${activity.seasonLabel || 'Season'} ${activity.cycleYear || 2027}`,
+    `18m Council Status: ${activity.dateLockStatus || 'NEEDS_DATE'}`,
+  ];
+  if (activity.registrationUrl) lines.push(`Registration: ${activity.registrationUrl}`);
+  if (activity.promoNotes) lines.push(`Notes: ${activity.promoNotes}`);
+  if (activity.aarFix) lines.push(`Carry-Forward Improvements: ${activity.aarFix}`);
+  const openTasks = (activity.checklist || []).filter((t) => !t.done).slice(0, 5);
+  if (openTasks.length) {
+    lines.push('Open Playbook Tasks:');
+    openTasks.forEach((t) => lines.push(`• ${t.title}`));
+  }
+  return lines.join('\n');
+}
+
+export async function pushOrUpdateGoogleCalendarEvent(clientId, activity, calendarId = 'primary') {
+  const startIso = String(activity?.targetDate || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startIso)) {
+    throw new Error('Set a Target Date (YYYY-MM-DD) on this event first before pushing to Google Calendar.');
+  }
+  const endIso = addOneDayIso(startIso);
+  const payload = {
+    summary: String(activity.title || 'Frontier District Activity').trim(),
+    location: String(activity.venue || '').trim(),
+    description: formatWebCalendarDescription(activity),
+    start: { date: startIso },
+    end: { date: endIso },
+    reminders: {
+      useDefault: false,
+      overrides: [
+        { method: 'popup', minutes: 14 * 24 * 60 },
+        { method: 'popup', minutes: 2 * 24 * 60 },
+      ],
+    },
+  };
+
+  const targetCal = activity.webGoogleCalendarId || calendarId || 'primary';
+  const existingEventId = String(activity.webGoogleCalendarEventId || '').trim();
+
+  if (existingEventId) {
+    try {
+      const updated = await fetchWorkspaceApi(
+        `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(targetCal)}/events/${encodeURIComponent(existingEventId)}`,
+        clientId,
+        { method: 'PATCH', body: JSON.stringify(payload) }
+      );
+      return {
+        mode: 'UPDATED',
+        eventId: updated?.id || existingEventId,
+        iCalUID: updated?.iCalUID || `${updated?.id || existingEventId}::${startIso}`,
+        htmlLink: updated?.htmlLink || '',
+        calendarId: targetCal,
+      };
+    } catch (err) {
+      if (!String(err?.message || '').includes('(404)')) {
+        throw err;
+      }
+    }
+  }
+
+  const created = await fetchWorkspaceApi(
+    `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(targetCal)}/events`,
+    clientId,
+    { method: 'POST', body: JSON.stringify(payload) }
+  );
+  return {
+    mode: 'CREATED',
+    eventId: created?.id || '',
+    iCalUID: `${created?.iCalUID || created?.id || `web-${Date.now()}`}::${startIso}`,
+    htmlLink: created?.htmlLink || '',
+    calendarId: targetCal,
+  };
+}
+
+export const PLAYBOOK_TEMPLATES = [
+  { key: 'PINEWOOD_DERBY', label: '🏁 Pinewood Derby' },
+  { key: 'FIRST_AID_MEET', label: '🚑 First Aid Meet' },
+  { key: 'KLONDIKE_CAMPOREE', label: '🛷 Klondike / Camporee' },
+  { key: 'CUB_OUTDOOR_FEST', label: '🏕️ Cub Fall / Spring' },
+  { key: 'SHOOTING_SPORTS', label: '🏹 Shooting Sports Range' },
+  { key: 'DAY_CAMP_SUPPORT', label: '☀️ Day Camp Support' },
+];
+
+export function applyWebPlaybookTemplate(activity, templateKind) {
+  const ts = Date.now();
+  const map = {
+    PINEWOOD_DERBY: {
+      overnight: false,
+      tasks: [
+        'Confirm 18-month date lock with Council Activities Committee',
+        'Reserve gymnasium / hall with PA sound, pit tables & COI (ext. 1218 / 1233)',
+        'Verify 4-lane track, electronic timer & calibrated 5.00 oz digital scale',
+        'Distribute official Frontier Pinewood Derby rules at 2nd-Wed Roundtable',
+        'Order speed trophies, design ribbons & patches (-45d cutoff, ext. 1210)',
+        'Staff inspection table, pit repair crew, race control & MC',
+        'Submit financial closeout & AAR notes to Linda Preston (ext. 1212)',
+      ],
+      ros: [
+        { id: `ros-1-${ts}`, timeLabel: '7:30 AM', title: 'Track Assembly & Timer Calibration', ownerRole: 'Track Crew', done: false },
+        { id: `ros-2-${ts}`, timeLabel: '8:30 AM', title: '5.00 oz Weigh-In, Inspection & Car Impound', ownerRole: 'Inspection Lead', done: false },
+        { id: `ros-3-${ts}`, timeLabel: '9:30 AM', title: 'Opening Flags & Perfect-N Heats Launch', ownerRole: 'Race MC', done: false },
+        { id: `ros-4-${ts}`, timeLabel: '11:45 AM', title: 'Championship Standings & Design Judging', ownerRole: 'Activities Chair', done: false },
+        { id: `ros-5-${ts}`, timeLabel: '12:15 PM', title: 'Trophy Ceremony & Track Pack-Out', ownerRole: 'All Staff', done: false },
+      ],
+    },
+    FIRST_AID_MEET: {
+      overnight: false,
+      tasks: [
+        'Confirm 18-month Fall date lock with Council Activities Committee',
+        'Reserve camp / hall capable of spacing 5 isolated medical scenario bays',
+        'Select 5 sealed medical scenarios & print judge rubrics + moulage cards',
+        'Recruit EMT / RN / WFA station judges & open Live Multi-Judge Room QR',
+        'Promote Troop patrol registration with District Commissioner & Ambassador',
+        'Stage patrol ribbons, top-3 plaques (-45d, ext. 1210) & First Aid totes',
+        'Complete accounting closeout (ext. 1212) & roll AAR improvements forward',
+      ],
+      ros: [
+        { id: `ros-1-${ts}`, timeLabel: '7:45 AM', title: 'EMT / Judge Briefing & Rubric Calibration', ownerRole: 'Chief Judge', done: false },
+        { id: `ros-2-${ts}`, timeLabel: '8:30 AM', title: 'Troop Patrol Check-In & Patrol Kit Inspection', ownerRole: 'HQ Desk', done: false },
+        { id: `ros-3-${ts}`, timeLabel: '9:00 AM', title: 'Opening Flags & Timed Problems #1–#3', ownerRole: 'Floor Marshal', done: false },
+        { id: `ros-4-${ts}`, timeLabel: '10:45 AM', title: 'Timed Problems #4–#5 & Multi-Judge Score Merge', ownerRole: 'Station Judges', done: false },
+        { id: `ros-5-${ts}`, timeLabel: '12:00 PM', title: 'Top Patrol Awards & Clinical Debrief', ownerRole: 'Activities Chair', done: false },
+      ],
+    },
+    KLONDIKE_CAMPOREE: {
+      overnight: true,
+      tasks: [
+        'Confirm 18-month date lock & HMSR reservation with Cole Mitchell (ext. 1218)',
+        'Verify 5-Year Short-Term Camp Administrator (STCA) & NCAP compliance',
+        'Assign 6 Yukon Town Mayors & 14-point sled gear inspection crew',
+        'Designate Event Health Officer / EMT Tent & 30m Weather Hold shelter',
+        'Publish Klondike leader guide & sled equipment list at Roundtable',
+        'Order custom event patches & gold nugget tokens (-45d, ext. 1210)',
+        'Reconcile receipts with Linda Preston (ext. 1212) & log unit turnout',
+      ],
+      ros: [
+        { id: `ros-1-${ts}`, timeLabel: '7:30 AM', title: 'Mayor Briefing & Yukon Town Trail Setup', ownerRole: 'Camporee Lead', done: false },
+        { id: `ros-2-${ts}`, timeLabel: '8:30 AM', title: 'Patrol Gate Check-In & 14-Point Sled Inspection', ownerRole: 'Trail Marshal', done: false },
+        { id: `ros-3-${ts}`, timeLabel: '9:15 AM', title: 'Opening Ceremony & Yukon Trail Rotations', ownerRole: 'Town Mayors', done: false },
+        { id: `ros-4-${ts}`, timeLabel: '1:30 PM', title: 'Timed Sled Sprint Finals & Cracker Barrel', ownerRole: 'Starter Crew', done: false },
+        { id: `ros-5-${ts}`, timeLabel: '3:00 PM', title: 'Awards Recognition & Leave No Trace Sweep', ownerRole: 'Activities Chair', done: false },
+      ],
+    },
+    SHOOTING_SPORTS: {
+      overnight: false,
+      tasks: [
+        'Reserve HMSR Archery / BB / Slingshot ranges via Cole Mitchell (ext. 1218)',
+        'Confirm current NRA / Scouting America Rangemaster credentials on Support Team',
+        'Verify Scouting America SAFE range ratios, safety briefing & eye/arm gear',
+        'Build conflict-free Den/Patrol rotation schedule & hydration igloos',
+        'Coordinate Black Pug registration & break-even fee with Abby (ext. 1233)',
+        'Submit post-event safety & financial closeout to Beaver Service Center',
+      ],
+      ros: [
+        { id: `ros-1-${ts}`, timeLabel: '7:45 AM', title: 'Range Safety Inspection & Equipment Staging', ownerRole: 'Rangemasters', done: false },
+        { id: `ros-2-${ts}`, timeLabel: '8:45 AM', title: 'Unit Check-In & Mandatory Range Safety Brief', ownerRole: 'HQ & Range Officer', done: false },
+        { id: `ros-3-${ts}`, timeLabel: '9:15 AM', title: 'Period 1–4 Range & Scoutcraft Rotations', ownerRole: 'Station Leads', done: false },
+        { id: `ros-4-${ts}`, timeLabel: '12:15 PM', title: 'Range Cold / Brass & Arrow Sweep + Patch Handoff', ownerRole: 'All Staff', done: false },
+      ],
+    },
+    DAY_CAMP_SUPPORT: {
+      overnight: false,
+      tasks: [
+        'Meet with District Day Camp Lead on needed supplemental stations & roles',
+        'Broadcast Volunteer Shift QR at Roundtable to fill open Day Camp slots',
+        'Verify adult YPT & Hazardous Weather training with Andrew Heizmann',
+        'Stage 5-gal hydration igloos, shade canopies & allergy-safe hospitality',
+        'Support camper drop-off, station bell rotations & safe dismissal',
+      ],
+      ros: [
+        { id: `ros-1-${ts}`, timeLabel: '7:45 AM', title: 'Day Camp Staff Huddle & Radio Check', ownerRole: 'Day Camp Lead', done: false },
+        { id: `ros-2-${ts}`, timeLabel: '8:30 AM', title: 'Camper Drop-Off & Den Walker Staging', ownerRole: 'Operations', done: false },
+        { id: `ros-3-${ts}`, timeLabel: '9:00 AM', title: 'Morning Station Rotations & Hydration Sweeps', ownerRole: 'Support Team', done: false },
+        { id: `ros-4-${ts}`, timeLabel: '3:30 PM', title: 'Closing Flags & Verified Dismissal Check-Out', ownerRole: 'Operations', done: false },
+      ],
+    },
+    CUB_OUTDOOR_FEST: {
+      overnight: false,
+      tasks: [
+        'Confirm 18-month date lock with Council Activities Committee',
+        'Reserve outdoor camp / pavilion & rain backup + COI (ext. 1218 / 1233)',
+        'Verify BALOO-trained Cub outdoor leadership & SAFE pre-flight',
+        'Build 6-station Den Rotation Matrix & recruit Support Team station leads',
+        'Order custom 3-inch event patches (-45d cutoff, Victoria Krott ext. 1210)',
+        'Drive Pack registrations at 2nd-Wed Roundtable & submit closeout (ext. 1212)',
+      ],
+      ros: [
+        { id: `ros-1-${ts}`, timeLabel: '8:00 AM', title: 'Station Setup, Radios & Health Officer Check', ownerRole: 'Support Team', done: false },
+        { id: `ros-2-${ts}`, timeLabel: '9:00 AM', title: 'Pack Gate Check-In & Den Grouping', ownerRole: 'HQ Canopy', done: false },
+        { id: `ros-3-${ts}`, timeLabel: '9:30 AM', title: 'Opening Flags & Den Station Rotations', ownerRole: 'Station Leads', done: false },
+        { id: `ros-4-${ts}`, timeLabel: '12:15 PM', title: 'Closing Patch Handoff & Leave No Trace Sweep', ownerRole: 'Activities Chair', done: false },
+      ],
+    },
+  };
+  const tpl = map[templateKind] || map.CUB_OUTDOOR_FEST;
+  const existing = new Set((activity.checklist || []).map((c) => String(c.title || '').trim().toLowerCase()));
+  const addedTasks = tpl.tasks
+    .filter((t) => !existing.has(t.trim().toLowerCase()))
+    .map((title, idx) => ({ id: `tpl-${ts}-${idx}`, title, done: false }));
+  activity.isOvernightEvent = Boolean(activity.isOvernightEvent || tpl.overnight);
+  activity.checklist = [...(activity.checklist || []), ...addedTasks];
+  if (!Array.isArray(activity.runOfShow) || activity.runOfShow.length === 0) {
+    activity.runOfShow = tpl.ros;
+  }
+  return addedTasks.length;
+}
+
+export function computeWebCustomCompStandings(comp = {}) {
+  const criteria = Array.isArray(comp.criteria) ? comp.criteria : [];
+  const entries = Array.isArray(comp.entries) ? comp.entries : [];
+  const maxPossible = criteria.reduce((s, c) => s + Math.max(1, Number(c.maxPoints) || 25), 0);
+  const firstCrit = criteria[0];
+
+  const raw = entries.map((e) => {
+    const scores = e.scoresByCriterionId || {};
+    let total = 0;
+    const parts = criteria.map((c) => {
+      const cap = Math.max(1, Number(c.maxPoints) || 25);
+      const pts = Math.min(cap, Math.max(0, Number(scores[c.id]) || 0));
+      total += pts;
+      return `${c.label}: ${pts}/${cap}`;
+    });
+    const primary = firstCrit
+      ? Math.min(Math.max(1, Number(firstCrit.maxPoints) || 25), Math.max(0, Number(scores[firstCrit.id]) || 0))
+      : 0;
+    return {
+      entryId: e.id,
+      unitLabel: e.unitLabel || 'Unit',
+      teamOrDenName: e.teamOrDenName || 'Team',
+      totalPoints: total,
+      primaryCriterionPoints: primary,
+      maxPossiblePoints: maxPossible,
+      breakdownSummary: parts.join(' • '),
+      judgeNotes: e.judgeNotes || '',
+    };
+  }).sort((a, b) =>
+    b.totalPoints - a.totalPoints ||
+    b.primaryCriterionPoints - a.primaryCriterionPoints ||
+    a.unitLabel.localeCompare(b.unitLabel) ||
+    a.teamOrDenName.localeCompare(b.teamOrDenName)
+  );
+
+  return raw.map((r, i) => ({ ...r, rank: i + 1 }));
+}
+
+export function encodeWebCustomCompQr(comp, entry) {
+  const safe = (s) => String(s || '').replace(/[|;~]/g, ' ').trim();
+  const list = entry ? [entry] : (comp.entries || []).slice(0, 30);
+  const rows = list.map((e) => {
+    const kv = (comp.criteria || []).map((c) => {
+      const cap = Math.max(1, Number(c.maxPoints) || 25);
+      const v = Math.min(cap, Math.max(0, Number((e.scoresByCriterionId || {})[c.id]) || 0));
+      return `${c.id}=${v}`;
+    }).join(',');
+    return `${safe(e.unitLabel)}~${safe(e.teamOrDenName)}~${kv}`;
+  }).join(';');
+  return `FAH1|CCOMP|${safe(comp.title)}|${rows}`;
+}
+
+export function mergeWebCustomCompQr(comp, rawQr = '') {
+  const parts = String(rawQr).trim().split('|');
+  if (parts.length < 4 || parts[0] !== 'FAH1' || parts[1] !== 'CCOMP') return null;
+  const entries = Array.isArray(comp.entries) ? [...comp.entries] : [];
+
+  const upsertRow = (unitLabel, teamName, kvCsv) => {
+    if (!unitLabel && !teamName) return;
+    const incoming = {};
+    String(kvCsv || '').split(',').forEach((kv) => {
+      const eq = kv.indexOf('=');
+      if (eq > 0) {
+        const cid = kv.slice(0, eq).trim();
+        const val = Number(kv.slice(eq + 1).trim());
+        const crit = (comp.criteria || []).find((c) => c.id === cid);
+        if (crit && Number.isFinite(val)) {
+          incoming[cid] = Math.min(Math.max(1, Number(crit.maxPoints) || 25), Math.max(0, Math.round(val)));
+        }
+      }
+    });
+    const idx = entries.findIndex(
+      (e) => String(e.unitLabel || '').toLowerCase() === unitLabel.toLowerCase() &&
+        String(e.teamOrDenName || '').toLowerCase() === teamName.toLowerCase()
+    );
+    if (idx >= 0) {
+      entries[idx] = { ...entries[idx], scoresByCriterionId: { ...(entries[idx].scoresByCriterionId || {}), ...incoming } };
+    } else {
+      entries.push({
+        id: `ce-${Date.now()}-${entries.length}`,
+        unitLabel: unitLabel || 'Unit',
+        teamOrDenName: teamName || 'Team',
+        scoresByCriterionId: incoming,
+        judgeNotes: '',
+      });
+    }
+  };
+
+  if (parts[3].includes('~')) {
+    parts[3].split(';').filter(Boolean).forEach((row) => {
+      const segs = row.split('~');
+      if (segs.length >= 3) upsertRow(segs[0].trim(), segs[1].trim(), segs[2].trim());
+    });
+  } else if (parts.length >= 6) {
+    upsertRow(parts[3].trim(), parts[4].trim(), parts[5].trim());
+  }
+  return { ...comp, entries };
+}
+
+export function fileWebVoiceMemoIntoState(st, transcript, targetBucket = 'ACTION_ITEM', orgSection = 'FRONTIER_DISTRICT', linkedActivityId = '', rtNextDate = '') {
+  const clean = String(transcript || '').trim();
+  if (!clean) return 'Voice field note was empty.';
+  const ts = Date.now();
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const timeStr = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+
+  st.voiceFieldMemos = [
+    {
+      id: `vm-${ts}`,
+      transcript: clean,
+      targetBucket,
+      orgSection,
+      linkedActivityId,
+      sourceDevice: 'WEB_HQ',
+      createdAtLabel: `${todayIso} ${timeStr}`,
+    },
+    ...(st.voiceFieldMemos || []),
+  ].slice(0, 60);
+
+  if (targetBucket === 'EVENT_AAR_FIX') {
+    const act = (st.activities || []).find((a) => a.id === linkedActivityId) ||
+      (st.activities || []).find((a) => a.cycleYear === st.selectedCycleYear) ||
+      (st.activities || [])[0];
+    if (act) {
+      act.aarFix = act.aarFix ? `${act.aarFix}\n• ${clean}` : `• ${clean}`;
+      return `Filed voice note into "${act.title}" AAR Fixes ✓`;
+    }
+  }
+
+  if (targetBucket === 'ROUNDTABLE_NOTE') {
+    const rtDate = rtNextDate || todayIso;
+    st.meetingNotes = Array.isArray(st.meetingNotes) ? st.meetingNotes : [];
+    const existing = st.meetingNotes.find((n) => n.cadenceType === 'DISTRICT_RT' && n.date === rtDate);
+    if (existing) {
+      existing.decisions = existing.decisions ? `${existing.decisions}\n• ${clean}` : `• ${clean}`;
+    } else {
+      st.meetingNotes.unshift({
+        id: `mn-vm-${ts}`,
+        cadenceType: 'DISTRICT_RT',
+        date: rtDate,
+        summary: 'Voice Field Memo (Web HQ)',
+        decisions: `• ${clean}`,
+        followUp: '',
+      });
+    }
+    return `Filed voice note into ${rtDate} 2nd-Wed Roundtable Notes ✓`;
+  }
+
+  st.actionItems = [
+    {
+      id: `act-vm-${ts}`,
+      title: clean,
+      ownerLabel: st.profile?.name || 'Chad D. Geist',
+      dueDate: '',
+      done: false,
+    },
+    ...(st.actionItems || []),
+  ];
+  return 'Added voice note to Committee Action Items ✓';
+}
+
+export function buildWebFacilityCoiPacketText(req = {}, profile = {}) {
+  const kindLbl = req.requestKind === 'NON_COUNCIL_COI'
+    ? 'Non-Council Venue & Certificate of Insurance (COI) Request'
+    : 'HMSR / Council Camp & Range Reservation';
+  const statusLbl = req.status === 'CONFIRMED'
+    ? 'Confirmed & COI on File ✓'
+    : req.status === 'SENT_TO_COLE_ABBY'
+      ? 'Sent to Cole (1218) & Abby (1233)'
+      : 'Draft Packet';
+  return [
+    'HAWK MOUNTAIN COUNCIL • FACILITY, RANGE & COI RESERVATION REQUEST',
+    'To: Cole Mitchell (Office Manager / Camping Support, ext. 1218) & Abby Rose Wertman (Frontier DE, ext. 1233)',
+    'CC: Rudolph Clay Mayrhofer (Frontier District Camping Committee Chair)',
+    `From: ${profile.name || 'Chad D. Geist'} (${profile.roleTitle || 'District Activities Lead'}, ${profile.districtName || 'Frontier District'} • BSA ID ${profile.bsaId || '14690091'})`,
+    `Date Submitted: ${new Date().toISOString().slice(0, 10)}`,
+    '────────────────────────────────────────────────────────────',
+    `• Request Type: ${kindLbl}`,
+    `• District Event: ${req.activityTitle || 'Frontier District Activity'}`,
+    `• Target Event Date: ${req.eventDate || 'TBD (18m Planning)'}`,
+    `• Setup / Teardown Window: ${req.setupWindow || '7:00 AM – 3:00 PM'}`,
+    `• Estimated Headcount (Youth + Adults): ${req.estimatedHeadcount || 60}`,
+    `• Facility / Certificate Holder: ${req.facilityOrHolderName || ''}`,
+    req.holderAddress ? `• Certificate Holder Address: ${req.holderAddress}` : '',
+    req.rangesAndAreas ? `• Requested Areas / Pavilions / Ranges: ${req.rangesAndAreas}` : '',
+    req.stcaOrRangeLead ? `• Qualified Rangemaster / STCA Lead: ${req.stcaOrRangeLead}` : '',
+    `• Status: ${statusLbl}`,
+    req.notes ? `• Logistics / COI Notes: ${req.notes}` : '',
+  ].filter(Boolean).join('\n');
+}
+
+export function buildGmailComposeUrl({ to = '', subject = '', body = '' } = {}) {
+  const params = new URLSearchParams({
+    view: 'cm',
+    fs: '1',
+    to,
+    su: subject,
+    body: String(body || '').slice(0, 1800),
+  });
+  return `https://mail.google.com/mail/?${params.toString()}`;
+}
+
+export function compressImageFileToLostFoundDataUrl(file, maxSide = 140) {
+  return new Promise((resolve) => {
+    if (!file) {
+      resolve('');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => resolve('');
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => resolve('');
+      img.onload = () => {
+        const scale = Math.min(1, maxSide / Math.max(1, img.width, img.height));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve('');
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        let quality = 0.56;
+        let dataUrl = canvas.toDataURL('image/jpeg', quality);
+        while (dataUrl.length > 9800 && quality > 0.24) {
+          quality -= 0.1;
+          dataUrl = canvas.toDataURL('image/jpeg', quality);
+        }
+        resolve(dataUrl);
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+export function buildWebChairAudioBriefing(st = {}, rt = { nextDate: '', daysUntil: 0 }) {
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const upcoming = (st.activities || [])
+    .filter((a) => /^\d{4}-\d{2}-\d{2}$/.test(a.targetDate || '') && a.targetDate >= todayIso)
+    .sort((a, b) => a.targetDate.localeCompare(b.targetDate));
+  const openActions = (st.actionItems || []).filter((a) => !a.done).length;
+  const activeLoans = (st.gearLoans || []).filter((g) => !g.returnedDate).length;
+  const overdueLoans = (st.gearLoans || []).filter((g) => !g.returnedDate && g.dueBackDate && g.dueBackDate < todayIso).length;
+  const pendingClaims = (st.volunteerShiftBoard?.pendingClaims || []).filter((c) => !c.approvedIntoTeam).length;
+
+  const parts = [`Frontier District Activities briefing for ${st.profile?.name || 'Chad Geist'}.`];
+  if (!upcoming.length) {
+    parts.push('You currently have zero upcoming events scheduled.');
+  } else {
+    const next = upcoming[0];
+    const diffDays = Math.max(0, Math.round((new Date(`${next.targetDate}T12:00:00`) - new Date(`${todayIso}T12:00:00`)) / 86400000));
+    const whenTxt = diffDays === 0 ? 'today' : diffDays === 1 ? 'tomorrow' : `in ${diffDays} days on ${next.targetDate}`;
+    parts.push(`You have ${upcoming.length} upcoming scheduled event${upcoming.length === 1 ? '' : 's'}.`);
+    parts.push(`Next up is ${next.title} ${whenTxt}${next.venue ? ` at ${next.venue}` : ''}.`);
+  }
+  if (openActions > 0) parts.push(`You have ${openActions} open action item${openActions === 1 ? '' : 's'}.`);
+  if (overdueLoans > 0) parts.push(`Alert: ${overdueLoans} district gear loan${overdueLoans === 1 ? ' is' : 's are'} overdue for return.`);
+  else if (activeLoans > 0) parts.push(`${activeLoans} district gear item${activeLoans === 1 ? ' is' : 's are'} currently signed out.`);
+  if (pendingClaims > 0) parts.push(`${pendingClaims} volunteer shift claim${pendingClaims === 1 ? ' is' : 's are'} waiting for approval.`);
+  if (rt?.nextDate) {
+    parts.push(`Next second-Wednesday Frontier Roundtable is ${rt.daysUntil === 0 ? 'tonight' : `in ${rt.daysUntil} days on ${rt.nextDate}`}.`);
+  }
+  return parts.join(' ');
+}
+

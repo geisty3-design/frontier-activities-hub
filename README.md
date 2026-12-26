@@ -8,6 +8,21 @@ Built for **Chad D. Geist** (`BSA ID: 14690091`) • **Frontier District, Hawk M
 
 ---
 
+## What's New in v8.0.0 — Two-Way Google Calendar Sync, 1-Tap Playbook Templates, Custom Competition Scorecards (Gym-TV Mode 5), Wrist/Phone Voice Field Notes, Gear Loan Tracker, Facility/COI Packets & Photo Lost & Found
+
+100% **user-only data (`zero pre-seeded / fake records`)** and **zero main-thread blocking (`Dispatchers.IO`)** across your Pixel phone (`:app`), Pixel Watch 4 (`:wear`), and live Cloud Run Web & Gym-TV HQ:
+
+1. **Two-Way Google Calendar Sync (`App ↔ Google Calendar` Push & Update):** Push any event you create (or update any changed date, venue, or playbook summary) directly back to your Google Calendar with automatic **`-14d`** and **`-2d`** popup reminders — on-device via `WRITE_CALENDAR` + `CalendarContract.Events` on your Pixel phone, and via client-side GSI OAuth 2.0 (`calendar.events`) with an explicit confirmation modal on Web HQ.
+2. **1-Tap "Load Playbook Template" When *You* Create or Sync an Event:** Workspace stays 100% clean until you tap a template (`🏁 Pinewood Derby`, `🚑 First Aid Meet`, `🛷 Klondike / Camporee`, `🏕️ Cub Fall / Spring`, `🏹 Shooting Sports Range`, `☀️ Day Camp Support`) to populate tailored checklists and a full event-day Run-of-Show.
+3. **Facility, Range & Non-Council COI Reservation Packet (`ext. 1218` & `ext. 1233`):** Build HMSR camp/range reservation sheets and non-council Certificate of Insurance (COI) requests pre-addressed to **Cole Mitchell (`ext. 1218`, Camping Support)**, **Abby Rose Wertman (`ext. 1233`, Frontier DE)**, and **Rudolph Clay Mayrhofer (Camping Chair)** with 1-Page PDF export + 1-tap Gmail PDF attachment.
+4. **District Track & Gear Loan Sign-Out Tracker:** Empty-by-default sign-out ledger for when a Frontier Pack or Troop borrows the 4-lane Pinewood Derby track, electronic timer, 5.00 oz scale, canopies, or First Aid totes — complete with `OUT ON LOAN` / `OVERDUE` / `RETURNED ✓` badges, optional condition photo, and 1-tap SMS Return Reminders.
+5. **Hands-Free Voice Field Notes on Pixel, Pixel Watch 4 & Web HQ (`🎙️ Voice → Action / AAR Fix / Roundtable Note`):** Dictate hands-free from your Pixel phone, your **Pixel Watch 4 wrist (`Deck 2B: 🎙️ WRIST VOICE NOTE → PIXEL`)**, or Web HQ and file notes automatically into your Committee Action Items, an Event's `What to Improve Next Year` (`aarFix`), or your next 2nd-Wednesday Roundtable Packet.
+6. **Custom Competition Scorecard Builder (+ Full-Screen Gym-TV Mode 5 & Offline Judge QR):** Create custom 1–6 criteria rubrics (`Dutch Oven Cook-Off`, `Pioneering Gateway`, `Orienteering`, `Lego Derby`, etc.), score by Unit # + Patrol/Den/Entry # (zero youth PII), merge offline `FAH1|CCOMP|...` Judge QRs via CameraX, print 1-Page Awards PDFs, and project live standings on **Gym-TV Mode 5 (`CUSTOM_COMP`)**.
+7. **Event-Day Zero-PII Photo Lost & Found Board (`#LF-01`):** Snap or attach a compact (`< 8 KB`) item thumbnail with `#LF-01` item code, found zone, and HQ pickup table — automatically broadcast live on your Unit Leader Event Board (`?eventBoard=<CODE>`).
+8. **1-Tap Pre-Addressed Gmail + Attached PDF Dispatch & `🔊 20-Second Chair Audio Briefing`:** Attach generated 1-page PDFs directly into Gmail drafts for Abby (`1233`), Cole (`1218`), Victoria (`1210`), and Andrew Rimby on your Pixel phone, or tap **`🔊 20s Chair Briefing`** on your Pixel, Pixel Watch 4, or Web HQ to hear your real upcoming countdown, next milestone gate, open actions, gear loans, and next 2nd-Wed Roundtable spoken aloud.
+
+---
+
 ## What's New in v7.2.0 — User-Only Events & First-Class Google Calendar Sync (Pixel Phone, Pixel Watch 4 & Web HQ)
 
 Clears all pre-seeded / placeholder events and operational sample data so your app only contains events and records **you create or sync in from your Google Calendar**:

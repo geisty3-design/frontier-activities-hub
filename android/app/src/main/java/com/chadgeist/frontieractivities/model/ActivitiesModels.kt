@@ -211,6 +211,7 @@ data class DistrictActivity(
     val aarFix: String = "",
     val aarNotes: String = "",
     val googleCalendarEventId: String = "",
+    val deviceCalendarEventId: Long = 0L,
 )
 
 data class SupportTeamMember(
@@ -407,6 +408,11 @@ data class ActivitiesHubState(
     val unitBoardSubmissions: List<com.chadgeist.frontieractivities.util.UnitBoardSubmission> = emptyList(),
     val tacticalDispatches: List<com.chadgeist.frontieractivities.util.TacticalDispatchAlert> = emptyList(),
     val lastFieldhouseSyncIso: String = "",
+    val facilityRequests: List<com.chadgeist.frontieractivities.util.FacilityCoiRequestEntry> = emptyList(),
+    val gearLoans: List<com.chadgeist.frontieractivities.util.GearLoanEntry> = emptyList(),
+    val voiceFieldMemos: List<com.chadgeist.frontieractivities.util.VoiceFieldMemo> = emptyList(),
+    val customCompetitions: List<com.chadgeist.frontieractivities.util.CustomCompetition> = emptyList(),
+    val lostAndFoundItems: List<com.chadgeist.frontieractivities.util.LostAndFoundItem> = emptyList(),
     val dayCampSupport: List<DayCampSupportItem> = emptyList(),
     val meetingNotes: List<MeetingNote> = emptyList(),
     val actionItems: List<CommitteeActionItem> = emptyList(),

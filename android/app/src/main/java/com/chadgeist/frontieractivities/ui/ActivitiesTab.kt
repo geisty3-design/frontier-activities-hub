@@ -1870,6 +1870,16 @@ private fun ActivityPlaybookSheetContent(
                 }
 
                 // Export Playbook PDF + Pixel Google Calendar + .ics
+                var showGcalPushDialog by remember { mutableStateOf(false) }
+
+                V800PlaybookTemplateRow(
+                    activity = activity,
+                    onApplyUpdatedActivity = { updated, toast ->
+                        onUpdateActivity(updated)
+                        onShowToast(toast)
+                    },
+                )
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1907,15 +1917,12 @@ private fun ActivityPlaybookSheetContent(
                         Text("1-Page Playbook PDF")
                     }
                     FilledTonalButton(
-                        onClick = {
-                            if (activity.targetDate.isBlank()) {
-                                onShowToast("Set a Target Date (YYYY-MM-DD) first to add to Google Calendar")
-                            } else if (!V300FieldSuite.insertIntoPixelGoogleCalendar(context, activity)) {
-                                onShowToast("Could not open Google Calendar composer")
-                            }
-                        },
+                        onClick = { showGcalPushDialog = true },
                     ) {
-                        Text("+ Google Calendar")
+                        Text(
+                            if (activity.deviceCalendarEventId > 0L) "📅 Update Google Calendar"
+                            else "📅 Push to Google Calendar"
+                        )
                     }
                     FilledTonalButton(
                         onClick = {
@@ -1925,6 +1932,17 @@ private fun ActivityPlaybookSheetContent(
                     ) {
                         Text(".ics Feed")
                     }
+                }
+
+                if (showGcalPushDialog) {
+                    V800GoogleCalendarPushDialog(
+                        activity = activity,
+                        onDismiss = { showGcalPushDialog = false },
+                        onActivityUpdated = { updated, msg ->
+                            onUpdateActivity(updated)
+                            onShowToast(msg)
+                        },
+                    )
                 }
 
                 if (onDeleteCustomActivity != null) {

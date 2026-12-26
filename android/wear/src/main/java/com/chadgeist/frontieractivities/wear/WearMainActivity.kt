@@ -1,12 +1,16 @@
 package com.chadgeist.frontieractivities.wear
 
+import android.app.Activity
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Bundle
+import android.speech.RecognizerIntent
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.scrollBy
@@ -37,6 +41,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.util.Locale
 
 private val WatchRidgeBlack = Color(0xFF050E12)
 private val WatchSurface = Color(0xFF0F242D)
@@ -82,7 +87,7 @@ fun FrontierPixelWatch4App() {
     val listState = rememberScalingLazyListState()
     val focusRequester = remember { FocusRequester() }
 
-    var snapshot by remember { mutableStateOf(WatchStoreAndSync.loadCachedSnapshot(context)) }
+    var snapshot by remember { mutableStateOf(WatchStoreAndSync.defaultSnapshot()) }
     var phoneConnectedCount by remember { mutableIntStateOf(0) }
     var wristToast by remember { mutableStateOf("") }
     var alsoSpeakOnWrist by remember { mutableStateOf(false) }
@@ -116,7 +121,45 @@ fun FrontierPixelWatch4App() {
     var klRunning by remember { mutableStateOf(false) }
     var klElapsedSec by remember { mutableIntStateOf(0) }
     var klPatrolIdx by remember { mutableIntStateOf(0) }
+    // v8.0.0 Wrist Voice Field Memo Bucket & Last Dictated Note
+    val voiceBuckets = remember {
+        listOf(
+            "ACTION_ITEM" to "Action Item",
+            "EVENT_AAR_FIX" to "AAR Fix",
+            "ROUNDTABLE_NOTE" to "RT Note",
+        )
+    }
+    var voiceBucketIdx by remember { mutableIntStateOf(0) }
+    var lastWristVoiceMemo by remember { mutableStateOf("") }
     var nowEpochMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    val wristSpeechLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                ?.trim()
+                .orEmpty()
+            if (spoken.isNotBlank()) {
+                val (bucketCode, bucketLabel) = voiceBuckets[voiceBucketIdx.mod(voiceBuckets.size)]
+                lastWristVoiceMemo = "[$bucketLabel] $spoken"
+                WatchHaptics.twoMinuteWarning(context)
+                scope.launch {
+                    val sent = WatchStoreAndSync.sendCommandToPhone(
+                        context,
+                        JSONObject()
+                            .put("action", "ADD_VOICE_MEMO")
+                            .put("transcript", spoken)
+                            .put("bucket", bucketCode)
+                            .put("orgSection", activeOrgFilter),
+                    )
+                    wristToast = if (sent) "🎙️ Sent $bucketLabel to Pixel ✓" else "Connect Pixel to sync note"
+                }
+            }
+        }
+    }
 
     LaunchedEffect(klRunning) {
         while (klRunning) {
@@ -204,9 +247,12 @@ fun FrontierPixelWatch4App() {
         }
     }
 
-    // Initial Bluetooth pull + request fresh phone sync + optional Watch OTA auto-check
+    // Initial cached IO hydration + Bluetooth pull + request fresh phone sync + optional Watch OTA auto-check
     LaunchedEffect(Unit) {
         focusRequester.requestFocus()
+        snapshot = withContext(Dispatchers.IO) {
+            WatchStoreAndSync.loadCachedSnapshot(context)
+        }
         phoneConnectedCount = WatchStoreAndSync.countConnectedPhones(context)
         WatchStoreAndSync.pullFromDataLayer(context)?.let { pulled ->
             snapshot = pulled
@@ -224,14 +270,17 @@ fun FrontierPixelWatch4App() {
     DisposableEffect(Unit) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
-                snapshot = WatchStoreAndSync.loadCachedSnapshot(context)
-                stagedTag = WatchOtaUpdater.getPendingStagedTag(context)
                 val msg = intent?.getStringExtra("toast").orEmpty()
                 if (msg.isNotBlank()) {
                     watchOtaStatus = msg
                     showWristFeedback(msg)
                 }
                 scope.launch {
+                    val loaded = withContext(Dispatchers.IO) {
+                        WatchStoreAndSync.loadCachedSnapshot(context) to WatchOtaUpdater.getPendingStagedTag(context)
+                    }
+                    snapshot = loaded.first
+                    stagedTag = loaded.second
                     phoneConnectedCount = WatchStoreAndSync.countConnectedPhones(context)
                 }
             }
@@ -566,18 +615,22 @@ fun FrontierPixelWatch4App() {
                 }
             }
 
-            // 2. Remote Bluetooth PA Trigger Deck (Frontier District HQ)
+            // 2. Remote Bluetooth PA & 20s Chair Audio Briefing Deck (Frontier District HQ)
             if (activeOrgFilter in setOf("FRONTIER_DISTRICT", "ALL")) {
                 item {
                     WatchDeckCard(
-                        eyebrow = "🧭 FRONTIER • 🔊 BLUETOOTH PA",
+                        eyebrow = "🧭 FRONTIER • 🔊 PA & BRIEFING",
                         accent = WatchAmber,
                     ) {
-                        Text(
-                            text = "Fires PA callouts on your Pixel phone speaker",
-                            fontSize = 10.sp,
-                            color = WatchTextMuted,
-                            textAlign = TextAlign.Center,
+                        CompactChip(
+                            onClick = {
+                                triggerRemoteOrWristPa(
+                                    paKind = "CHAIR_BRIEFING",
+                                    fallbackSpeech = snapshot.chairBriefing,
+                                )
+                            },
+                            label = { Text("🔊 20s Chair Briefing", fontSize = 11.sp) },
+                            colors = ChipDefaults.primaryChipColors(backgroundColor = WatchAmber, contentColor = Color.Black),
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Row(
@@ -633,6 +686,78 @@ fun FrontierPixelWatch4App() {
                                 modifier = Modifier.weight(1f),
                             )
                         }
+                    }
+                }
+            }
+
+            // 2B. v8.0.0 Hands-Free Wrist Voice Field Memo -> Pixel Action / AAR Fix / Roundtable Note
+            item {
+                val (_, activeBucketLabel) = voiceBuckets[voiceBucketIdx.mod(voiceBuckets.size)]
+                WatchDeckCard(
+                    eyebrow = "🎙️ WRIST VOICE NOTE → PIXEL",
+                    accent = WatchEmerald,
+                ) {
+                    Text(
+                        text = if (lastWristVoiceMemo.isNotBlank()) {
+                            lastWristVoiceMemo
+                        } else {
+                            "Dictate hands-free into $activeBucketLabel"
+                        },
+                        fontSize = 10.sp,
+                        color = if (lastWristVoiceMemo.isNotBlank()) WatchEmerald else WatchTextMuted,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (snapshot.activeGearLoans > 0 || snapshot.customCompSummary.isNotBlank()) {
+                        Text(
+                            text = buildList {
+                                if (snapshot.activeGearLoans > 0) add("🧰 ${snapshot.activeGearLoans} loan(s)")
+                                if (snapshot.customCompSummary.isNotBlank()) add("🏆 ${snapshot.customCompSummary.take(18)}")
+                            }.joinToString(" • "),
+                            fontSize = 9.sp,
+                            color = WatchAmber,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        CompactChip(
+                            onClick = {
+                                WatchHaptics.tick(context)
+                                voiceBucketIdx = (voiceBucketIdx + 1) % voiceBuckets.size
+                            },
+                            label = { Text("↻ $activeBucketLabel", fontSize = 10.sp) },
+                            colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                            modifier = Modifier.weight(1f),
+                        )
+                        CompactChip(
+                            onClick = {
+                                WatchHaptics.tick(context)
+                                val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                    putExtra(
+                                        RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                                        RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
+                                    )
+                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
+                                    putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak $activeBucketLabel...")
+                                }
+                                runCatching {
+                                    wristSpeechLauncher.launch(speechIntent)
+                                }.onFailure {
+                                    showWristFeedback("Voice input unavailable")
+                                }
+                            },
+                            label = { Text("🎙️ Speak", fontSize = 11.sp) },
+                            colors = ChipDefaults.primaryChipColors(backgroundColor = WatchEmerald, contentColor = Color.Black),
+                            modifier = Modifier.weight(1f),
+                        )
                     }
                 }
             }

@@ -332,6 +332,7 @@ object CloudSyncManager {
                 aarFix = p.aarFix.ifBlank { s.aarFix },
                 aarNotes = p.aarNotes.ifBlank { s.aarNotes },
                 googleCalendarEventId = p.googleCalendarEventId.ifBlank { s.googleCalendarEventId },
+                deviceCalendarEventId = if (p.deviceCalendarEventId > 0L) p.deviceCalendarEventId else s.deviceCalendarEventId,
             )
         } + secondary.activities.filterNot { it.id in primaryActIds })
             .filterNot { it.id in deletedSet }
@@ -386,6 +387,11 @@ object CloudSyncManager {
             .distinctBy { it.id }
             .sortedByDescending { it.epochMs }
             .take(30)
+        val mergedFacilityRequests = (primary.facilityRequests + secondary.facilityRequests).distinctBy { it.id }
+        val mergedGearLoans = (primary.gearLoans + secondary.gearLoans).distinctBy { it.id }
+        val mergedVoiceMemos = (primary.voiceFieldMemos + secondary.voiceFieldMemos).distinctBy { it.id }.take(60)
+        val mergedCustomComps = (primary.customCompetitions + secondary.customCompetitions).distinctBy { it.id }
+        val mergedLostAndFound = (primary.lostAndFoundItems + secondary.lostAndFoundItems).distinctBy { it.id }
 
         return primary.copy(
             schemaVersion = 6,
@@ -420,6 +426,11 @@ object CloudSyncManager {
             unitBoardSubmissions = mergedUnitSubmissions,
             tacticalDispatches = mergedDispatches,
             lastFieldhouseSyncIso = primary.lastFieldhouseSyncIso.ifBlank { secondary.lastFieldhouseSyncIso },
+            facilityRequests = mergedFacilityRequests,
+            gearLoans = mergedGearLoans,
+            voiceFieldMemos = mergedVoiceMemos,
+            customCompetitions = mergedCustomComps,
+            lostAndFoundItems = mergedLostAndFound,
             meetingNotes = mergedNotes,
         )
     }

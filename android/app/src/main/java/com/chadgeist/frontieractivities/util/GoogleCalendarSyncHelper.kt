@@ -2,7 +2,9 @@ package com.chadgeist.frontieractivities.util
 
 import android.Manifest
 import android.content.ContentUris
+import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.provider.CalendarContract
 import androidx.core.content.ContextCompat
@@ -527,5 +529,139 @@ object GoogleCalendarSyncHelper {
             events = filteredForAuto,
             respectTombstones = true,
         )
+    }
+
+    fun hasWriteCalendarPermission(context: Context): Boolean =
+        hasReadCalendarPermission(context) &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CALENDAR) ==
+            PackageManager.PERMISSION_GRANTED
+
+    fun listWritableDeviceCalendars(context: Context): List<DeviceGoogleCalendar> {
+        if (!hasReadCalendarPermission(context)) return emptyList()
+        val cols = arrayOf(
+            CalendarContract.Calendars._ID,
+            CalendarContract.Calendars.CALENDAR_DISPLAY_NAME,
+            CalendarContract.Calendars.ACCOUNT_NAME,
+            CalendarContract.Calendars.ACCOUNT_TYPE,
+            CalendarContract.Calendars.IS_PRIMARY,
+            CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL,
+        )
+        val writable = mutableListOf<DeviceGoogleCalendar>()
+        runCatching {
+            context.contentResolver.query(CalendarContract.Calendars.CONTENT_URI, cols, null, null, null)?.use { c ->
+                while (c.moveToNext()) {
+                    val access = c.getInt(5)
+                    if (access >= CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR) {
+                        val title = c.getString(1)?.trim().orEmpty()
+                        if (title.isNotBlank()) {
+                            writable += DeviceGoogleCalendar(
+                                id = c.getLong(0),
+                                displayName = title,
+                                accountName = c.getString(2)?.trim().orEmpty(),
+                                accountType = c.getString(3)?.trim().orEmpty(),
+                                isPrimary = c.getInt(4) == 1,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        return writable.sortedWith(
+            compareByDescending<DeviceGoogleCalendar> { it.accountType == "com.google" }
+                .thenByDescending { it.isPrimary }
+                .thenBy { it.displayName.lowercase() }
+        )
+    }
+
+    fun formatFrontierCalendarNotes(act: DistrictActivity): String = buildString {
+        append("Frontier District • ${ActivityTrack.label(act.track)} (${act.cycleYear})\n")
+        append("18m Lock: ${DateLockStatus.label(act.dateLockStatus)}\n")
+        if (act.feePerYouth > 0.0) append("Fee: $%.2f\n".format(act.feePerYouth))
+        if (act.registrationUrl.isNotBlank()) append("Reg URL: ${act.registrationUrl}\n")
+        if (act.promoNotes.isNotBlank()) append("\n${act.promoNotes}\n")
+        if (act.runOfShow.isNotEmpty()) {
+            append("\nRun-of-Show:\n")
+            act.runOfShow.take(10).forEach { b -> append("• ${b.timeLabel} ${b.title}\n") }
+        }
+    }.trim()
+
+    fun pushOrUpdateActivityToDeviceCalendar(
+        context: Context,
+        act: DistrictActivity,
+        calendarId: Long,
+        includeGateAlerts: Boolean = true,
+    ): Result<Pair<DistrictActivity, String>> = runCatching {
+        require(hasWriteCalendarPermission(context)) { "Grant Calendar permission to push directly." }
+        val localDay = ActivitiesDomainLogic.parseIsoDate(act.targetDate)
+            ?: error("Enter a YYYY-MM-DD Target Date on ${act.title} first.")
+        val startMs = localDay.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val endMs = localDay.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+
+        var rowId = act.deviceCalendarEventId
+        if (rowId <= 0L) {
+            context.contentResolver.query(
+                CalendarContract.Events.CONTENT_URI,
+                arrayOf(CalendarContract.Events._ID),
+                "${CalendarContract.Events.CALENDAR_ID}=? AND ${CalendarContract.Events.TITLE}=? AND ${CalendarContract.Events.DTSTART}=? AND ${CalendarContract.Events.DELETED}=0",
+                arrayOf(calendarId.toString(), act.title.trim(), startMs.toString()),
+                null,
+            )?.use { cur -> if (cur.moveToFirst()) rowId = cur.getLong(0) }
+        }
+
+        val cv = ContentValues().apply {
+            put(CalendarContract.Events.CALENDAR_ID, calendarId)
+            put(CalendarContract.Events.TITLE, act.title.trim())
+            put(CalendarContract.Events.EVENT_LOCATION, act.venue.trim())
+            put(CalendarContract.Events.DESCRIPTION, formatFrontierCalendarNotes(act))
+            put(CalendarContract.Events.DTSTART, startMs)
+            put(CalendarContract.Events.DTEND, endMs)
+            put(CalendarContract.Events.ALL_DAY, 1)
+            put(CalendarContract.Events.EVENT_TIMEZONE, "UTC")
+        }
+
+        var didUpdate = false
+        if (rowId > 0L) {
+            val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, rowId)
+            didUpdate = runCatching { context.contentResolver.update(uri, cv, null, null) }.getOrDefault(0) > 0
+            if (!didUpdate) rowId = 0L
+        }
+        if (!didUpdate) {
+            val uri = context.contentResolver.insert(CalendarContract.Events.CONTENT_URI, cv)
+                ?: error("Could not insert calendar entry.")
+            rowId = ContentUris.parseId(uri)
+            if (includeGateAlerts && rowId > 0L) {
+                for (mins in listOf(20_160, 2_880)) {
+                    runCatching {
+                        val rem = ContentValues().apply {
+                            put(CalendarContract.Reminders.EVENT_ID, rowId)
+                            put(CalendarContract.Reminders.MINUTES, mins)
+                            put(CalendarContract.Reminders.METHOD, CalendarContract.Reminders.METHOD_ALERT)
+                        }
+                        context.contentResolver.insert(CalendarContract.Reminders.CONTENT_URI, rem)
+                    }
+                }
+            }
+        }
+
+        val linkedUid = act.googleCalendarEventId.ifBlank { "devcal-$calendarId-$rowId::${act.targetDate}" }
+        val savedAct = act.copy(deviceCalendarEventId = rowId, googleCalendarEventId = linkedUid)
+        savedAct to "${if (didUpdate) "Updated" else "Pushed"} '${act.title}' in Google Calendar"
+    }
+
+    fun launchCalendarAppInsert(context: Context, act: DistrictActivity) {
+        val localDay = ActivitiesDomainLogic.parseIsoDate(act.targetDate) ?: LocalDate.now().plusMonths(3)
+        val startMs = localDay.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val endMs = localDay.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val intent = Intent(Intent.ACTION_INSERT).apply {
+            data = CalendarContract.Events.CONTENT_URI
+            putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, startMs)
+            putExtra(CalendarContract.EXTRA_EVENT_END_TIME, endMs)
+            putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, true)
+            putExtra(CalendarContract.Events.TITLE, act.title)
+            putExtra(CalendarContract.Events.EVENT_LOCATION, act.venue)
+            putExtra(CalendarContract.Events.DESCRIPTION, formatFrontierCalendarNotes(act))
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(intent) }
     }
 }

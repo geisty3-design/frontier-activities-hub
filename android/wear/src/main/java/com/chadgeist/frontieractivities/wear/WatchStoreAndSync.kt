@@ -102,6 +102,9 @@ data class WatchSnapshot(
     val klondikePatrolNames: List<String> = emptyList(),
     val latestDispatchSummary: String = "Radio Net Clear • Ch 1 HQ",
     val latestGateArrival: String = "",
+    val chairBriefing: String = "Frontier District Watch HQ ready. Sync with your Pixel phone for your live schedule and Roundtable countdown.",
+    val activeGearLoans: Int = 0,
+    val customCompSummary: String = "",
 )
 
 object WatchStoreAndSync {
@@ -274,6 +277,9 @@ object WatchStoreAndSync {
             klondikePatrolNames = klPatrols,
             latestDispatchSummary = root.optString("latestDispatchSummary", def.latestDispatchSummary),
             latestGateArrival = root.optString("latestGateArrival", ""),
+            chairBriefing = root.optString("chairBriefing", def.chairBriefing),
+            activeGearLoans = root.optInt("activeGearLoans", 0),
+            customCompSummary = root.optString("customCompSummary", ""),
         )
     }
 
@@ -342,6 +348,9 @@ object WatchStoreAndSync {
         put("klondikePatrolNames", JSONArray().apply { s.klondikePatrolNames.forEach { put(it) } })
         put("latestDispatchSummary", s.latestDispatchSummary)
         put("latestGateArrival", s.latestGateArrival)
+        put("chairBriefing", s.chairBriefing)
+        put("activeGearLoans", s.activeGearLoans)
+        put("customCompSummary", s.customCompSummary)
     }.toString()
 
     fun loadCachedSnapshot(context: Context): WatchSnapshot {

@@ -1058,4 +1058,203 @@ class ActivitiesDomainAndCodecTest {
         assertEquals(0, twinCount2)
         assertEquals(twinPass1.activities, twinPass2.activities)
     }
+
+    @Test
+    fun v800PlaybookTemplatesVoiceMemosGearLoansCustomCompAndBriefingWorkCleanly() {
+        val today = LocalDate.of(2027, 2, 1)
+        val clean = ActivitiesSeedAndCodec.createCleanBaselineState()
+
+        // 0. Strictly zero pre-seeded records on baseline
+        assertTrue(clean.activities.isEmpty())
+        assertTrue(clean.facilityRequests.isEmpty())
+        assertTrue(clean.gearLoans.isEmpty())
+        assertTrue(clean.voiceFieldMemos.isEmpty())
+        assertTrue(clean.customCompetitions.isEmpty())
+        assertTrue(clean.lostAndFoundItems.isEmpty())
+
+        // 1. 1-Tap Playbook Template Loader (only merges when explicitly called on a user event)
+        val userEvent = DistrictActivity(
+            id = "usr-camporee-2027",
+            title = "Frontier Winter Klondike",
+            track = ActivityTrack.SCOUTS_BSA,
+            categoryKey = "CUSTOM",
+            cycleYear = 2027,
+            seasonLabel = "Winter",
+            targetDate = "2027-02-20",
+            venue = "Hawk Mountain Scout Reservation",
+            deviceCalendarEventId = 987654L,
+        )
+        val templatedOnce = com.chadgeist.frontieractivities.util.V800CommandSuite.applyPlaybookTemplateToActivity(
+            userEvent,
+            com.chadgeist.frontieractivities.util.PlaybookTemplateKind.KLONDIKE_CAMPOREE,
+        )
+        assertTrue(templatedOnce.isOvernightEvent)
+        assertTrue(templatedOnce.checklist.size >= 7)
+        assertEquals(5, templatedOnce.runOfShow.size)
+        // Applying same template a second time must never duplicate checklist items
+        val templatedTwice = com.chadgeist.frontieractivities.util.V800CommandSuite.applyPlaybookTemplateToActivity(
+            templatedOnce,
+            com.chadgeist.frontieractivities.util.PlaybookTemplateKind.KLONDIKE_CAMPOREE,
+        )
+        assertEquals(templatedOnce.checklist.size, templatedTwice.checklist.size)
+
+        // 2. Hands-Free Voice Field Notes across all 3 buckets + Watch ADD_VOICE_MEMO command
+        val stateWithEvent = clean.copy(activities = listOf(templatedOnce))
+        val (s1, _) = com.chadgeist.frontieractivities.util.V800CommandSuite.fileVoiceFieldMemoIntoState(
+            state = stateWithEvent,
+            transcript = "Order 25 extra Klondike patches from Victoria",
+            targetBucket = com.chadgeist.frontieractivities.util.VoiceMemoBucket.ACTION_ITEM,
+            today = today,
+        )
+        assertEquals(1, s1.actionItems.size)
+        assertEquals(1, s1.voiceFieldMemos.size)
+
+        val (s2, _) = com.chadgeist.frontieractivities.util.V800CommandSuite.fileVoiceFieldMemoIntoState(
+            state = s1,
+            transcript = "Add 2nd hot chocolate station at Town 3",
+            targetBucket = com.chadgeist.frontieractivities.util.VoiceMemoBucket.EVENT_AAR_FIX,
+            orgSection = "SCOUTS_BSA",
+            linkedActivityId = templatedOnce.id,
+            today = today,
+        )
+        assertTrue(s2.activities.first().aarFix.contains("Add 2nd hot chocolate station at Town 3"))
+
+        val watchMemoOut = com.chadgeist.frontieractivities.wearsync.PhoneWearSyncManager.applyWatchCommandToState(
+            s2,
+            """{"action":"ADD_VOICE_MEMO","transcript":"Announce Klondike sled check-in at 8:15 AM","bucket":"ROUNDTABLE_NOTE","orgSection":"FRONTIER_DISTRICT"}""",
+        )
+        assertTrue(watchMemoOut.stateChanged)
+        assertEquals(3, watchMemoOut.updatedState.voiceFieldMemos.size)
+        assertTrue(watchMemoOut.updatedState.meetingNotes.any { it.decisions.contains("8:15 AM") })
+
+        // 3. Custom Competition Scorecard Engine + Offline Judge QR Merge
+        val comp = com.chadgeist.frontieractivities.util.CustomCompetition(
+            id = "cc-cookoff-27",
+            title = "Cast-Iron Dutch Oven Cook-Off",
+            track = ActivityTrack.SCOUTS_BSA,
+            linkedActivityId = templatedOnce.id,
+            criteria = listOf(
+                com.chadgeist.frontieractivities.util.CustomCompCriterion("c1", "Taste & Texture", 50),
+                com.chadgeist.frontieractivities.util.CustomCompCriterion("c2", "Presentation & Cleanliness", 50),
+            ),
+            entries = listOf(
+                com.chadgeist.frontieractivities.util.CustomCompEntry(
+                    id = "ce-1",
+                    unitLabel = "Troop 415",
+                    teamOrDenName = "Falcon Patrol",
+                    scoresByCriterionId = mapOf("c1" to 44, "c2" to 42),
+                )
+            ),
+        )
+        val secondJudgeComp = comp.copy(
+            entries = listOf(
+                com.chadgeist.frontieractivities.util.CustomCompEntry(
+                    id = "ce-2",
+                    unitLabel = "Troop 512",
+                    teamOrDenName = "Timberwolf Patrol",
+                    scoresByCriterionId = mapOf("c1" to 48, "c2" to 47),
+                )
+            )
+        )
+        val qrForSecondTeam = com.chadgeist.frontieractivities.util.V800CommandSuite.encodeCustomCompetitionQr(secondJudgeComp)
+        val mergeOutcome = com.chadgeist.frontieractivities.util.V800CommandSuite.mergeCustomCompetitionQrIntoComp(comp, qrForSecondTeam)
+        assertNotNull(mergeOutcome)
+        val (mergedComp, mergedCount) = mergeOutcome!!
+        assertEquals(1, mergedCount)
+        val standings = com.chadgeist.frontieractivities.util.V800CommandSuite.computeCustomCompetitionStandings(mergedComp)
+        assertEquals(2, standings.size)
+        assertEquals("Troop 512", standings[0].unitLabel)
+        assertEquals(95, standings[0].totalPoints)
+        val awardsPdf = com.chadgeist.frontieractivities.util.V800CommandSuite.buildCustomCompetitionAwardsPdfBody(
+            mergedComp,
+            standings,
+            clean.profile,
+        )
+        assertTrue(awardsPdf.contains("Timberwolf Patrol"))
+
+        // 4. Facility/COI Packet, Gear Loan Overdue/SMS, Lost & Found Board & 20s Audio Briefing
+        val facReq = com.chadgeist.frontieractivities.util.FacilityCoiRequestEntry(
+            id = "fac-1",
+            activityId = templatedOnce.id,
+            activityTitle = templatedOnce.title,
+            eventDate = templatedOnce.targetDate,
+            requestKind = com.chadgeist.frontieractivities.util.FacilityRequestKind.HMSR_CAMP_FACILITY,
+            facilityOrHolderName = "Hawk Mountain Scout Reservation (HMSR)",
+            rangesAndAreas = "Parade Field & North Pavilions",
+            estimatedHeadcount = 110,
+            stcaOrRangeLead = "Chad D. Geist",
+            status = com.chadgeist.frontieractivities.util.FacilityRequestStatus.SENT_TO_COLE_ABBY,
+        )
+        val facPacket = com.chadgeist.frontieractivities.util.V800CommandSuite.buildFacilityAndCoiPacketText(facReq, clean.profile)
+        assertTrue(facPacket.contains("Cole Mitchell"))
+        assertTrue(facPacket.contains("1218"))
+        assertTrue(facPacket.contains("Rudolph Clay Mayrhofer"))
+
+        val overdueLoan = com.chadgeist.frontieractivities.util.GearLoanEntry(
+            id = "gl-1",
+            gearName = "4-Lane Pinewood Track & Timer",
+            borrowerUnit = "Pack 412",
+            borrowerContactName = "Alex Leader",
+            borrowerPhone = "610-555-0199",
+            checkoutDate = "2027-01-15",
+            dueBackDate = "2027-01-25",
+        )
+        assertTrue(overdueLoan.isOverdue(today))
+        assertTrue(
+            com.chadgeist.frontieractivities.util.V800CommandSuite.buildGearLoanReturnSms(overdueLoan, clean.profile)
+                .contains("4-Lane Pinewood Track & Timer")
+        )
+
+        val lfItem = com.chadgeist.frontieractivities.util.LostAndFoundItem(
+            id = "lf-1",
+            itemCode = "LF-01",
+            activityId = templatedOnce.id,
+            description = "Green Fleece Hat w/ First Class Pin",
+            foundAtZone = "Town 2 Lashings",
+            pickupLocation = "HQ Canopy",
+        )
+
+        val fullV8State = watchMemoOut.updatedState.copy(
+            facilityRequests = listOf(facReq),
+            gearLoans = listOf(overdueLoan),
+            customCompetitions = listOf(mergedComp),
+            lostAndFoundItems = listOf(lfItem),
+            updatedAtEpochMs = clean.updatedAtEpochMs + 10_000L,
+        )
+
+        val briefing = com.chadgeist.frontieractivities.util.V800CommandSuite.buildChairMorningAudioBriefing(fullV8State, today)
+        assertTrue(briefing.contains("Frontier Winter Klondike"))
+        assertTrue(briefing.contains("overdue"))
+
+        val watchBriefOut = com.chadgeist.frontieractivities.wearsync.PhoneWearSyncManager.applyWatchCommandToState(
+            fullV8State,
+            """{"action":"SPEAK_PA","paKind":"CHAIR_BRIEFING"}""",
+        )
+        assertTrue(watchBriefOut.paAnnouncementToSpeak!!.contains("Frontier District Activities briefing"))
+
+        // 5. Public Event Board JSON embeds Custom Competition & Lost & Found without mid-JSON truncation
+        val boardJson = V500CommandSuite.buildPublicEventBoardJson(
+            state = fullV8State,
+            focusedActivity = templatedOnce,
+            activeWeatherHoldBanner = null,
+        )
+        val parsedBoard = org.json.JSONObject(boardJson)
+        assertEquals(1, parsedBoard.getJSONArray("customCompetitions").length())
+        assertEquals(1, parsedBoard.getJSONArray("lostAndFound").length())
+
+        // 6. Full JSON Codec & CloudSyncManager Merge Round-Trip
+        val cloudMerged = CloudSyncManager.mergeWorkspaces(clean, fullV8State)
+        val encoded = ActivitiesSeedAndCodec.encodeToJson(cloudMerged)
+        val decoded = ActivitiesSeedAndCodec.decodeFromJson(encoded)
+        assertEquals(987654L, decoded.activities.first().deviceCalendarEventId)
+        assertEquals(1, decoded.facilityRequests.size)
+        assertEquals("Hawk Mountain Scout Reservation (HMSR)", decoded.facilityRequests.first().facilityOrHolderName)
+        assertEquals(1, decoded.gearLoans.size)
+        assertEquals("Pack 412", decoded.gearLoans.first().borrowerUnit)
+        assertEquals(3, decoded.voiceFieldMemos.size)
+        assertEquals(1, decoded.customCompetitions.size)
+        assertEquals(2, decoded.customCompetitions.first().entries.size)
+        assertEquals(1, decoded.lostAndFoundItems.size)
+        assertEquals("LF-01", decoded.lostAndFoundItems.first().itemCode)
+    }
 }

@@ -619,6 +619,7 @@ object ActivitiesSeedAndCodec {
                     put("aarFix", a.aarFix)
                     put("aarNotes", a.aarNotes)
                     put("googleCalendarEventId", a.googleCalendarEventId)
+                    put("deviceCalendarEventId", a.deviceCalendarEventId)
                     put("unitParticipation", JSONObject().apply {
                         a.unitParticipation.forEach { (k, v) -> put(k, v) }
                     })
@@ -1056,6 +1057,107 @@ object ActivitiesSeedAndCodec {
             }
         })
 
+        root.put("facilityRequests", JSONArray().apply {
+            state.facilityRequests.forEach { r ->
+                put(JSONObject().apply {
+                    put("id", r.id)
+                    put("activityId", r.activityId)
+                    put("activityTitle", r.activityTitle)
+                    put("eventDate", r.eventDate)
+                    put("requestKind", r.requestKind)
+                    put("facilityOrHolderName", r.facilityOrHolderName)
+                    put("holderAddress", r.holderAddress)
+                    put("setupWindow", r.setupWindow)
+                    put("rangesAndAreas", r.rangesAndAreas)
+                    put("estimatedHeadcount", r.estimatedHeadcount)
+                    put("stcaOrRangeLead", r.stcaOrRangeLead)
+                    put("status", r.status)
+                    put("notes", r.notes)
+                })
+            }
+        })
+
+        root.put("gearLoans", JSONArray().apply {
+            state.gearLoans.forEach { g ->
+                put(JSONObject().apply {
+                    put("id", g.id)
+                    put("gearName", g.gearName)
+                    put("borrowerUnit", g.borrowerUnit)
+                    put("borrowerContactName", g.borrowerContactName)
+                    put("borrowerPhone", g.borrowerPhone)
+                    put("borrowerEmail", g.borrowerEmail)
+                    put("checkoutDate", g.checkoutDate)
+                    put("dueBackDate", g.dueBackDate)
+                    put("returnedDate", g.returnedDate)
+                    put("conditionNotes", g.conditionNotes)
+                    put("photoDataUrl", g.photoDataUrl)
+                })
+            }
+        })
+
+        root.put("voiceFieldMemos", JSONArray().apply {
+            state.voiceFieldMemos.forEach { m ->
+                put(JSONObject().apply {
+                    put("id", m.id)
+                    put("transcript", m.transcript)
+                    put("targetBucket", m.targetBucket)
+                    put("orgSection", m.orgSection)
+                    put("linkedActivityId", m.linkedActivityId)
+                    put("sourceDevice", m.sourceDevice)
+                    put("createdAtLabel", m.createdAtLabel)
+                })
+            }
+        })
+
+        root.put("customCompetitions", JSONArray().apply {
+            state.customCompetitions.forEach { c ->
+                put(JSONObject().apply {
+                    put("id", c.id)
+                    put("title", c.title)
+                    put("track", c.track)
+                    put("linkedActivityId", c.linkedActivityId)
+                    put("criteria", JSONArray().apply {
+                        c.criteria.forEach { cr ->
+                            put(JSONObject().apply {
+                                put("id", cr.id)
+                                put("label", cr.label)
+                                put("maxPoints", cr.maxPoints)
+                            })
+                        }
+                    })
+                    put("entries", JSONArray().apply {
+                        c.entries.forEach { e ->
+                            put(JSONObject().apply {
+                                put("id", e.id)
+                                put("unitLabel", e.unitLabel)
+                                put("teamOrDenName", e.teamOrDenName)
+                                put("judgeNotes", e.judgeNotes)
+                                put("scoresByCriterionId", JSONObject().apply {
+                                    e.scoresByCriterionId.forEach { (k, v) -> put(k, v) }
+                                })
+                            })
+                        }
+                    })
+                })
+            }
+        })
+
+        root.put("lostAndFoundItems", JSONArray().apply {
+            state.lostAndFoundItems.forEach { lf ->
+                put(JSONObject().apply {
+                    put("id", lf.id)
+                    put("itemCode", lf.itemCode)
+                    put("activityId", lf.activityId)
+                    put("description", lf.description)
+                    put("foundAtZone", lf.foundAtZone)
+                    put("pickupLocation", lf.pickupLocation)
+                    put("claimedByUnit", lf.claimedByUnit)
+                    put("isClaimed", lf.isClaimed)
+                    put("photoDataUrl", lf.photoDataUrl)
+                })
+            }
+        })
+
         return root.toString(2)
     }
 
@@ -1256,6 +1358,7 @@ object ActivitiesSeedAndCodec {
                             aarFix = o.optString("aarFix", ""),
                             aarNotes = o.optString("aarNotes", ""),
                             googleCalendarEventId = o.optString("googleCalendarEventId", ""),
+                            deviceCalendarEventId = o.optLong("deviceCalendarEventId", 0L),
                         )
                     )
                 }
@@ -1924,6 +2027,152 @@ object ActivitiesSeedAndCodec {
             }
         }?.takeIf { it.isNotEmpty() } ?: baseline.termChecklist
 
+        val facilityRequests = root.optJSONArray("facilityRequests")?.let { arr ->
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    add(
+                        com.chadgeist.frontieractivities.util.FacilityCoiRequestEntry(
+                            id = o.optString("id", "fac-$i"),
+                            activityId = o.optString("activityId", ""),
+                            activityTitle = o.optString("activityTitle", ""),
+                            eventDate = o.optString("eventDate", ""),
+                            requestKind = o.optString("requestKind", com.chadgeist.frontieractivities.util.FacilityRequestKind.HMSR_CAMP_FACILITY),
+                            facilityOrHolderName = o.optString("facilityOrHolderName", ""),
+                            holderAddress = o.optString("holderAddress", ""),
+                            setupWindow = o.optString("setupWindow", "7:00 AM – 3:00 PM"),
+                            rangesAndAreas = o.optString("rangesAndAreas", ""),
+                            estimatedHeadcount = o.optInt("estimatedHeadcount", 60),
+                            stcaOrRangeLead = o.optString("stcaOrRangeLead", ""),
+                            status = o.optString("status", com.chadgeist.frontieractivities.util.FacilityRequestStatus.DRAFT),
+                            notes = o.optString("notes", ""),
+                        )
+                    )
+                }
+            }
+        } ?: emptyList()
+
+        val gearLoans = root.optJSONArray("gearLoans")?.let { arr ->
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    add(
+                        com.chadgeist.frontieractivities.util.GearLoanEntry(
+                            id = o.optString("id", "gl-$i"),
+                            gearName = o.optString("gearName", ""),
+                            borrowerUnit = o.optString("borrowerUnit", ""),
+                            borrowerContactName = o.optString("borrowerContactName", ""),
+                            borrowerPhone = o.optString("borrowerPhone", ""),
+                            borrowerEmail = o.optString("borrowerEmail", ""),
+                            checkoutDate = o.optString("checkoutDate", ""),
+                            dueBackDate = o.optString("dueBackDate", ""),
+                            returnedDate = o.optString("returnedDate", ""),
+                            conditionNotes = o.optString("conditionNotes", ""),
+                            photoDataUrl = o.optString("photoDataUrl", ""),
+                        )
+                    )
+                }
+            }
+        } ?: emptyList()
+
+        val voiceFieldMemos = root.optJSONArray("voiceFieldMemos")?.let { arr ->
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    add(
+                        com.chadgeist.frontieractivities.util.VoiceFieldMemo(
+                            id = o.optString("id", "vm-$i"),
+                            transcript = o.optString("transcript", ""),
+                            targetBucket = o.optString("targetBucket", com.chadgeist.frontieractivities.util.VoiceMemoBucket.ACTION_ITEM),
+                            orgSection = o.optString("orgSection", "FRONTIER_DISTRICT"),
+                            linkedActivityId = o.optString("linkedActivityId", ""),
+                            sourceDevice = o.optString("sourceDevice", "PIXEL_PHONE"),
+                            createdAtLabel = o.optString("createdAtLabel", ""),
+                        )
+                    )
+                }
+            }
+        } ?: emptyList()
+
+        val customCompetitions = root.optJSONArray("customCompetitions")?.let { arr ->
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val crits = o.optJSONArray("criteria")?.let { cArr ->
+                        buildList {
+                            for (j in 0 until cArr.length()) {
+                                val co = cArr.optJSONObject(j) ?: continue
+                                add(
+                                    com.chadgeist.frontieractivities.util.CustomCompCriterion(
+                                        id = co.optString("id", "c${j + 1}"),
+                                        label = co.optString("label", "Criterion ${j + 1}"),
+                                        maxPoints = co.optInt("maxPoints", 25),
+                                    )
+                                )
+                            }
+                        }
+                    }?.takeIf { it.isNotEmpty() } ?: com.chadgeist.frontieractivities.util.CustomCompetition("tmp", "").criteria
+
+                    val entries = o.optJSONArray("entries")?.let { eArr ->
+                        buildList {
+                            for (j in 0 until eArr.length()) {
+                                val eo = eArr.optJSONObject(j) ?: continue
+                                val sMap = mutableMapOf<String, Int>()
+                                eo.optJSONObject("scoresByCriterionId")?.let { sObj ->
+                                    val ks = sObj.keys()
+                                    while (ks.hasNext()) {
+                                        val k = ks.next()
+                                        sMap[k] = sObj.optInt(k, 0)
+                                    }
+                                }
+                                add(
+                                    com.chadgeist.frontieractivities.util.CustomCompEntry(
+                                        id = eo.optString("id", "ce-$i-$j"),
+                                        unitLabel = eo.optString("unitLabel", ""),
+                                        teamOrDenName = eo.optString("teamOrDenName", ""),
+                                        scoresByCriterionId = sMap,
+                                        judgeNotes = eo.optString("judgeNotes", ""),
+                                    )
+                                )
+                            }
+                        }
+                    } ?: emptyList()
+
+                    add(
+                        com.chadgeist.frontieractivities.util.CustomCompetition(
+                            id = o.optString("id", "cc-$i"),
+                            title = o.optString("title", "Frontier Competition"),
+                            track = o.optString("track", ActivityTrack.SCOUTS_BSA),
+                            linkedActivityId = o.optString("linkedActivityId", ""),
+                            criteria = crits,
+                            entries = entries,
+                        )
+                    )
+                }
+            }
+        } ?: emptyList()
+
+        val lostAndFoundItems = root.optJSONArray("lostAndFoundItems")?.let { arr ->
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    add(
+                        com.chadgeist.frontieractivities.util.LostAndFoundItem(
+                            id = o.optString("id", "lf-$i"),
+                            itemCode = o.optString("itemCode", "LF-${"%02d".format(i + 1)}"),
+                            activityId = o.optString("activityId", ""),
+                            description = o.optString("description", ""),
+                            foundAtZone = o.optString("foundAtZone", "Station Area"),
+                            pickupLocation = o.optString("pickupLocation", "HQ Check-In Canopy"),
+                            claimedByUnit = o.optString("claimedByUnit", ""),
+                            isClaimed = o.optBoolean("isClaimed", false),
+                            photoDataUrl = o.optString("photoDataUrl", ""),
+                        )
+                    )
+                }
+            }
+        } ?: emptyList()
+
         val decodedRaw = ActivitiesHubState(
             schemaVersion = rawSchemaVersion,
             updatedAtEpochMs = root.optLong("updatedAtEpochMs", System.currentTimeMillis()),
@@ -1952,6 +2201,11 @@ object ActivitiesSeedAndCodec {
             unitBoardSubmissions = unitBoardSubmissions,
             tacticalDispatches = tacticalDispatches,
             lastFieldhouseSyncIso = lastFieldhouseSyncIso,
+            facilityRequests = facilityRequests,
+            gearLoans = gearLoans,
+            voiceFieldMemos = voiceFieldMemos,
+            customCompetitions = customCompetitions,
+            lostAndFoundItems = lostAndFoundItems,
             dayCampSupport = dayCampSupport,
             meetingNotes = meetingNotes,
             actionItems = actionItems,

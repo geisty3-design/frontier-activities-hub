@@ -497,7 +497,12 @@ function buildDefaultState() {
     dayCampSupport: [],
     meetingNotes: [],
     actionItems: [],
-    termChecklist: []
+    termChecklist: [],
+    facilityRequests: [],
+    gearLoans: [],
+    voiceFieldMemos: [],
+    customCompetitions: [],
+    lostAndFoundItems: [],
   };
 }
 
@@ -506,6 +511,7 @@ let activeTab = 'CUB_SCOUTS';
 const openDrawers = new Set(['cub-derby', 'bsa-first-aid', 'camp-hosp', 'dist-vol', 'hmc-proc']);
 let gymTvActive = false;
 let gymTvMode = 'FIRST_AID';
+let gymTvCustomCompIdx = 0;
 let firebaseAppInstance = null;
 let auth = null;
 let db = null;
@@ -561,8 +567,25 @@ function buildPublicEventBoardFirestoreDoc(uid, state, boardCode, focusedActivit
   const klStandings = V700.computeKlondikeStandings(state.klondikeDerby?.patrolRuns || []);
   const spStandings = V700.computeSpringStandings(state.cubSpringDerby || {});
   const activeDispatches = (state.tacticalDispatches || []).filter((d) => !d.resolved).slice(0, 6);
+  const customComps = (state.customCompetitions || []).slice(0, 3).map((comp) => ({
+    title: comp.title,
+    track: comp.track,
+    standings: V700.computeWebCustomCompStandings(comp).slice(0, 8),
+  }));
+  const buildLostFoundList = (includePhotos) =>
+    (state.lostAndFoundItems || [])
+      .filter((lf) => !act?.id || !lf.activityId || lf.activityId === act.id)
+      .slice(0, 8)
+      .map((lf) => ({
+        itemCode: lf.itemCode,
+        description: lf.description,
+        foundAtZone: lf.foundAtZone,
+        pickupLocation: lf.pickupLocation,
+        isClaimed: Boolean(lf.isClaimed),
+        photoDataUrl: includePhotos ? (lf.photoDataUrl || '') : '',
+      }));
 
-  const boardPayload = {
+  const makePayload = (includePhotos) => ({
     districtName: state.profile?.districtName || 'Frontier District',
     councilName: state.profile?.councilName || 'Hawk Mountain Council',
     cycleYear: yr,
@@ -585,6 +608,8 @@ function buildPublicEventBoardFirestoreDoc(uid, state, boardCode, focusedActivit
     klondikeStandings: klStandings.slice(0, 10),
     springEventMode: state.cubSpringDerby?.eventMode || 'RAINGUTTER_REGATTA',
     springStandings: spStandings.slice(0, 10),
+    customCompetitions: customComps,
+    lostAndFound: buildLostFoundList(includePhotos),
     activeDispatches,
     venueGps: {
       hqLat: gpsMeta.hqLat,
@@ -601,7 +626,12 @@ function buildPublicEventBoardFirestoreDoc(uid, state, boardCode, focusedActivit
       const coord = V700.interpolatePinGps(gpsMeta, Number(p.xPct) || 0.5, Number(p.yPct) || 0.5);
       return { label: p.label, category: p.category, xPct: Number(p.xPct) || 0.5, yPct: Number(p.yPct) || 0.5, lat: coord.lat, lon: coord.lon };
     }),
-  };
+  });
+
+  let safeBoardJson = JSON.stringify(makePayload(true));
+  if (safeBoardJson.length > 78000) {
+    safeBoardJson = JSON.stringify(makePayload(false));
+  }
 
   return {
     ownerId: uid,
@@ -609,7 +639,7 @@ function buildPublicEventBoardFirestoreDoc(uid, state, boardCode, focusedActivit
     eventTitle: String(act?.title || 'Frontier District Live Event HQ').slice(0, 120),
     venueSummary: String(act?.venue || matchedVenue?.name || 'Frontier District').slice(0, 200),
     weatherBanner: String(weatherHold || 'All Frontier Stations Operating Normally').slice(0, 200),
-    boardJson: JSON.stringify(boardPayload).slice(0, 78500),
+    boardJson: safeBoardJson,
     isLive: Boolean(isLive),
     updatedAt: new Date().toISOString(),
   };
@@ -960,6 +990,11 @@ async function initFirebase() {
                 procurementItems: Array.isArray(parsed.procurementItems) ? parsed.procurementItems : [],
                 venueMapPins: parsed.venueMapPins?.length ? parsed.venueMapPins : DEFAULT_PINS,
                 expenseLedger: Array.isArray(parsed.expenseLedger) ? parsed.expenseLedger : [],
+                facilityRequests: Array.isArray(parsed.facilityRequests) ? parsed.facilityRequests : [],
+                gearLoans: Array.isArray(parsed.gearLoans) ? parsed.gearLoans : [],
+                voiceFieldMemos: Array.isArray(parsed.voiceFieldMemos) ? parsed.voiceFieldMemos : [],
+                customCompetitions: Array.isArray(parsed.customCompetitions) ? parsed.customCompetitions : [],
+                lostAndFoundItems: Array.isArray(parsed.lostAndFoundItems) ? parsed.lostAndFoundItems : [],
                 leadershipContacts: mergeLeadershipContacts(parsed.leadershipContacts),
                 medicalScenarios: parsed.medicalScenarios?.length ? parsed.medicalScenarios : DEFAULT_SCENARIOS,
                 venueDirectory: venuesRaw.map((v) =>
@@ -1574,6 +1609,8 @@ function renderUnitLeaderEventBoard() {
   const faList = Array.isArray(payload.firstAidStandings) ? payload.firstAidStandings : [];
   const klList = Array.isArray(payload.klondikeStandings) ? payload.klondikeStandings : [];
   const spList = Array.isArray(payload.springStandings) ? payload.springStandings : [];
+  const customCompList = Array.isArray(payload.customCompetitions) ? payload.customCompetitions : [];
+  const lostFoundList = Array.isArray(payload.lostAndFound) ? payload.lostAndFound : [];
   const dispatches = Array.isArray(payload.activeDispatches) ? payload.activeDispatches : [];
   const gps = payload.venueGps || null;
   const ros = Array.isArray(payload.runOfShow) ? payload.runOfShow : [];
@@ -1613,7 +1650,7 @@ function renderUnitLeaderEventBoard() {
           <h3>⛺ Two-Way Unit Gate Arrival Check-In (Zero Youth PII)</h3>
           <p class="muted">Arriving at the trailhead or gym? Pre-check in your Pack or Troop headcount straight to HQ &amp; Chad's Pixel Watch 4 (aggregate counts only — zero youth names).</p>
           <div style="display:grid;grid-template-columns:1.2fr 0.8fr 0.8fr;gap:8px;">
-            <label class="muted">Pack / Troop #<input id="ubGateUnit" maxlength="40" placeholder="Pack 307" /></label>
+            <label class="muted">Pack / Troop #<input id="ubGateUnit" maxlength="40" placeholder="e.g. Pack 412" /></label>
             <label class="muted">Youth Count<input id="ubGateYouth" type="number" min="0" max="500" value="12" /></label>
             <label class="muted">Adult Leaders<input id="ubGateAdults" type="number" min="0" max="200" value="4" /></label>
           </div>
@@ -1627,7 +1664,7 @@ function renderUnitLeaderEventBoard() {
           <h3>★ 60-Second Post-Event Unit AAR Feedback</h3>
           <p class="muted">Help shape next year's Frontier District event! Your unit's feedback rolls automatically into next year's planning playbook.</p>
           <div style="display:grid;grid-template-columns:1.2fr 0.8fr;gap:8px;">
-            <label class="muted">Pack / Troop #<input id="ubAarUnit" maxlength="40" placeholder="Pack 307" /></label>
+            <label class="muted">Pack / Troop #<input id="ubAarUnit" maxlength="40" placeholder="e.g. Pack 412" /></label>
             <label class="muted">Rating (1–5 ★)
               <select id="ubAarStars">
                 <option value="5">★★★★★ (5)</option>
@@ -1671,7 +1708,7 @@ function renderUnitLeaderEventBoard() {
         </div>
 
         <div class="card">
-          <h3>Scouts BSA First Aid &amp; Klondike / Spring Standings</h3>
+          <h3>Scouts BSA First Aid, Klondike &amp; Custom Competition Standings</h3>
           ${faList.map((s, idx) => `
             <div class="subtile"><div class="row-between"><strong>First Aid #${idx + 1}: ${escapeHtml(s.unitLabel)} • ${escapeHtml(s.patrolName)}</strong><span class="pill good">${s.points} pts (${s.stations} stn)</span></div></div>
           `).join('')}
@@ -1681,9 +1718,40 @@ function renderUnitLeaderEventBoard() {
           ${spList.map((sp, idx) => `
             <div class="subtile"><div class="row-between"><strong>⛵ Spring #${idx + 1}: #${escapeHtml(sp.craftNumber)} (${escapeHtml(sp.unitLabel)})</strong><span class="pill good">${sp.wins || 0}W-${sp.losses || 0}L</span></div></div>
           `).join('')}
-          ${!faList.length && !klList.length && !spList.length ? `<div class="muted">Live standings will appear here as heats and stations are scored.</div>` : ''}
+          ${customCompList.map((cc) => `
+            <div class="subtile">
+              <strong>🏆 ${escapeHtml(cc.title)}</strong>
+              ${(cc.standings || []).map((st) => `
+                <div class="row-between" style="margin-top:4px;">
+                  <span>#${st.rank || 1} ${escapeHtml(st.unitLabel)} • ${escapeHtml(st.teamOrDenName || st.teamName || '')}</span>
+                  <span class="pill good">${st.totalPoints} pts</span>
+                </div>
+              `).join('') || `<div class="muted">Scoring underway...</div>`}
+            </div>
+          `).join('')}
+          ${!faList.length && !klList.length && !spList.length && !customCompList.length ? `<div class="muted">Live standings will appear here as heats and stations are scored.</div>` : ''}
         </div>
       </div>
+
+      ${lostFoundList.length ? `
+        <div class="card">
+          <h3>🧳 Event-Day Lost &amp; Found Board (Zero PII — Claim at HQ Canopy)</h3>
+          <div class="grid-2">
+            ${lostFoundList.map((lf) => `
+              <div class="subtile" style="display:flex;gap:10px;align-items:center;">
+                ${String(lf.photoDataUrl || '').startsWith('data:image/') ? `<img src="${escapeHtml(lf.photoDataUrl)}" alt="${escapeHtml(lf.itemCode)}" style="width:58px;height:58px;object-fit:cover;border-radius:10px;flex-shrink:0;" />` : ''}
+                <div style="flex:1;">
+                  <div class="row-between">
+                    <strong>#${escapeHtml(lf.itemCode)} — ${escapeHtml(lf.description)}</strong>
+                    <span class="pill ${lf.isClaimed ? 'good' : 'warn'}">${lf.isClaimed ? 'Claimed ✓' : 'At HQ Table'}</span>
+                  </div>
+                  <div class="muted">Found @ ${escapeHtml(lf.foundAtZone || 'Station Area')} • Pickup: ${escapeHtml(lf.pickupLocation || 'HQ Canopy')}</div>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      ` : ''}
 
       ${pins.length || gps ? `
         <div class="card">
@@ -1781,6 +1849,7 @@ function render() {
   const derbyStandings = computePerfectNStandings(appState.derbyAndCheckIn?.derbyCars || [], appState.derbyAndCheckIn?.perfectNHeats || []);
   const klondikeStandings = V700.computeKlondikeStandings(appState.klondikeDerby?.patrolRuns || []);
   const springStandings = V700.computeSpringStandings(appState.cubSpringDerby || {});
+  const customComps = Array.isArray(appState.customCompetitions) ? appState.customCompetitions : [];
   const confirmedTeam = (appState.teamMembers || []).filter((m) => m.stage === 'CONFIRMED' || m.stage === 'APPOINTED').length;
   const room = appState.firstAidMeet?.liveRoom || {};
   const board = appState.publicEventBoard || {};
@@ -1790,7 +1859,7 @@ function render() {
     <div class="kpi"><div class="kpi-label">18m Council Locks</div><div class="kpi-val">${locked}/${distActs.length}</div></div>
     <div class="kpi"><div class="kpi-label">Unit Live Board</div><div class="kpi-val">${board.isLive && board.boardCode ? escapeHtml(board.boardCode) : 'Ready'}</div></div>
     <div class="kpi"><div class="kpi-label">First Aid / Klondike</div><div class="kpi-val">${standings.length + klondikeStandings.length} Patrols</div></div>
-    <div class="kpi"><div class="kpi-label">Derby / Regatta</div><div class="kpi-val">${(appState.derbyAndCheckIn?.carsPassedInspection || 0) + springStandings.length} Entries</div></div>
+    <div class="kpi"><div class="kpi-label">Derby / Scorecards</div><div class="kpi-val">${(appState.derbyAndCheckIn?.carsPassedInspection || 0) + springStandings.length + customComps.length}</div></div>
   `;
 
   document.querySelectorAll('#navDock button').forEach((b) => {
@@ -1805,6 +1874,9 @@ function render() {
     const heats = appState.derbyAndCheckIn?.perfectNHeats || [];
     const onTrackHeat = heats.find((h) => !h.completed);
     const onDeckHeat = heats.filter((h) => !h.completed)[1];
+    const activeCustomComp = customComps.length
+      ? customComps[gymTvCustomCompIdx % customComps.length]
+      : null;
 
     let tvTitle = 'Scouts BSA Fall First Aid Meet Standings';
     let rowsHtml = '';
@@ -1834,6 +1906,18 @@ function render() {
               <span style="color:var(--emerald);">${sp.wins || 0}W – ${sp.losses || 0}L${Number(sp.bestMetric) > 0 ? ` • ${Number(sp.bestMetric).toFixed(2)}` : ''}</span>
             </div>`).join('')
         : `<div class="tv-row"><span>Awaiting Spring Regatta / Rocket / Fishing Entries...</span><span>0W-0L</span></div>`;
+    } else if (gymTvMode === 'CUSTOM_COMP') {
+      tvTitle = activeCustomComp
+        ? `🏆 ${escapeHtml(activeCustomComp.title)} Live Standings`
+        : '🏆 Custom Competition Leaderboard (Mode 5)';
+      const ccStandings = activeCustomComp ? V700.computeWebCustomCompStandings(activeCustomComp) : [];
+      rowsHtml = ccStandings.length
+        ? ccStandings.map((st) => `
+            <div class="tv-row">
+              <span>#${st.rank} ${escapeHtml(st.unitLabel)} • ${escapeHtml(st.teamOrDenName)}</span>
+              <span style="color:var(--emerald);">${st.totalPoints}/${st.maxPossiblePoints} pts (${escapeHtml(st.breakdownSummary)})</span>
+            </div>`).join('')
+        : `<div class="tv-row"><span>${activeCustomComp ? 'Awaiting first team/patrol scores...' : 'Create a Custom Competition Scorecard in Cubs, Scouts BSA, or Day Camp to project live here!'}</span><span>0 pts</span></div>`;
     } else if (heats.length > 0) {
       tvTitle = 'District Pinewood Derby Perfect-N Race Board';
       const trackBanner = onTrackHeat
@@ -1857,7 +1941,7 @@ function render() {
         </div>`).join('');
     }
 
-    const tvModes = ['FIRST_AID', 'DERBY', 'KLONDIKE', 'SPRING'];
+    const tvModes = ['FIRST_AID', 'DERBY', 'KLONDIKE', 'SPRING', 'CUSTOM_COMP'];
     canvas.innerHTML = `
       <div class="tv-board" style="margin-top:20px;">
         <div class="row-between">
@@ -1866,6 +1950,7 @@ function render() {
             <h2 style="font-size:32px;margin:4px 0;">${tvTitle}</h2>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            ${gymTvMode === 'CUSTOM_COMP' && customComps.length > 1 ? `<button type="button" id="tvNextCustomCompBtn">Switch Scorecard (${(gymTvCustomCompIdx % customComps.length) + 1}/${customComps.length})</button>` : ''}
             <button type="button" id="tvSwitchModeBtn" class="primary">Next Board (${gymTvMode}) ↻</button>
             <button type="button" id="tvExitBtn">Exit Gym-TV</button>
           </div>
@@ -1873,6 +1958,13 @@ function render() {
         ${rowsHtml}
       </div>
     `;
+    const nextCompBtn = document.getElementById('tvNextCustomCompBtn');
+    if (nextCompBtn) {
+      nextCompBtn.onclick = () => {
+        gymTvCustomCompIdx = (gymTvCustomCompIdx + 1) % Math.max(1, customComps.length);
+        render();
+      };
+    }
     document.getElementById('tvSwitchModeBtn').onclick = () => {
       gymTvMode = tvModes[(tvModes.indexOf(gymTvMode) + 1) % tvModes.length];
       render();
@@ -1936,12 +2028,16 @@ function render() {
   const renderActivityCardHtml = (a) => {
     const pillCls = a.dateLockStatus === 'COUNCIL_LOCKED' ? 'good' : a.dateLockStatus === 'PROPOSED_TO_COUNCIL' ? 'warn' : a.track === 'DAY_CAMP' ? '' : 'urgent';
     const regUnits = Object.values(a.unitParticipation || {}).filter((v) => v === 'REGISTERED' || v === 'CHECKED_IN').length;
+    const tasksDone = (a.checklist || []).filter((c) => c.done).length;
+    const tasksTotal = (a.checklist || []).length;
+    const rosTotal = (a.runOfShow || []).length;
     return `
       <div class="card">
         <div class="row-between">
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
             <span class="pill">${escapeHtml(a.seasonLabel)} • ${yr}</span>
-            ${a.googleCalendarEventId ? `<span class="pill good">📅 Google Calendar</span>` : ''}
+            ${a.googleCalendarEventId || a.webGoogleCalendarEventId ? `<span class="pill good">📅 Google Cal Linked</span>` : ''}
+            ${tasksTotal > 0 ? `<span class="pill">${tasksDone}/${tasksTotal} Tasks${rosTotal ? ` • ${rosTotal} ROS` : ''}</span>` : ''}
           </div>
           <button type="button" class="pill ${pillCls}" data-cycle-lock="${escapeHtml(a.id)}">${escapeHtml(a.dateLockStatus)} ↻</button>
         </div>
@@ -1961,8 +2057,15 @@ function render() {
           Registered Units: <strong>${regUnits}</strong> • Youth: <strong>${a.checkedInYouth || 0}</strong> • Adults: <strong>${a.checkedInAdults || 0}</strong>
           ${a.budgetNotes ? `<br/>Notes: ${escapeHtml(a.budgetNotes)}` : ''}
         </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+          <select data-tpl-sel="${escapeHtml(a.id)}" style="max-width:205px;">
+            <option value="">⚡ Load Playbook Template...</option>
+            ${V700.PLAYBOOK_TEMPLATES.map((t) => `<option value="${escapeHtml(t.key)}">${escapeHtml(t.label)}</option>`).join('')}
+          </select>
+          <button type="button" data-apply-tpl="${escapeHtml(a.id)}">Load</button>
+          <button type="button" class="emerald" data-push-gcal="${escapeHtml(a.id)}">📅 ${a.webGoogleCalendarEventId ? 'Update Google Cal' : 'Push to Google Cal'}</button>
+        </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-          <a class="btn-link" href="${buildGoogleCalendarUrl(a)}" target="_blank" rel="noopener noreferrer">+ Google Calendar</a>
           <button type="button" data-flyer-act="${escapeHtml(a.id)}">Print 1-Page Flyer</button>
           <button type="button" data-carry-act="${escapeHtml(a.id)}">Carry AAR → ${yr + 1}</button>
           <button type="button" data-del-act="${escapeHtml(a.id)}" title="Delete this event">🗑 Delete</button>
@@ -2027,6 +2130,81 @@ function render() {
     `;
   };
 
+  const renderCustomCompDrawerHtml = (trackKey, drawerId) => {
+    const trackComps = customComps.filter((c) => c.track === trackKey);
+    const body = `
+      <div class="row-between">
+        <div class="muted">Build your own rubric (1–6 criteria, e.g. Cooking Cook-Off, Campsite Gateway, Lego Derby, Orienteering). Zero Youth PII • Offline Judge QR merge • Projects full-screen in <strong>Gym-TV Mode 5</strong>!</div>
+        <button type="button" class="emerald" data-open-gymtv-comp="1">📺 Open Gym-TV Mode 5</button>
+      </div>
+      <div class="subtile">
+        <strong>+ Create Custom Competition Scorecard</strong>
+        <div style="display:grid;grid-template-columns:1.2fr 1.6fr auto;gap:8px;margin-top:6px;">
+          <input id="newCcTitle_${escapeHtml(trackKey)}" placeholder="Competition Title (e.g. Cast-Iron Cook-Off)" />
+          <input id="newCcCriteria_${escapeHtml(trackKey)}" value="Skill & Execution:40, Teamwork & Spirit:30, Safety & Readiness:30" placeholder="Criterion:Max, Criterion:Max" />
+          <button type="button" class="primary" data-create-cc="${escapeHtml(trackKey)}">+ Create</button>
+        </div>
+      </div>
+      ${trackComps.length === 0 ? `<div class="muted">No custom competition scorecards created in this section yet — add one above when needed.</div>` : trackComps.map((comp) => {
+        const compStandings = V700.computeWebCustomCompStandings(comp);
+        const maxPts = (comp.criteria || []).reduce((s, c) => s + Math.max(1, Number(c.maxPoints) || 25), 0);
+        return `
+          <div class="subtile" style="border:1px solid var(--border);display:grid;gap:8px;">
+            <div class="row-between">
+              <div>
+                <strong>🏆 ${escapeHtml(comp.title)}</strong>
+                <div class="muted">Max ${maxPts} pts • ${(comp.entries || []).length} Scored Team(s) • ID: <code>${escapeHtml(comp.id)}</code></div>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" onclick="window.print()">Print Awards Sheet</button>
+                <button type="button" data-del-cc="${escapeHtml(comp.id)}">🗑 Delete</button>
+              </div>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+              <input id="ccUnit_${escapeHtml(comp.id)}" placeholder="Pack / Troop # (Zero PII)" />
+              <input id="ccTeam_${escapeHtml(comp.id)}" placeholder="Patrol / Den / Entry # (Zero PII)" />
+            </div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;">
+              ${(comp.criteria || []).map((c) => `
+                <label class="muted" style="font-size:12px;">${escapeHtml(c.label)} /${c.maxPoints}
+                  <input type="number" min="0" max="${c.maxPoints}" value="${Math.round(c.maxPoints * 0.85)}" data-cc-score="${escapeHtml(comp.id)}" data-cc-crit="${escapeHtml(c.id)}" />
+                </label>
+              `).join('')}
+            </div>
+            <div class="row-between" style="flex-wrap:wrap;gap:8px;">
+              <button type="button" class="primary" data-save-cc-entry="${escapeHtml(comp.id)}">+ Record Team Score</button>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                <input id="ccQrInput_${escapeHtml(comp.id)}" placeholder="Paste Judge QR string (FAH1|CCOMP|...)" style="min-width:210px;" />
+                <button type="button" data-merge-cc-qr="${escapeHtml(comp.id)}">Merge Judge QR</button>
+              </div>
+            </div>
+            ${compStandings.length ? `
+              <div style="display:grid;gap:6px;">
+                ${compStandings.map((st) => {
+                  const rawEntry = (comp.entries || []).find((e) => e.id === st.entryId);
+                  const qrStr = rawEntry ? V700.encodeWebCustomCompQr(comp, rawEntry) : '';
+                  return `
+                    <div class="row-between" style="padding:6px 8px;border-radius:8px;background:rgba(255,255,255,0.03);">
+                      <div>
+                        <strong>#${st.rank} ${escapeHtml(st.unitLabel)} • ${escapeHtml(st.teamOrDenName)}</strong>
+                        <div class="muted">${escapeHtml(st.breakdownSummary)}</div>
+                      </div>
+                      <div style="display:flex;gap:6px;align-items:center;">
+                        <span class="pill good">${st.totalPoints}/${st.maxPossiblePoints} pts</span>
+                        ${qrStr ? `<button type="button" data-copy-judge="${escapeHtml(qrStr)}">Copy QR Code</button>` : ''}
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            ` : ''}
+          </div>
+        `;
+      }).join('')}
+    `;
+    return drawerHtml(drawerId, '🏆 Custom Competition Scorecard Builder (+ Gym-TV Mode 5 &amp; Judge QR)', `<span class="pill good">${trackComps.length} Scorecard(s)</span>`, body);
+  };
+
   // =========================================================================
   // 1. CUB SCOUTS (PACKS) WORKSPACE
   // =========================================================================
@@ -2039,9 +2217,9 @@ function render() {
     const openSpringMatches = (cubSpring.matches || []).filter((m) => !m.winnerCraft && m.craftB !== 'BYE');
     const activeCubPacks = packsOnly.filter((p) => cubActs.some((a) => ['REGISTERED', 'CHECKED_IN'].includes((a.unitParticipation || {})[p.id]))).length;
 
-    document.getElementById('heroEyebrow').textContent = `🏕️ Organization 1 of 5 • Cub Scouts & Frontier Packs • v7.2.0`;
+    document.getElementById('heroEyebrow').textContent = `🏕️ Organization 1 of 5 • Cub Scouts & Frontier Packs • v8.0.0`;
     document.getElementById('heroTitle').textContent = `Cub Scout Yearly Events, Frontier Packs & Derby / Regatta HQ`;
-    document.getElementById('heroSub').textContent = `Your Cub Scout events & Google Calendar syncs • Pinewood Derby • Spring Regatta / Rocket / Fishing • Isolated strictly to Cub Scout Packs`;
+    document.getElementById('heroSub').textContent = `Two-Way Google Calendar Sync • Playbook Templates • Pinewood Derby • Spring Regatta • Custom Scorecards`;
     document.getElementById('kpiStrip').innerHTML = `
       <div class="kpi"><div class="kpi-label">Cycle Year</div><div class="kpi-val">${yr}</div></div>
       <div class="kpi"><div class="kpi-label">Cub Events Locked</div><div class="kpi-val">${cubActs.filter((a) => a.dateLockStatus === 'COUNCIL_LOCKED').length}/${cubActs.length}</div></div>
@@ -2145,6 +2323,7 @@ function render() {
         <div class="org-section-label">Cub Scout Race &amp; Station Drawers (Click to Expand / Collapse)</div>
         ${drawerHtml('cub-derby', '🏎 Pinewood Derby Perfect-N 4-Lane Engine &amp; Electronic Timer', `<span class="pill good">${cars.length} Cars • ${dc.heatsCompleted || 0}/${heats.length} Heats</span>`, derbyDrawerBody)}
         ${drawerHtml('cub-spring', '⛵ Cub Spring Raingutter Regatta, Space Rocket &amp; Fishing Scorer', `<span class="pill">${(cubSpring.entries || []).length} Entries</span>`, springDrawerBody)}
+        ${renderCustomCompDrawerHtml('CUB_SCOUTS', 'cub-custom-comp')}
         ${drawerHtml('cub-rotation', `🔔 Cub Event Den &amp; Pack Station Rotation Matrix`, `<span class="pill">Period ${appState.rotationConfig?.activePeriodNumber || 1}</span>`, renderRotationBodyHtml())}
       </div>
     `;
@@ -2157,7 +2336,7 @@ function render() {
     const activeTroops = troopsOnly.filter((t) => bsaActs.some((a) => ['REGISTERED', 'CHECKED_IN'].includes((a.unitParticipation || {})[t.id]))).length;
     const scenarios = appState.medicalScenarios?.length ? appState.medicalScenarios : DEFAULT_SCENARIOS;
 
-    document.getElementById('heroEyebrow').textContent = `⚜️ Organization 2 of 5 • Scouts BSA & Frontier Troops • v7.2.0`;
+    document.getElementById('heroEyebrow').textContent = `⚜️ Organization 2 of 5 • Scouts BSA & Frontier Troops • v8.0.0`;
     document.getElementById('heroTitle').textContent = `Scouts BSA First Aid Meet, Klondike Derby & Frontier Troops HQ`;
     document.getElementById('heroSub').textContent = `Your Scouts BSA events & Google Calendar syncs • Multi-Judge Live Room • Klondike 14-Pt Sled & 6 Yukon Towns`;
     document.getElementById('kpiStrip').innerHTML = `
@@ -2269,6 +2448,7 @@ function render() {
         <div class="org-section-label">Scouts BSA Competition &amp; Medical Scenario Drawers</div>
         ${drawerHtml('bsa-first-aid', '🩺 Live Multi-Judge Room &amp; 100-Pt First Aid Meet Scorer', `<span class="pill ${room.isOpen ? 'good' : ''}">${room.roomCode ? `${room.isOpen ? 'LIVE' : 'LOCKED'} • ${escapeHtml(room.roomCode)}` : `${standings.length} Patrols`}</span>`, firstAidBody)}
         ${drawerHtml('bsa-klondike', '🛷 Klondike Derby &amp; Camporee Scorer (Sled + 6 Towns + Sprint)', `<span class="pill good">${klondikeStandings.length} Patrols</span>`, klondikeBody)}
+        ${renderCustomCompDrawerHtml('SCOUTS_BSA', 'bsa-custom-comp')}
         ${drawerHtml('bsa-scenarios', '📋 12 Sealed First Aid Medical Scenarios &amp; Moulage Vault', `<span class="pill">12 Scenarios</span>`, scenariosBody)}
       </div>
     `;
@@ -2289,7 +2469,7 @@ function render() {
     const hospPlan = computeHospitalityPlan(hospYouth, hospAdults, hospAct.budgetNotes || '');
     const allergyText = Object.entries(hospPlan.allergyBreakdown).map(([k, v]) => `${v} ${k}`).join(' • ') || 'None flagged in CSV notes yet';
 
-    document.getElementById('heroEyebrow').textContent = `☀️ Organization 3 of 5 • District Day Camp Operations • v7.2.0`;
+    document.getElementById('heroEyebrow').textContent = `☀️ Organization 3 of 5 • District Day Camp Operations • v8.0.0`;
     document.getElementById('heroTitle').textContent = `District Day Camp Supplemental Stations, Volunteers & Hydration HQ`;
     document.getElementById('heroSub').textContent = `Partnering with District Day Camp Lead & HMSR Summer Camp Director David McKeown (ext. 1217) on supplemental stations, hydration & rotations`;
     document.getElementById('kpiStrip').innerHTML = `
@@ -2355,8 +2535,9 @@ function render() {
             </div>
           </div>
         </div>
-        <div class="org-section-label">Day Camp Hydration &amp; Rotation Drawers</div>
+        <div class="org-section-label">Day Camp Hydration, Competitions &amp; Rotation Drawers</div>
         ${drawerHtml('camp-hosp', '🧊 Camp Hospitality, Hydration &amp; Allergy-Safe Pack Calculator', `<span class="pill good">${hospPlan.waterGallons} gal • $${hospPlan.estimatedCostUsd.toFixed(2)}</span>`, hospDrawerBody)}
+        ${renderCustomCompDrawerHtml('DAY_CAMP', 'camp-custom-comp')}
         ${drawerHtml('camp-rotation', '🔔 Day Camp Station Rotation Bell Matrix', `<span class="pill">Period ${appState.rotationConfig?.activePeriodNumber || 1}</span>`, renderRotationBodyHtml())}
       </div>
     `;
@@ -2368,7 +2549,6 @@ function render() {
   else if (activeTab === 'FRONTIER_DISTRICT') {
     const members = appState.teamMembers || [];
     const volBoard = appState.volunteerShiftBoard || { shifts: [...V700.DEFAULT_VOLUNTEER_SHIFTS], pendingClaims: [] };
-    const volShifts = volBoard.shifts?.length ? volBoard.shifts : V700.DEFAULT_VOLUNTEER_SHIFTS;
     const volClaims = Array.isArray(volBoard.pendingClaims) ? volBoard.pendingClaims : [];
     const focusedVolActId = volBoard.focusedActivityId || yrActs[0]?.id || '';
     const volLink = volBoard.boardCode ? `${baseOrigin}/?volunteerBoard=${encodeURIComponent(volBoard.boardCode)}` : '';
@@ -2380,16 +2560,110 @@ function render() {
     const unitSubs = (appState.unitBoardSubmissions || []).slice(-6).reverse();
     const venues = appState.venueDirectory?.length ? appState.venueDirectory : DEFAULT_VENUES;
     const allPins = appState.venueMapPins || DEFAULT_PINS;
+    const memos = Array.isArray(appState.voiceFieldMemos) ? appState.voiceFieldMemos : [];
+    const gearLoans = Array.isArray(appState.gearLoans) ? appState.gearLoans : [];
+    const activeLoansCount = gearLoans.filter((g) => !g.returnedDate).length;
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const lostFound = Array.isArray(appState.lostAndFoundItems) ? appState.lostAndFoundItems : [];
+    const briefingPreview = V700.buildWebChairAudioBriefing(appState, rt);
 
-    document.getElementById('heroEyebrow').textContent = `🧭 Organization 4 of 5 • Frontier District Committee & Support Team • v7.2.0`;
+    document.getElementById('heroEyebrow').textContent = `🧭 Organization 4 of 5 • Frontier District Committee & Support Team • v8.0.0`;
     document.getElementById('heroTitle').textContent = `Frontier District Key 3, Committee Chairs, Support Team & Live Ops`;
-    document.getElementById('heroSub').textContent = `Frontier District Key 3 & Committee Directory (isolated from Beaver Center staff) • 2nd-Wed Roundtable • Volunteer QR • Live Unit Board & Venues`;
+    document.getElementById('heroSub').textContent = `Frontier Key 3 & Committee Chairs • Voice Field Notes & 20s Audio Briefing • Track & Gear Loans • Photo Lost & Found • Live Unit Board`;
     document.getElementById('kpiStrip').innerHTML = `
       <div class="kpi"><div class="kpi-label">Frontier Chairs</div><div class="kpi-val">${frontierCommitteeContacts.length} Leaders</div></div>
       <div class="kpi"><div class="kpi-label">Support Team</div><div class="kpi-val">${confirmedTeam} Confirmed</div></div>
       <div class="kpi"><div class="kpi-label">2nd-Wed Roundtable</div><div class="kpi-val">${rt.daysUntil === 0 ? 'TONIGHT!' : `In ${rt.daysUntil}d`}</div></div>
-      <div class="kpi"><div class="kpi-label">Unit Live Board</div><div class="kpi-val">${board.isLive && board.boardCode ? escapeHtml(board.boardCode) : 'Ready'}</div></div>
-      <div class="kpi"><div class="kpi-label">Radio Dispatches</div><div class="kpi-val">${activeDispatches.length} Active</div></div>
+      <div class="kpi"><div class="kpi-label">Gear Loans Out</div><div class="kpi-val">${activeLoansCount} Active</div></div>
+      <div class="kpi"><div class="kpi-label">Lost &amp; Found</div><div class="kpi-val">${lostFound.filter((x) => !x.isClaimed).length} Open</div></div>
+    `;
+
+    const voiceAndBriefingBody = `
+      <div class="subtile">
+        <div class="row-between">
+          <strong>🔊 20-Second Chair Audio Briefing (100% Your Real Schedule &amp; Action Items)</strong>
+          <button type="button" class="primary" id="speakDistrictBriefingBtn">🔊 Speak Briefing</button>
+        </div>
+        <div class="muted">${escapeHtml(briefingPreview)}</div>
+      </div>
+      <div class="row-between">
+        <strong>🎙️ Recent Hands-Free Voice Field Memos (${memos.length})</strong>
+        <button type="button" class="emerald" data-open-voice-memo="1">🎙️ New Voice Field Note</button>
+      </div>
+      ${memos.length === 0 ? `<div class="muted">No voice field notes recorded yet — tap <strong>🎙️ Voice Note</strong> on your Pixel, Pixel Watch 4, or above to dictate straight into Action Items, AAR Fixes, or Roundtable Notes.</div>` : memos.slice(0, 10).map((m) => `
+        <div class="subtile row-between">
+          <div>
+            <strong>[${escapeHtml(m.targetBucket)}]</strong> ${escapeHtml(m.transcript)}
+            <div class="muted">${escapeHtml(m.sourceDevice || 'PIXEL')} • ${escapeHtml(m.createdAtLabel || '')}</div>
+          </div>
+          <button type="button" data-del-vm="${escapeHtml(m.id)}">✕</button>
+        </div>
+      `).join('')}
+    `;
+
+    const gearLoansBody = `
+      <div class="muted">Empty by default — log when a Frontier Pack or Troop borrows the District Pinewood Track, Electronic Timer, 5.00 oz Scale, Canopies, or First Aid Totes.</div>
+      <div style="display:grid;grid-template-columns:1.2fr 0.9fr 1fr 0.9fr 0.9fr auto;gap:8px;">
+        <input id="glGearName" placeholder="Gear (e.g. 4-Lane Pinewood Track)" />
+        <input id="glUnit" placeholder="Pack / Troop #" />
+        <input id="glContact" placeholder="Adult Leader Name" />
+        <input id="glPhone" placeholder="Phone (for SMS)" />
+        <input id="glDueDate" type="date" title="Due Back Date" />
+        <button type="button" class="primary" id="addGearLoanBtn">+ Sign Out</button>
+      </div>
+      ${gearLoans.length === 0 ? `<div class="muted">Zero gear items currently signed out.</div>` : gearLoans.map((gl) => {
+        const isOverdue = !gl.returnedDate && gl.dueBackDate && gl.dueBackDate < todayIso;
+        const badgeCls = gl.returnedDate ? 'good' : isOverdue ? 'urgent' : 'warn';
+        const badgeTxt = gl.returnedDate ? `RETURNED ${gl.returnedDate} ✓` : isOverdue ? `OVERDUE (Due ${gl.dueBackDate})` : `OUT ON LOAN${gl.dueBackDate ? ` • Due ${gl.dueBackDate}` : ''}`;
+        const smsHref = gl.borrowerPhone
+          ? `sms:${encodeURIComponent(gl.borrowerPhone.replace(/[^\d+]/g, ''))}?body=${encodeURIComponent(`Hi ${gl.borrowerContactName || gl.borrowerUnit} — friendly reminder from ${appState.profile?.name || 'Chad Geist'} (Frontier District Activities) about returning the ${gl.gearName}${gl.dueBackDate ? ` (due ${gl.dueBackDate})` : ''}.`)}`
+          : '';
+        return `
+          <div class="subtile row-between" style="flex-wrap:wrap;gap:8px;">
+            <div>
+              <strong>${escapeHtml(gl.gearName)}</strong> — ${escapeHtml(gl.borrowerUnit)}${gl.borrowerContactName ? ` (${escapeHtml(gl.borrowerContactName)})` : ''}
+              <div class="muted">Signed Out: ${escapeHtml(gl.checkoutDate || todayIso)}${gl.conditionNotes ? ` • ${escapeHtml(gl.conditionNotes)}` : ''}</div>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+              <span class="pill ${badgeCls}">${escapeHtml(badgeTxt)}</span>
+              ${!gl.returnedDate && smsHref ? `<a class="btn-link" href="${escapeHtml(smsHref)}">💬 SMS Reminder</a>` : ''}
+              <button type="button" data-toggle-loan="${escapeHtml(gl.id)}">${gl.returnedDate ? 'Reopen' : 'Mark Returned ✓'}</button>
+              <button type="button" data-del-loan="${escapeHtml(gl.id)}">✕</button>
+            </div>
+          </div>
+        `;
+      }).join('')}
+    `;
+
+    const lostFoundBody = `
+      <div class="muted">Zero-PII event-day Lost &amp; Found board (no youth names — tagged by <code>#LF-01</code> item code, zone found, pickup table &amp; optional compressed photo). Automatically broadcasts to your live Unit Leader Event Board (<code>?eventBoard=CODE</code>)!</div>
+      <div style="display:grid;grid-template-columns:1.3fr 1fr 1fr 1fr auto;gap:8px;align-items:center;">
+        <input id="lfDesc" placeholder="Item (e.g. Blue Nalgene Bottle w/ Compass Sticker)" />
+        <input id="lfZone" value="Station Bay" placeholder="Found @ Zone" />
+        <input id="lfPickup" value="HQ Check-In Canopy" placeholder="Pickup Table" />
+        <input id="lfPhotoFile" type="file" accept="image/*" title="Optional item photo (compressed <8KB)" />
+        <button type="button" class="primary" id="addLostFoundBtn">+ Log Item</button>
+      </div>
+      ${lostFound.length === 0 ? `<div class="muted">No Lost &amp; Found items logged.</div>` : `
+        <div class="grid-2">
+          ${lostFound.map((lf) => `
+            <div class="subtile" style="display:flex;gap:10px;align-items:center;">
+              ${String(lf.photoDataUrl || '').startsWith('data:image/') ? `<img src="${escapeHtml(lf.photoDataUrl)}" alt="${escapeHtml(lf.itemCode)}" style="width:56px;height:56px;object-fit:cover;border-radius:10px;flex-shrink:0;" />` : ''}
+              <div style="flex:1;">
+                <div class="row-between">
+                  <strong>#${escapeHtml(lf.itemCode)} — ${escapeHtml(lf.description)}</strong>
+                  <span class="pill ${lf.isClaimed ? 'good' : 'warn'}">${lf.isClaimed ? `Claimed${lf.claimedByUnit ? ` (${lf.claimedByUnit})` : ''} ✓` : 'Unclaimed'}</span>
+                </div>
+                <div class="muted">Found @ ${escapeHtml(lf.foundAtZone)} • Pickup: ${escapeHtml(lf.pickupLocation)}</div>
+                <div style="display:flex;gap:6px;margin-top:6px;">
+                  <button type="button" data-toggle-lf="${escapeHtml(lf.id)}">${lf.isClaimed ? 'Mark Unclaimed' : 'Mark Claimed ✓'}</button>
+                  <button type="button" data-del-lf="${escapeHtml(lf.id)}">✕</button>
+                </div>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      `}
     `;
 
     const volTeamBody = `
@@ -2629,7 +2903,10 @@ function render() {
         </div>
 
         <div class="org-section-label">Frontier District Operations Drawers</div>
+        ${drawerHtml('dist-voice', '🎙️ Hands-Free Voice Field Notes &amp; 🔊 20-Second Chair Audio Briefing', `<span class="pill good">${memos.length} Voice Note(s)</span>`, voiceAndBriefingBody)}
         ${drawerHtml('dist-vol', '🙋 Volunteer Self-Signup QR &amp; Ad-Hoc Activities Support Team', `<span class="pill good">${confirmedTeam} Confirmed • ${volClaims.filter((c) => !c.approvedIntoTeam).length} Pending Claims</span>`, volTeamBody)}
+        ${drawerHtml('dist-loans', '🧰 District Track &amp; Gear Loan Sign-Out Tracker (Track, Timer, Scale &amp; Totes)', `<span class="pill ${activeLoansCount ? 'warn' : 'good'}">${activeLoansCount} Out on Loan</span>`, gearLoansBody)}
+        ${drawerHtml('dist-lostfound', '🧳 Event-Day Zero-PII Photo Lost &amp; Found Board (Auto-Syncs to Live Unit Board)', `<span class="pill">${lostFound.filter((x) => !x.isClaimed).length} Unclaimed</span>`, lostFoundBody)}
         ${drawerHtml('dist-live', '📻 Two-Way Unit Leader Live Board, 30m Weather Hold &amp; Radio Dispatch', `<span class="pill ${board.isLive ? 'good' : ''}">${board.isLive && board.boardCode ? `LIVE • ${escapeHtml(board.boardCode)}` : `${activeDispatches.length} Dispatches`}</span>`, liveOpsBody)}
         ${drawerHtml('dist-venues', '🛰 Frontier District Venues, Tactical Grid, WGS84 GPS &amp; ER Routes', `<span class="pill">${venues.length} Venues</span>`, venuesBody)}
       </div>
@@ -2738,15 +3015,130 @@ function render() {
       ].join('\n');
     }
 
-    document.getElementById('heroEyebrow').textContent = `🦅 Organization 5 of 5 • Hawk Mountain Council & Beaver Family Service Center • v7.2.0`;
-    document.getElementById('heroTitle').textContent = `Beaver Service Center Staff, 18-Month Date Locks & Council Closeout`;
-    document.getElementById('heroSub').textContent = `5027 Pottsville Pike, Reading, PA 19605 • (610) 926-3406 • 18m Council Calendar Locks • Scout Shop (ext. 1210) • Accounting Closeout (ext. 1212)`;
+    const facilityRequests = Array.isArray(appState.facilityRequests) ? appState.facilityRequests : [];
+    const deContact = contacts.find((c) => c.id === 'district-executive') || {};
+    const campingSupportContact = contacts.find((c) => c.id === 'hmc-camping-support') || {};
+    const shopContact = contacts.find((c) => c.id === 'hmc-scout-shop-reg') || {};
+    const commishContact = contacts.find((c) => c.id === 'district-commissioner') || {};
+
+    document.getElementById('heroEyebrow').textContent = `🦅 Organization 5 of 5 • Hawk Mountain Council & Beaver Family Service Center • v8.0.0`;
+    document.getElementById('heroTitle').textContent = `Beaver Service Center Staff, 18-Month Date Locks, Facility/COI & Council Closeout`;
+    document.getElementById('heroSub').textContent = `5027 Pottsville Pike, Reading, PA 19605 • (610) 926-3406 • Facility/Range/COI Requests (ext. 1218 & 1233) • Scout Shop (ext. 1210) • Accounting (ext. 1212)`;
     document.getElementById('kpiStrip').innerHTML = `
       <div class="kpi"><div class="kpi-label">Service Center</div><div class="kpi-val">(610) 926-3406</div></div>
       <div class="kpi"><div class="kpi-label">18m Council Locks</div><div class="kpi-val">${locked}/${distActs.length} Locked</div></div>
+      <div class="kpi"><div class="kpi-label">Facility &amp; COI</div><div class="kpi-val">${facilityRequests.length} Packet(s)</div></div>
       <div class="kpi"><div class="kpi-label">Scout Shop Orders</div><div class="kpi-val">${procItems.filter((p) => p.status === 'ORDERED' || p.status === 'IN_TOTE').length}/${procItems.length}</div></div>
       <div class="kpi"><div class="kpi-label">Accounting Ledger</div><div class="kpi-val">$${totalReceipts.toFixed(2)}</div></div>
-      <div class="kpi"><div class="kpi-label">Safety Cases</div><div class="kpi-val">${incidents.length} Logged</div></div>
+    `;
+
+    const facilityCoiBody = `
+      <div class="muted">Generate &amp; track HMSR camp/range reservations and non-council Certificate of Insurance (COI) packets for <strong>Cole Mitchell (ext. 1218, Camping Support)</strong>, <strong>Abby Rose Wertman (ext. 1233, Frontier DE)</strong>, and <strong>Rudolph Clay Mayrhofer (Camping Chair)</strong>.</div>
+      <div class="subtile" style="display:grid;gap:8px;">
+        <div style="display:grid;grid-template-columns:1fr 1fr 0.9fr;gap:8px;">
+          <select id="facKind">
+            <option value="HMSR_CAMP_FACILITY">🏕️ HMSR / Council Camp &amp; Range Reservation</option>
+            <option value="NON_COUNCIL_COI">📄 Non-Council Venue &amp; COI Certificate Request</option>
+          </select>
+          <select id="facActSelect">
+            <option value="">Link Event (optional)...</option>
+            ${yrActs.map((a) => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.title)} (${escapeHtml(a.targetDate || 'TBD')})</option>`).join('')}
+          </select>
+          <input id="facDate" type="date" />
+        </div>
+        <div style="display:grid;grid-template-columns:1.2fr 1.2fr 0.7fr;gap:8px;">
+          <input id="facHolder" placeholder="Facility / Certificate Holder (e.g. HMSR or Oley Valley Fair Assoc.)" />
+          <input id="facAreas" placeholder="Areas / Pavilions / Ranges (e.g. Archery, BB, Dining Hall)" />
+          <input id="facHeadcount" type="number" min="5" value="85" placeholder="Est. Total" />
+        </div>
+        <div style="display:grid;grid-template-columns:1.2fr 1fr 1fr auto;gap:8px;">
+          <input id="facAddress" placeholder="Certificate Holder Street Address (for Non-Council COI)" />
+          <input id="facWindow" value="7:00 AM – 3:00 PM" placeholder="Setup / Teardown Window" />
+          <input id="facLead" placeholder="Rangemaster / STCA Safety Lead" />
+          <button type="button" class="primary" id="addFacilityReqBtn">+ Save Packet</button>
+        </div>
+      </div>
+      ${facilityRequests.length === 0 ? `<div class="muted">No facility, range, or COI reservation packets created yet.</div>` : facilityRequests.map((req) => {
+        const packetTxt = V700.buildWebFacilityCoiPacketText(req, appState.profile);
+        const toEmails = [campingSupportContact.email, deContact.email].filter(Boolean).join(',');
+        const gmailUrl = V700.buildGmailComposeUrl({
+          to: toEmails,
+          subject: `[Frontier District] ${req.requestKind === 'NON_COUNCIL_COI' ? 'COI Request' : 'Camp/Range Reservation'}: ${req.activityTitle || req.facilityOrHolderName}`,
+          body: packetTxt,
+        });
+        const pillCls = req.status === 'CONFIRMED' ? 'good' : req.status === 'SENT_TO_COLE_ABBY' ? 'warn' : '';
+        return `
+          <div class="subtile" style="display:grid;gap:6px;">
+            <div class="row-between" style="flex-wrap:wrap;gap:6px;">
+              <div>
+                <strong>${escapeHtml(req.facilityOrHolderName)}</strong> — ${escapeHtml(req.activityTitle || 'Frontier Activity')} (${escapeHtml(req.eventDate || 'Date TBD')})
+                <div class="muted">${escapeHtml(req.rangesAndAreas || 'General Grounds')} • ${req.estimatedHeadcount || 60} est. • Window: ${escapeHtml(req.setupWindow || '7:00 AM – 3:00 PM')}</div>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                <button type="button" class="pill ${pillCls}" data-cycle-fac="${escapeHtml(req.id)}">${escapeHtml(req.status)} ↻</button>
+                <a class="btn-link primary" href="${escapeHtml(gmailUrl)}" target="_blank" rel="noopener noreferrer">✉️ Open Gmail Draft</a>
+                <button type="button" data-copy-judge="${escapeHtml(packetTxt)}">Copy Packet</button>
+                <button type="button" onclick="window.print()">Print PDF</button>
+                <button type="button" data-del-fac="${escapeHtml(req.id)}">✕</button>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('')}
+    `;
+
+    const gmailCommsBody = `
+      <div class="muted">1-click pre-addressed Gmail drafts &amp; printable 1-page PDF briefs for your core Beaver Family Service Center &amp; Frontier Key 3 partners (on Pixel phone, attaches the generated 1-page PDF directly to Gmail via FileProvider).</div>
+      <div class="grid-2">
+        <div class="subtile">
+          <strong>Abby Rose Wertman • Frontier DE (ext. 1233)</strong>
+          <div class="muted">18-Month Date Locks, Black Pug Registration &amp; Accounting Codes</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">
+            <a class="btn-link primary" href="${escapeHtml(V700.buildGmailComposeUrl({
+              to: deContact.email || '',
+              subject: `[Frontier District] ${yr} Activity Dates & Registration Setup`,
+              body: buildMasterBinderText().slice(0, 1500),
+            }))}" target="_blank" rel="noopener noreferrer">✉️ Gmail to Abby</a>
+            <a class="btn-link" href="${escapeHtml(formatDialTelHref(deContact.phone || '(610) 926-3406 ext. 1233'))}">📞 Dial ext. 1233</a>
+          </div>
+        </div>
+        <div class="subtile">
+          <strong>Cole Mitchell • Office Mgr / Camping Support (ext. 1218)</strong>
+          <div class="muted">HMSR Camp / Range Reservations &amp; Non-Council COI Certificates</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">
+            <a class="btn-link primary" href="${escapeHtml(V700.buildGmailComposeUrl({
+              to: campingSupportContact.email || '',
+              subject: `[Frontier District] ${yr} HMSR Facility / Range & COI Requests`,
+              body: facilityRequests[0] ? V700.buildWebFacilityCoiPacketText(facilityRequests[0], appState.profile) : `Hi Cole — sharing our ${yr} Frontier District camp/range & COI schedule:\n\n${yrActs.map((a) => `• ${a.title}: ${a.targetDate || 'TBD'} @ ${a.venue || 'TBD'}`).join('\n')}`,
+            }))}" target="_blank" rel="noopener noreferrer">✉️ Gmail to Cole</a>
+            <a class="btn-link" href="${escapeHtml(formatDialTelHref(campingSupportContact.phone || '(610) 926-3406 ext. 1218'))}">📞 Dial ext. 1218</a>
+          </div>
+        </div>
+        <div class="subtile">
+          <strong>Victoria Krott • Scout Shop / Reg Support (ext. 1210)</strong>
+          <div class="muted">-45d Event Patches, Ribbons, Pinewood Kits &amp; Speed Trophies</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">
+            <a class="btn-link primary" href="${escapeHtml(V700.buildGmailComposeUrl({
+              to: shopContact.email || '',
+              subject: `[Frontier District] ${yr} Patch, Ribbon & Trophy Order Specs`,
+              body: procItems.length ? procItems.map((p) => `• ${p.title}: Need ${Math.max(0, (Number(p.neededQuantity) || 0) - (Number(p.onHandCarryover) || 0))} (${p.specNotes || 'Standard spec'})`).join('\n') : `Hi Victoria — coordinating ${yr} Frontier District event patches & awards.`,
+            }))}" target="_blank" rel="noopener noreferrer">✉️ Gmail to Victoria</a>
+            <a class="btn-link" href="${escapeHtml(formatDialTelHref(shopContact.phone || '(610) 926-3406 ext. 1210'))}">📞 Dial ext. 1210</a>
+          </div>
+        </div>
+        <div class="subtile">
+          <strong>Andrew Rimby • Frontier District Commissioner</strong>
+          <div class="muted">2nd-Wednesday Roundtable Packet (${escapeHtml(rt.nextDate)}) &amp; Unit Nudges</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">
+            <a class="btn-link primary" href="${escapeHtml(V700.buildGmailComposeUrl({
+              to: commishContact.email || '',
+              subject: `[Frontier District] ${rt.nextDate} Roundtable Activities Packet`,
+              body: `Hi Andrew — here are our Frontier District Activities announcements for the ${rt.nextDate} Roundtable:\n\n${yrActs.map((a) => `• ${a.title}: ${a.targetDate || 'Date TBA'} @ ${a.venue || 'Venue TBA'}`).join('\n') || '• Schedule updates incoming.'}`,
+            }))}" target="_blank" rel="noopener noreferrer">✉️ Gmail RT Packet</a>
+            <button type="button" onclick="window.print()">🖨 Print 1-Page PDF</button>
+          </div>
+        </div>
+      </div>
     `;
 
     const procLedgerBody = `
@@ -2926,7 +3318,9 @@ function render() {
           </div>
         </div>
 
-        <div class="org-section-label">Hawk Mountain Council Closeout &amp; Binder Drawers</div>
+        <div class="org-section-label">Hawk Mountain Council Reservations, Closeout &amp; Binder Drawers</div>
+        ${drawerHtml('hmc-facility', '🏛️ Facility, Range &amp; Non-Council COI Reservation Packet (Cole ext. 1218 &amp; Abby ext. 1233)', `<span class="pill good">${facilityRequests.length} Packet(s)</span>`, facilityCoiBody)}
+        ${drawerHtml('hmc-gmail', '✉️ 1-Click Pre-Addressed Gmail &amp; Printable PDF Briefs (Abby, Cole, Victoria, Rimby)', `<span class="pill">4 Key Partners</span>`, gmailCommsBody)}
         ${drawerHtml('hmc-proc', '🏅 Scout Shop Procurement (ext. 1210) &amp; Accounting Closeout Ledger (ext. 1212)', `<span class="pill good">$${totalReceipts.toFixed(2)} Receipts</span>`, procLedgerBody)}
         ${drawerHtml('hmc-safety', '🩺 Zero-PII Council Event Health Officer &amp; Near-Miss Log (ext. 1233)', `<span class="pill">${incidents.length} Cases</span>`, safetyBody)}
         ${drawerHtml('hmc-binder', '📑 5-Section Master Council Binder Publisher (Google Docs / Drive &amp; PDF)', `<span class="pill good">Google Docs + PDF</span>`, binderBody)}
@@ -3809,6 +4203,301 @@ function render() {
       if (statusEl) statusEl.textContent = `Fieldhouse Sync notice: ${err?.message || err}`;
     }
   });
+
+  // =========================================================================
+  // v8.0.0 DELEGATES: PLAYBOOK TEMPLATES, TWO-WAY GCAL PUSH, CUSTOM COMP,
+  //                   VOICE MEMOS, GEAR LOANS, LOST & FOUND & FACILITY/COI
+  // =========================================================================
+  canvas.querySelectorAll('[data-apply-tpl]').forEach((btn) => {
+    btn.onclick = () => {
+      const actId = btn.dataset.applyTpl;
+      const sel = canvas.querySelector(`[data-tpl-sel="${CSS.escape(actId)}"]`);
+      const tplKey = sel?.value || '';
+      if (!tplKey) {
+        showBanner('Choose a Playbook Template from the dropdown first.');
+        return;
+      }
+      ensureSignedInAndSave((st) => {
+        const act = (st.activities || []).find((a) => a.id === actId);
+        if (!act) return;
+        const added = V700.applyWebPlaybookTemplate(act, tplKey);
+        showBanner(`Loaded playbook template (+${added} task(s) & Run-of-Show) onto "${escapeHtml(act.title)}" ✓`);
+      });
+    };
+  });
+
+  canvas.querySelectorAll('[data-push-gcal]').forEach((btn) => {
+    btn.onclick = () => {
+      const act = (appState.activities || []).find((a) => a.id === btn.dataset.pushGcal);
+      if (!act) return;
+      openGcalPushConfirmationModal(act);
+    };
+  });
+
+  canvas.querySelectorAll('[data-open-gymtv-comp]').forEach((btn) => {
+    btn.onclick = () => {
+      gymTvMode = 'CUSTOM_COMP';
+      gymTvActive = true;
+      render();
+    };
+  });
+
+  canvas.querySelectorAll('[data-create-cc]').forEach((btn) => {
+    btn.onclick = () => {
+      const trk = btn.dataset.createCc;
+      const title = document.getElementById(`newCcTitle_${trk}`)?.value.trim();
+      if (!title) return;
+      const rawCrit = document.getElementById(`newCcCriteria_${trk}`)?.value.trim() || 'Skill & Execution:40, Teamwork & Spirit:30, Safety & Readiness:30';
+      const criteria = rawCrit
+        .split(',')
+        .map((chunk, idx) => {
+          const [lbl, mx] = chunk.split(':').map((s) => s.trim());
+          return lbl ? { id: `c${idx + 1}`, label: lbl, maxPoints: Math.min(200, Math.max(5, Number(mx) || 25)) } : null;
+        })
+        .filter(Boolean)
+        .slice(0, 6);
+      ensureSignedInAndSave((st) => {
+        st.customCompetitions = Array.isArray(st.customCompetitions) ? st.customCompetitions : [];
+        st.customCompetitions.unshift({
+          id: `cc-${Date.now()}`,
+          title,
+          track: trk,
+          linkedActivityId: '',
+          criteria: criteria.length ? criteria : [
+            { id: 'c1', label: 'Skill & Execution', maxPoints: 40 },
+            { id: 'c2', label: 'Teamwork & Spirit', maxPoints: 30 },
+            { id: 'c3', label: 'Safety & Readiness', maxPoints: 30 },
+          ],
+          entries: [],
+        });
+      });
+    };
+  });
+
+  canvas.querySelectorAll('[data-save-cc-entry]').forEach((btn) => {
+    btn.onclick = () => {
+      const compId = btn.dataset.saveCcEntry;
+      const unitLabel = document.getElementById(`ccUnit_${compId}`)?.value.trim() || 'Unit';
+      const teamOrDenName = document.getElementById(`ccTeam_${compId}`)?.value.trim();
+      if (!teamOrDenName) return;
+      const scoresByCriterionId = {};
+      canvas.querySelectorAll(`[data-cc-score="${CSS.escape(compId)}"]`).forEach((inp) => {
+        scoresByCriterionId[inp.dataset.ccCrit] = Math.max(0, Number(inp.value) || 0);
+      });
+      ensureSignedInAndSave((st) => {
+        st.customCompetitions = (st.customCompetitions || []).map((c) => {
+          if (c.id !== compId) return c;
+          const rest = (c.entries || []).filter(
+            (e) => !(String(e.unitLabel || '').toLowerCase() === unitLabel.toLowerCase() && String(e.teamOrDenName || '').toLowerCase() === teamOrDenName.toLowerCase())
+          );
+          rest.push({
+            id: `ce-${Date.now()}`,
+            unitLabel,
+            teamOrDenName,
+            scoresByCriterionId,
+            judgeNotes: '',
+          });
+          return { ...c, entries: rest };
+        });
+      });
+    };
+  });
+
+  canvas.querySelectorAll('[data-merge-cc-qr]').forEach((btn) => {
+    btn.onclick = () => {
+      const compId = btn.dataset.mergeCcQr;
+      const rawQr = document.getElementById(`ccQrInput_${compId}`)?.value.trim();
+      if (!rawQr) return;
+      ensureSignedInAndSave((st) => {
+        st.customCompetitions = (st.customCompetitions || []).map((c) => {
+          if (c.id !== compId) return c;
+          return V700.mergeWebCustomCompQr(c, rawQr) || c;
+        });
+      });
+    };
+  });
+
+  canvas.querySelectorAll('[data-del-cc]').forEach((btn) => {
+    btn.onclick = () => {
+      const compId = btn.dataset.delCc;
+      ensureSignedInAndSave((st) => {
+        st.customCompetitions = (st.customCompetitions || []).filter((c) => c.id !== compId);
+      });
+    };
+  });
+
+  onId('speakDistrictBriefingBtn', () => {
+    speakBrowserPa(V700.buildWebChairAudioBriefing(appState, rt));
+  });
+
+  canvas.querySelectorAll('[data-open-voice-memo]').forEach((btn) => {
+    btn.onclick = () => openVoiceMemoModal();
+  });
+
+  canvas.querySelectorAll('[data-del-vm]').forEach((btn) => {
+    btn.onclick = () => {
+      const vmId = btn.dataset.delVm;
+      ensureSignedInAndSave((st) => {
+        st.voiceFieldMemos = (st.voiceFieldMemos || []).filter((m) => m.id !== vmId);
+      });
+    };
+  });
+
+  onId('addGearLoanBtn', () => {
+    const gearName = document.getElementById('glGearName')?.value.trim();
+    const borrowerUnit = document.getElementById('glUnit')?.value.trim();
+    if (!gearName || !borrowerUnit) return;
+    const borrowerContactName = document.getElementById('glContact')?.value.trim() || '';
+    const borrowerPhone = document.getElementById('glPhone')?.value.trim() || '';
+    const dueBackDate = document.getElementById('glDueDate')?.value || '';
+    ensureSignedInAndSave((st) => {
+      st.gearLoans = Array.isArray(st.gearLoans) ? st.gearLoans : [];
+      st.gearLoans.unshift({
+        id: `gl-${Date.now()}`,
+        gearName,
+        borrowerUnit,
+        borrowerContactName,
+        borrowerPhone,
+        borrowerEmail: '',
+        checkoutDate: new Date().toISOString().slice(0, 10),
+        dueBackDate,
+        returnedDate: '',
+        conditionNotes: '',
+        photoDataUrl: '',
+      });
+    });
+  });
+
+  canvas.querySelectorAll('[data-toggle-loan]').forEach((btn) => {
+    btn.onclick = () => {
+      const id = btn.dataset.toggleLoan;
+      const todayStr = new Date().toISOString().slice(0, 10);
+      ensureSignedInAndSave((st) => {
+        st.gearLoans = (st.gearLoans || []).map((g) =>
+          g.id === id ? { ...g, returnedDate: g.returnedDate ? '' : todayStr } : g
+        );
+      });
+    };
+  });
+
+  canvas.querySelectorAll('[data-del-loan]').forEach((btn) => {
+    btn.onclick = () => {
+      const id = btn.dataset.delLoan;
+      ensureSignedInAndSave((st) => {
+        st.gearLoans = (st.gearLoans || []).filter((g) => g.id !== id);
+      });
+    };
+  });
+
+  onId('addLostFoundBtn', async () => {
+    const description = document.getElementById('lfDesc')?.value.trim();
+    if (!description) return;
+    const foundAtZone = document.getElementById('lfZone')?.value.trim() || 'Station Bay';
+    const pickupLocation = document.getElementById('lfPickup')?.value.trim() || 'HQ Check-In Canopy';
+    const file = document.getElementById('lfPhotoFile')?.files?.[0] || null;
+    const photoDataUrl = file ? await V700.compressImageFileToLostFoundDataUrl(file) : '';
+    ensureSignedInAndSave((st) => {
+      st.lostAndFoundItems = Array.isArray(st.lostAndFoundItems) ? st.lostAndFoundItems : [];
+      const nextNum = st.lostAndFoundItems.length + 1;
+      st.lostAndFoundItems.unshift({
+        id: `lf-${Date.now()}`,
+        itemCode: `LF-${String(nextNum).padStart(2, '0')}`,
+        activityId: st.publicEventBoard?.focusedActivityId || '',
+        description,
+        foundAtZone,
+        pickupLocation,
+        claimedByUnit: '',
+        isClaimed: false,
+        photoDataUrl,
+      });
+    });
+  });
+
+  canvas.querySelectorAll('[data-toggle-lf]').forEach((btn) => {
+    btn.onclick = () => {
+      const id = btn.dataset.toggleLf;
+      ensureSignedInAndSave((st) => {
+        st.lostAndFoundItems = (st.lostAndFoundItems || []).map((x) =>
+          x.id === id ? { ...x, isClaimed: !x.isClaimed } : x
+        );
+      });
+    };
+  });
+
+  canvas.querySelectorAll('[data-del-lf]').forEach((btn) => {
+    btn.onclick = () => {
+      const id = btn.dataset.delLf;
+      ensureSignedInAndSave((st) => {
+        st.lostAndFoundItems = (st.lostAndFoundItems || []).filter((x) => x.id !== id);
+      });
+    };
+  });
+
+  const facActSel = document.getElementById('facActSelect');
+  if (facActSel) {
+    facActSel.onchange = () => {
+      const linked = (appState.activities || []).find((a) => a.id === facActSel.value);
+      if (linked) {
+        const dtInp = document.getElementById('facDate');
+        const holderInp = document.getElementById('facHolder');
+        if (dtInp && linked.targetDate) dtInp.value = linked.targetDate;
+        if (holderInp && !holderInp.value && linked.venue) holderInp.value = linked.venue;
+      }
+    };
+  }
+
+  onId('addFacilityReqBtn', () => {
+    const facilityOrHolderName = document.getElementById('facHolder')?.value.trim();
+    if (!facilityOrHolderName) return;
+    const requestKind = document.getElementById('facKind')?.value || 'HMSR_CAMP_FACILITY';
+    const actId = document.getElementById('facActSelect')?.value || '';
+    const linked = (appState.activities || []).find((a) => a.id === actId);
+    const eventDate = document.getElementById('facDate')?.value || linked?.targetDate || '';
+    const rangesAndAreas = document.getElementById('facAreas')?.value.trim() || '';
+    const estimatedHeadcount = Math.max(5, Number(document.getElementById('facHeadcount')?.value) || 60);
+    const holderAddress = document.getElementById('facAddress')?.value.trim() || '';
+    const setupWindow = document.getElementById('facWindow')?.value.trim() || '7:00 AM – 3:00 PM';
+    const stcaOrRangeLead = document.getElementById('facLead')?.value.trim() || '';
+    ensureSignedInAndSave((st) => {
+      st.facilityRequests = Array.isArray(st.facilityRequests) ? st.facilityRequests : [];
+      st.facilityRequests.unshift({
+        id: `fac-${Date.now()}`,
+        activityId: actId,
+        activityTitle: linked?.title || '',
+        eventDate,
+        requestKind,
+        facilityOrHolderName,
+        holderAddress,
+        setupWindow,
+        rangesAndAreas,
+        estimatedHeadcount,
+        stcaOrRangeLead,
+        status: 'DRAFT',
+        notes: '',
+      });
+    });
+  });
+
+  canvas.querySelectorAll('[data-cycle-fac]').forEach((btn) => {
+    btn.onclick = () => {
+      const id = btn.dataset.cycleFac;
+      const order = ['DRAFT', 'SENT_TO_COLE_ABBY', 'CONFIRMED'];
+      ensureSignedInAndSave((st) => {
+        st.facilityRequests = (st.facilityRequests || []).map((r) =>
+          r.id === id ? { ...r, status: order[(order.indexOf(r.status) + 1) % order.length] } : r
+        );
+      });
+    };
+  });
+
+  canvas.querySelectorAll('[data-del-fac]').forEach((btn) => {
+    btn.onclick = () => {
+      const id = btn.dataset.delFac;
+      ensureSignedInAndSave((st) => {
+        st.facilityRequests = (st.facilityRequests || []).filter((r) => r.id !== id);
+      });
+    };
+  });
 }
 
 // Wire top navigation and CSV dialog
@@ -3894,12 +4583,16 @@ document.getElementById('applyCsvBtn').onclick = () => {
 };
 
 // =========================================================================
-// v7.2.0 GOOGLE CALENDAR SYNC, MANUAL ADD EVENT & CLEAR ALL EVENTS MODALS
+// v7.2.0 / v8.0.0 GOOGLE CALENDAR TWO-WAY SYNC, VOICE MEMOS & ADD EVENT
 // =========================================================================
 const gcalDialog = document.getElementById('gcalSyncDialog');
+const gcalPushConfirmDialog = document.getElementById('gcalPushConfirmDialog');
+const voiceMemoDialog = document.getElementById('voiceMemoDialog');
 const addEventDialog = document.getElementById('addEventDialog');
 const clearEventsDialog = document.getElementById('clearEventsDialog');
 
+let pendingGcalPushActId = '';
+let activeWebSpeechRecognizer = null;
 let gcalFetchedEvents = [];
 let gcalSelectedUids = new Set();
 let gcalTrackByUid = new Map();
@@ -3909,6 +4602,149 @@ function defaultTrackForActiveTab() {
   if (activeTab === 'DAY_CAMP') return 'DAY_CAMP';
   return 'CUB_SCOUTS';
 }
+
+function openGcalPushConfirmationModal(act) {
+  if (!act) return;
+  pendingGcalPushActId = act.id;
+  const noticeEl = document.getElementById('gcalPushResultNotice');
+  if (noticeEl) noticeEl.style.display = 'none';
+  const fallbackLink = document.getElementById('gcalPushFallbackWebLink');
+  if (fallbackLink) fallbackLink.href = buildGoogleCalendarUrl(act);
+
+  const isUpdate = Boolean(act.webGoogleCalendarEventId);
+  const titleEl = document.getElementById('gcalPushConfirmTitle');
+  if (titleEl) {
+    titleEl.textContent = isUpdate
+      ? '📅 Confirm Google Calendar Event Update'
+      : '📅 Confirm New Google Calendar Event Creation';
+  }
+  const confirmBtn = document.getElementById('confirmGcalPushBtn');
+  if (confirmBtn) {
+    confirmBtn.disabled = !/^\d{4}-\d{2}-\d{2}$/.test(act.targetDate || '');
+    confirmBtn.textContent = isUpdate ? 'Confirm & Update 1 Event' : 'Confirm & Create 1 Event';
+  }
+  const summaryEl = document.getElementById('gcalPushConfirmSummary');
+  if (summaryEl) {
+    summaryEl.textContent = /^\d{4}-\d{2}-\d{2}$/.test(act.targetDate || '')
+      ? `Action: ${isUpdate ? 'Update existing event' : 'Create new all-day event'} in your Google Calendar (${act.webGoogleCalendarId || 'Primary Calendar'}).\nTarget Event: "${act.title}"\nDate: ${act.targetDate}${act.venue ? ` • Venue: ${act.venue}` : ''}\nReminders: -14 days and -2 days popup alerts\nAffected Items: 1 calendar event.`
+      : `Set a Target Date (YYYY-MM-DD) on "${act.title}" first, or click "Open Google Calendar Template" below.`;
+  }
+  gcalPushConfirmDialog?.showModal();
+}
+
+document.getElementById('closeGcalPushTopBtn').onclick = () => gcalPushConfirmDialog?.close();
+document.getElementById('cancelGcalPushBtn').onclick = () => gcalPushConfirmDialog?.close();
+document.getElementById('confirmGcalPushBtn').onclick = async () => {
+  const act = (appState.activities || []).find((a) => a.id === pendingGcalPushActId);
+  if (!act) return;
+  const noticeEl = document.getElementById('gcalPushResultNotice');
+  if (noticeEl) {
+    noticeEl.style.display = 'flex';
+    noticeEl.textContent = 'Authorizing with Google Identity Services & writing to Google Calendar...';
+  }
+  try {
+    const res = await V700.pushOrUpdateGoogleCalendarEvent(
+      mapsServerConfig?.googleClientId || '',
+      act,
+      act.webGoogleCalendarId || 'primary'
+    );
+    gcalPushConfirmDialog?.close();
+    await ensureSignedInAndSave((st) => {
+      const target = (st.activities || []).find((x) => x.id === act.id);
+      if (target) {
+        target.webGoogleCalendarEventId = res.eventId;
+        target.webGoogleCalendarId = res.calendarId;
+        target.googleCalendarEventId = target.googleCalendarEventId || res.iCalUID;
+      }
+    });
+    showBanner(
+      `${res.mode === 'UPDATED' ? 'Updated' : 'Created'} "${escapeHtml(act.title)}" on your Google Calendar ✓${res.htmlLink ? ` <a class="btn-link primary" href="${escapeHtml(res.htmlLink)}" target="_blank" rel="noopener noreferrer">View Event</a>` : ''}`
+    );
+  } catch (err) {
+    const msg = String(err?.message || err);
+    if (noticeEl) {
+      noticeEl.style.display = 'flex';
+      if (msg.includes('GOOGLE_CLIENT_ID_MISSING')) {
+        noticeEl.innerHTML = `<span><strong>Direct Calendar API Note:</strong> Your Pixel phone pushes directly to your on-device Google Calendar with zero setup! On Web HQ, either configure <code>GOOGLE_CLIENT_ID</code> or click <strong>Open Google Calendar Template</strong> below to save this event in 1 click.</span>`;
+      } else {
+        noticeEl.textContent = `Google Calendar write notice: ${msg}`;
+      }
+    }
+  }
+};
+
+function openVoiceMemoModal() {
+  const actSel = document.getElementById('vmActivitySelect');
+  const yrActs = (appState.activities || []).filter((a) => a.cycleYear === (appState.selectedCycleYear || 2027));
+  if (actSel) {
+    actSel.innerHTML = yrActs.length
+      ? yrActs.map((a) => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.title)}</option>`).join('')
+      : '<option value="">(No events yet — saves to Action Items)</option>';
+  }
+  const txt = document.getElementById('vmTranscriptInput');
+  if (txt) txt.value = '';
+  voiceMemoDialog?.showModal();
+}
+
+document.getElementById('voiceMemoTopBtn').onclick = () => openVoiceMemoModal();
+document.getElementById('chairBriefingTopBtn').onclick = () => {
+  const rt = computeSecondWednesdaySchedule();
+  const speech = V700.buildWebChairAudioBriefing(appState, rt);
+  speakBrowserPa(speech);
+  showBanner(`🔊 Speaking 20s Chair Briefing: "${escapeHtml(speech)}"`);
+};
+document.getElementById('closeVoiceMemoBtn').onclick = () => voiceMemoDialog?.close();
+document.getElementById('cancelVoiceMemoBtn').onclick = () => voiceMemoDialog?.close();
+document.getElementById('vmStartMicBtn').onclick = () => {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const micBtn = document.getElementById('vmStartMicBtn');
+  const txt = document.getElementById('vmTranscriptInput');
+  if (!SR) {
+    showBanner('Browser speech recognition is not supported in this browser — type your note or dictate from your Pixel / Pixel Watch 4.');
+    return;
+  }
+  try {
+    if (activeWebSpeechRecognizer) {
+      activeWebSpeechRecognizer.stop();
+      activeWebSpeechRecognizer = null;
+    }
+    const rec = new SR();
+    rec.lang = 'en-US';
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    if (micBtn) micBtn.textContent = '🎙️ Listening...';
+    rec.onresult = (ev) => {
+      const spoken = ev.results?.[0]?.[0]?.transcript || '';
+      if (txt && spoken) {
+        txt.value = txt.value ? `${txt.value} ${spoken}`.trim() : spoken.trim();
+      }
+    };
+    rec.onend = () => {
+      if (micBtn) micBtn.textContent = '🎙️ Start Dictation';
+      activeWebSpeechRecognizer = null;
+    };
+    rec.onerror = () => {
+      if (micBtn) micBtn.textContent = '🎙️ Start Dictation';
+      activeWebSpeechRecognizer = null;
+    };
+    activeWebSpeechRecognizer = rec;
+    rec.start();
+  } catch {
+    if (micBtn) micBtn.textContent = '🎙️ Start Dictation';
+  }
+};
+document.getElementById('saveVoiceMemoBtn').onclick = () => {
+  const transcript = document.getElementById('vmTranscriptInput')?.value.trim();
+  if (!transcript) return;
+  const bucket = document.getElementById('vmBucketSelect')?.value || 'ACTION_ITEM';
+  const linkedActId = document.getElementById('vmActivitySelect')?.value || '';
+  const rt = computeSecondWednesdaySchedule();
+  voiceMemoDialog?.close();
+  ensureSignedInAndSave((st) => {
+    const msg = V700.fileWebVoiceMemoIntoState(st, transcript, bucket, activeTab, linkedActId, rt.nextDate);
+    showBanner(escapeHtml(msg));
+  });
+};
 
 function renderGcalEventChecklist() {
   const kw = (document.getElementById('gcalKeywordInput')?.value || '').trim().toLowerCase();
@@ -3987,6 +4823,8 @@ function openAddEventModal() {
   if (dateInp) dateInp.value = '';
   const venueInp = document.getElementById('addEvVenue');
   if (venueInp) venueInp.value = '';
+  const tplSel = document.getElementById('addEvTemplate');
+  if (tplSel) tplSel.value = '';
   addEventDialog?.showModal();
 }
 
@@ -4019,7 +4857,7 @@ document.getElementById('gcalOauthConnectBtn').onclick = async () => {
   const statusEl = document.getElementById('gcalStatusText');
   const clientId = mapsServerConfig?.googleClientId || '';
   if (alertEl) alertEl.style.display = 'none';
-  if (statusEl) statusEl.textContent = 'Authorizing read-only Google Calendar access...';
+  if (statusEl) statusEl.textContent = 'Authorizing Google Calendar access...';
   try {
     const calendars = await V700.listUserGoogleCalendars(clientId);
     if (calSel && calendars.length > 0) {
@@ -4107,15 +4945,16 @@ document.getElementById('confirmAddEventBtn').onclick = () => {
   const targetDate = document.getElementById('addEvDate')?.value || '';
   const seasonLabel = document.getElementById('addEvSeason')?.value || 'Fall';
   const venue = document.getElementById('addEvVenue')?.value.trim() || '';
+  const tplKey = document.getElementById('addEvTemplate')?.value || '';
   const cycleYear = /^\d{4}-\d{2}-\d{2}$/.test(targetDate) ? Number(targetDate.slice(0, 4)) : (appState.selectedCycleYear || 2027);
   addEventDialog.close();
   ensureSignedInAndSave((st) => {
     st.activities = Array.isArray(st.activities) ? st.activities : [];
-    st.activities.push({
+    const newAct = {
       id: `custom-${Date.now()}`,
       title,
       track,
-      categoryKey: 'CUSTOM',
+      categoryKey: tplKey || 'CUSTOM',
       cycleYear,
       seasonLabel,
       targetDate,
@@ -4138,13 +4977,19 @@ document.getElementById('confirmAddEventBtn').onclick = () => {
       aarFix: '',
       aarNotes: '',
       googleCalendarEventId: '',
+      webGoogleCalendarEventId: '',
+      webGoogleCalendarId: 'primary',
       unitParticipation: {},
       runOfShow: [],
       checklist: [
         { id: `c1-${Date.now()}`, title: 'Submit date ≥18m ahead w/ Council Activities Committee', done: false },
         { id: `c2-${Date.now()}`, title: 'Assign Support Team Lead & verify venue COI', done: false },
       ],
-    });
+    };
+    if (tplKey) {
+      V700.applyWebPlaybookTemplate(newAct, tplKey);
+    }
+    st.activities.push(newAct);
     st.selectedCycleYear = cycleYear;
     if (['CUB_SCOUTS', 'SCOUTS_BSA', 'DAY_CAMP'].includes(track)) {
       activeTab = track;

@@ -335,7 +335,53 @@ object V500CommandSuite {
             }
         })
 
-        return root.toString().take(78_500)
+        // v8.0.0 Custom Competition Standings & Zero-PII Event-Day Lost & Found Board
+        root.put("customCompetitions", JSONArray().apply {
+            state.customCompetitions.take(4).forEach { comp ->
+                val standings = V800CommandSuite.computeCustomCompetitionStandings(comp)
+                put(JSONObject().apply {
+                    put("title", comp.title)
+                    put("maxPoints", comp.maxPossiblePoints)
+                    put("standings", JSONArray().apply {
+                        standings.take(10).forEach { st ->
+                            put(JSONObject().apply {
+                                put("rank", st.rank)
+                                put("unitLabel", st.unitLabel)
+                                put("teamOrDenName", st.teamOrDenName)
+                                put("totalPoints", st.totalPoints)
+                                put("breakdown", st.breakdownSummary)
+                            })
+                        }
+                    })
+                })
+            }
+        })
+
+        root.put("lostAndFound", JSONArray().apply {
+            state.lostAndFoundItems.take(6).forEach { lf ->
+                put(JSONObject().apply {
+                    put("itemCode", lf.itemCode)
+                    put("description", lf.description)
+                    put("foundAtZone", lf.foundAtZone)
+                    put("pickupLocation", lf.pickupLocation)
+                    put("isClaimed", lf.isClaimed)
+                    put("claimedByUnit", lf.claimedByUnit)
+                    if (lf.photoDataUrl.length in 20..8_500) {
+                        put("photoDataUrl", lf.photoDataUrl)
+                    }
+                })
+            }
+        })
+
+        val serialized = root.toString()
+        if (serialized.length <= 78_500) return serialized
+        // Strip photo thumbnails if total boardJson approaches Firestore 80KB cap so JSON always stays valid
+        root.optJSONArray("lostAndFound")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                arr.optJSONObject(i)?.remove("photoDataUrl")
+            }
+        }
+        return root.toString()
     }
 
     // =========================================================================
@@ -612,11 +658,7 @@ object V500CommandSuite {
         sourceActivity: DistrictActivity,
     ): Pair<ActivitiesHubState, DistrictActivity> {
         val nextYear = sourceActivity.cycleYear + 1
-        val ensuredList = if (state.activities.any { it.cycleYear == nextYear }) {
-            state.activities
-        } else {
-            state.activities + ActivitiesSeedAndCodecFallback.buildFallbackYearStubs(state, nextYear)
-        }
+        val ensuredList = state.activities
 
         val aarFixTasks = sourceActivity.aarFix
             .lines()
@@ -631,8 +673,7 @@ object V500CommandSuite {
             }
 
         val existingTarget = ensuredList.firstOrNull {
-            it.cycleYear == nextYear && it.categoryKey == sourceActivity.categoryKey &&
-                (sourceActivity.categoryKey != "CUSTOM" || it.title.equals(sourceActivity.title, ignoreCase = true))
+            it.cycleYear == nextYear && it.title.equals(sourceActivity.title, ignoreCase = true)
         }
 
         val carriedRos = sourceActivity.runOfShow.map { it.copy(done = false) }
@@ -674,6 +715,8 @@ object V500CommandSuite {
                 aarKeep = "",
                 aarFix = "",
                 aarNotes = "Carried forward from ${sourceActivity.cycleYear}",
+                googleCalendarEventId = "",
+                deviceCalendarEventId = 0L,
             )
         }
 
@@ -687,42 +730,5 @@ object V500CommandSuite {
             selectedCycleYear = nextYear,
             activities = finalActivities,
         ) to updatedTarget
-    }
-}
-
-private object ActivitiesSeedAndCodecFallback {
-    fun buildFallbackYearStubs(state: ActivitiesHubState, targetYear: Int): List<DistrictActivity> {
-        val templateYear = state.activities.map { it.cycleYear }.minOrNull() ?: state.selectedCycleYear
-        return state.activities
-            .filter { it.cycleYear == templateYear && it.categoryKey != "CUSTOM" }
-            .map { base ->
-                base.copy(
-                    id = "${base.id.substringBeforeLast('-')}-$targetYear",
-                    cycleYear = targetYear,
-                    targetDate = "",
-                    dateLockStatus = if (base.track == ActivityTrack.DAY_CAMP) {
-                        DateLockStatus.DAY_CAMP_COUNCIL
-                    } else {
-                        DateLockStatus.NEEDS_DATE
-                    },
-                    councilSubmittedDate = "",
-                    venue = "",
-                    registrationUrl = "",
-                    promoStage = PromoStage.NOT_STARTED,
-                    checkedInUnits = 0,
-                    checkedInYouth = 0,
-                    checkedInAdults = 0,
-                    budgetIncome = 0.0,
-                    budgetExpenses = 0.0,
-                    budgetNotes = "",
-                    unitParticipation = emptyMap(),
-                    safePreflightChecks = emptyList(),
-                    checklist = base.checklist.map { it.copy(done = false) },
-                    runOfShow = base.runOfShow.map { it.copy(done = false) },
-                    aarKeep = "",
-                    aarFix = "",
-                    aarNotes = "",
-                )
-            }
     }
 }
