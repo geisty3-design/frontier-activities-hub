@@ -47,6 +47,7 @@ import java.time.LocalDate
 @Composable
 fun V800GoogleCalendarPushDialog(
     activity: DistrictActivity,
+    routing: OrgCalendarRoutingConfig = OrgCalendarRoutingConfig(),
     onDismiss: () -> Unit,
     onActivityUpdated: (DistrictActivity, String) -> Unit,
 ) {
@@ -71,18 +72,21 @@ fun V800GoogleCalendarPushDialog(
         }
     }
 
-    LaunchedEffect(hasWritePerm) {
+    LaunchedEffect(hasWritePerm, activity.track, routing) {
         if (hasWritePerm) {
             val loaded = withContext(Dispatchers.IO) {
                 GoogleCalendarSyncHelper.listWritableDeviceCalendars(context)
             }
             calendars = loaded
-            val preferred = loaded.firstOrNull { it.accountType == "com.google" && it.isPrimary }
-                ?: loaded.firstOrNull { it.accountType == "com.google" }
-                ?: loaded.firstOrNull()
-            selectedCalId = preferred?.id ?: 0L
+            selectedCalId = GoogleCalendarSyncHelper.resolveRoutedCalendarId(
+                track = activity.track,
+                routing = routing,
+                writableCalendars = loaded,
+            )
         }
     }
+
+    val mappedCalId = routing.deviceCalIdForTrack(activity.track)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -95,6 +99,13 @@ fun V800GoogleCalendarPushDialog(
                     fontWeight = FontWeight.Bold,
                     color = Copper400,
                 )
+                if (mappedCalId > 0L) {
+                    Text(
+                        text = "✓ Per-Org Route Active (${ActivityTrack.label(activity.track)} → ${routing.calLabelForTrack(activity.track).ifBlank { "Mapped Calendar" }})",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = EmeraldAccent,
+                    )
+                }
                 if (activity.targetDate.isBlank()) {
                     Text(
                         text = "Enter a YYYY-MM-DD Target Date on this event first to push directly, or open the Google Calendar app below.",

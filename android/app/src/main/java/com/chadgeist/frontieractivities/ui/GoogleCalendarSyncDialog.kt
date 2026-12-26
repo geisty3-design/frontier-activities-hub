@@ -137,6 +137,7 @@ fun GoogleCalendarSyncDialog(
                     keywordFilter = keywordFilter,
                     fallbackTrack = defaultTrack,
                     maxEvents = 200,
+                    routing = state.orgCalendarRouting,
                 )
                 Triple(cals, validIds, evs)
             }

@@ -1061,40 +1061,56 @@ fun ActivitiesTab(
         }
     }
 
-    // Zero-PII Black Pug / Tentaroo CSV Attendance Importer Dialog
+    // Zero-PII Black Pug / Tentaroo CSV "Delta Diff" Attendance Importer Dialog (Wave 2 v10.0.0)
     if (showCsvImporterDialog) {
+        val csvIoScope = rememberCoroutineScope()
         var targetActId by remember(yearActivities) {
             mutableStateOf(yearActivities.firstOrNull()?.id.orEmpty())
         }
+        var rawCsvBuffer by remember { mutableStateOf("") }
         var pastedCsv by remember { mutableStateOf("") }
-        var parsedOutcome by remember { mutableStateOf<ZeroPiiCsvOutcome?>(null) }
+        var deltaReport by remember { mutableStateOf<CsvDeltaDiffReport?>(null) }
+
+        LaunchedEffect(rawCsvBuffer, targetActId) {
+            if (rawCsvBuffer.isNotBlank() && targetActId.isNotBlank()) {
+                deltaReport = withContext(Dispatchers.IO) {
+                    V1000CommandSuite.computeCsvDeltaDiff(state, targetActId, rawCsvBuffer)
+                }
+            } else {
+                deltaReport = null
+            }
+        }
 
         val csvFilePicker = rememberLauncherForActivityResult(
             contract = ActivityResultContracts.OpenDocument()
         ) { uri ->
             if (uri != null) {
-                runCatching {
-                    val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                    if (!raw.isNullOrBlank()) {
-                        parsedOutcome = V300FieldSuite.parseZeroPiiRegistrationCsv(raw)
-                        pastedCsv = ""
+                csvIoScope.launch {
+                    val loaded = withContext(Dispatchers.IO) {
+                        runCatching {
+                            context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                        }.getOrNull()
                     }
-                }.onFailure {
-                    onShowToast("Could not read CSV file")
+                    if (!loaded.isNullOrBlank()) {
+                        pastedCsv = ""
+                        rawCsvBuffer = loaded
+                    } else {
+                        onShowToast("Could not read CSV file")
+                    }
                 }
             }
         }
 
         AlertDialog(
             onDismissRequest = { showCsvImporterDialog = false },
-            title = { Text("Zero-PII Council CSV Importer") },
+            title = { Text("Black Pug CSV Delta Diff Importer") },
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(
-                        text = "Drop a Black Pug or Tentaroo registration CSV. Youth names, DOBs & addresses are discarded in RAM — only Frontier Pack/Troop numbers, headcount totals & anonymous dietary/accessibility flags are saved.",
+                        text = "Drop a Friday-night Black Pug or Tentaroo registration CSV. Youth names, DOBs & addresses are discarded in RAM — diffs newly registered Packs/Troops, headcount jumps & new anonymous dietary flags.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1118,21 +1134,22 @@ fun ActivitiesTab(
                         },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("Pick Registration .CSV File")
+                        Text("📂 Pick Fresh Registration .CSV File")
                     }
                     OutlinedTextField(
                         value = pastedCsv,
                         onValueChange = {
                             pastedCsv = it
-                            parsedOutcome = if (it.isNotBlank()) V300FieldSuite.parseZeroPiiRegistrationCsv(it) else null
+                            rawCsvBuffer = it
                         },
                         label = { Text("Or paste CSV rows here (scrubbed in RAM)") },
                         minLines = 3,
                         maxLines = 5,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    val preview = parsedOutcome
+                    val preview = deltaReport
                     if (preview != null) {
+                        val snap = preview.snapshotToSave
                         Surface(
                             shape = RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -1143,19 +1160,52 @@ fun ActivitiesTab(
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 Text(
-                                    text = "Zero-PII Preview: ${preview.units.size} Unit(s) • ${preview.youthCount} Youth • ${preview.adultCount} Adults",
+                                    text = "Compared vs. ${preview.comparedAgainstLabel}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                val ySign = if (preview.youthDelta >= 0) "+${preview.youthDelta}" else "${preview.youthDelta}"
+                                val aSign = if (preview.adultDelta >= 0) "+${preview.adultDelta}" else "${preview.adultDelta}"
+                                Text(
+                                    text = "${snap.units.size} Unit(s) • ${snap.youthCount} Youth ($ySign) • ${snap.adultCount} Adults ($aSign)",
                                     style = MaterialTheme.typography.labelLarge,
                                     color = EmeraldAccent,
                                 )
-                                if (preview.units.isNotEmpty()) {
+                                if (preview.newlyAddedUnits.isNotEmpty()) {
                                     Text(
-                                        text = "Units: ${preview.units.joinToString(", ")}",
+                                        text = "🆕 Newly Registered: ${preview.newlyAddedUnits.joinToString(", ")}",
                                         style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = EmeraldAccent,
                                     )
                                 }
-                                if (preview.dietarySummary.isNotBlank()) {
+                                if (preview.headcountChanges.isNotEmpty()) {
                                     Text(
-                                        text = "Dietary/Access Flags: ${preview.dietarySummary}",
+                                        text = "📈 Headcount Shifts: " + preview.headcountChanges.joinToString(", ") { ch ->
+                                            val dStr = if (ch.delta >= 0) "+${ch.delta}" else "${ch.delta}"
+                                            "${ch.unitLabel} (${ch.previousCount}→${ch.newCount}, $dStr)"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Copper400,
+                                    )
+                                }
+                                if (preview.removedUnits.isNotEmpty()) {
+                                    Text(
+                                        text = "⚠️ Not in New CSV: ${preview.removedUnits.joinToString(", ")}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                }
+                                if (preview.newOrIncreasedDietaryFlags.isNotEmpty()) {
+                                    Text(
+                                        text = "🥗 New Dietary/Access Flags: " + preview.newOrIncreasedDietaryFlags.entries.joinToString(", ") { "+${it.value} ${it.key}" },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Copper400,
+                                    )
+                                } else if (snap.dietarySummary.isNotBlank()) {
+                                    Text(
+                                        text = "Dietary/Access Flags: ${snap.dietarySummary}",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = Copper400,
                                     )
@@ -1167,16 +1217,16 @@ fun ActivitiesTab(
             },
             confirmButton = {
                 Button(
-                    enabled = parsedOutcome != null && targetActId.isNotBlank(),
+                    enabled = deltaReport != null && targetActId.isNotBlank(),
                     onClick = {
-                        val outcome = parsedOutcome ?: return@Button
-                        val nextState = V300FieldSuite.applyCsvOutcomeToState(state, targetActId, outcome)
+                        val rep = deltaReport ?: return@Button
+                        val nextState = V1000CommandSuite.applyCsvDeltaToState(state, rep)
                         onUpdateState(nextState)
                         showCsvImporterDialog = false
-                        onShowToast("Imported ${outcome.units.size} unit(s), ${outcome.youthCount} youth & ${outcome.adultCount} adults (Zero PII)")
+                        onShowToast("Merged CSV Delta: ${rep.snapshotToSave.units.size} unit(s), ${rep.newYouthCount}Y / ${rep.newAdultCount}A (Zero PII)")
                     },
                 ) {
-                    Text("Apply Zero-PII Counts")
+                    Text("Merge Delta & Save Baseline")
                 }
             },
             dismissButton = {
@@ -1937,6 +1987,7 @@ private fun ActivityPlaybookSheetContent(
                 if (showGcalPushDialog) {
                     V800GoogleCalendarPushDialog(
                         activity = activity,
+                        routing = state.orgCalendarRouting,
                         onDismiss = { showGcalPushDialog = false },
                         onActivityUpdated = { updated, msg ->
                             onUpdateActivity(updated)

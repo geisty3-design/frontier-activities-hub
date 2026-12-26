@@ -142,7 +142,9 @@ object PhoneWearSyncManager {
         })
 
         root.put("activities", JSONArray().apply {
+            val depositByActId = state.gateDeposits.associateBy { it.activityId }
             yearActs.take(20).forEach { act ->
+                val env = depositByActId[act.id]
                 put(JSONObject().apply {
                     put("id", act.id)
                     put("title", act.title)
@@ -152,6 +154,9 @@ object PhoneWearSyncManager {
                     put("dateLockStatus", act.dateLockStatus)
                     put("checkedInYouth", act.checkedInYouth)
                     put("checkedInAdults", act.checkedInAdults)
+                    put("walkInYouthCount", env?.walkInYouthCount ?: 0)
+                    put("walkInAdultCount", env?.walkInAdultCount ?: 0)
+                    put("envelopeDepositDollars", env?.totalEnvelopeDeposit ?: 0.0)
                     put("runOfShow", JSONArray().apply {
                         act.runOfShow.take(16).forEach { blk ->
                             put(JSONObject().apply {
@@ -608,6 +613,19 @@ object PhoneWearSyncManager {
                     updatedState = state.copy(customCompetitions = nextComps),
                     stateChanged = true,
                     summaryLabel = "Scored ${targetComp.title}: $matchedSummary (Watch 4)",
+                )
+            }
+
+            "ADJUST_WALK_IN_TALLY" -> {
+                val actId = obj.optString("activityId", "")
+                val yDelta = obj.optInt("youthDelta", 0)
+                val aDelta = obj.optInt("adultDelta", 0)
+                val (nextState, msg) = com.chadgeist.frontieractivities.util.V1000CommandSuite
+                    .applyWristWalkInDelta(state, actId, yDelta, aDelta)
+                WatchCommandOutcome(
+                    updatedState = nextState,
+                    stateChanged = nextState != state,
+                    summaryLabel = "$msg (Watch 4)",
                 )
             }
 

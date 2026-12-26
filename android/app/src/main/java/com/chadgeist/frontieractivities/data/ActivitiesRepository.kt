@@ -1158,6 +1158,77 @@ object ActivitiesSeedAndCodec {
             }
         })
 
+        root.put("gateDeposits", JSONArray().apply {
+            state.gateDeposits.forEach { gd ->
+                put(JSONObject().apply {
+                    put("id", gd.id)
+                    put("activityId", gd.activityId)
+                    put("prepaidBlackPugYouth", gd.prepaidBlackPugYouth)
+                    put("prepaidBlackPugAdults", gd.prepaidBlackPugAdults)
+                    put("prepaidBlackPugAmount", gd.prepaidBlackPugAmount)
+                    put("walkInYouthCount", gd.walkInYouthCount)
+                    put("walkInAdultCount", gd.walkInAdultCount)
+                    put("walkInYouthFee", gd.walkInYouthFee)
+                    put("walkInAdultFee", gd.walkInAdultFee)
+                    put("cashBills20", gd.cashBills20)
+                    put("cashBills10", gd.cashBills10)
+                    put("cashBills5", gd.cashBills5)
+                    put("cashBills1", gd.cashBills1)
+                    put("cashCoinsTotal", gd.cashCoinsTotal)
+                    put("preparerName", gd.preparerName)
+                    put("verifierTwoDeepName", gd.verifierTwoDeepName)
+                    put("envelopeSealCode", gd.envelopeSealCode)
+                    put("notes", gd.notes)
+                    put("closedOutAtIso", gd.closedOutAtIso)
+                    put("checks", JSONArray().apply {
+                        gd.checks.forEach { chk ->
+                            put(JSONObject().apply {
+                                put("id", chk.id)
+                                put("unitLabel", chk.unitLabel)
+                                put("checkNumber", chk.checkNumber)
+                                put("amount", chk.amount)
+                                put("memo", chk.memo)
+                            })
+                        }
+                    })
+                })
+            }
+        })
+
+        root.put("csvImportSnapshots", JSONArray().apply {
+            state.csvImportSnapshots.forEach { cs ->
+                put(JSONObject().apply {
+                    put("activityId", cs.activityId)
+                    put("importedAtIso", cs.importedAtIso)
+                    put("units", JSONArray().apply { cs.units.forEach { put(it) } })
+                    put("unitHeadcounts", JSONObject().apply {
+                        cs.unitHeadcounts.forEach { (k, v) -> put(k, v) }
+                    })
+                    put("youthCount", cs.youthCount)
+                    put("adultCount", cs.adultCount)
+                    put("dietaryFlags", JSONObject().apply {
+                        cs.dietaryFlags.forEach { (k, v) -> put(k, v) }
+                    })
+                })
+            }
+        })
+
+        root.put("orgCalendarRouting", JSONObject().apply {
+            val r = state.orgCalendarRouting
+            put("cubScoutsDeviceCalId", r.cubScoutsDeviceCalId)
+            put("cubScoutsWebCalId", r.cubScoutsWebCalId)
+            put("cubScoutsCalLabel", r.cubScoutsCalLabel)
+            put("scoutsBsaDeviceCalId", r.scoutsBsaDeviceCalId)
+            put("scoutsBsaWebCalId", r.scoutsBsaWebCalId)
+            put("scoutsBsaCalLabel", r.scoutsBsaCalLabel)
+            put("dayCampDeviceCalId", r.dayCampDeviceCalId)
+            put("dayCampWebCalId", r.dayCampWebCalId)
+            put("dayCampCalLabel", r.dayCampCalLabel)
+            put("frontierDistrictDeviceCalId", r.frontierDistrictDeviceCalId)
+            put("frontierDistrictWebCalId", r.frontierDistrictWebCalId)
+            put("frontierDistrictCalLabel", r.frontierDistrictCalLabel)
+        })
+
         return root.toString(2)
     }
 
@@ -2173,6 +2244,114 @@ object ActivitiesSeedAndCodec {
             }
         } ?: emptyList()
 
+        val gateDeposits = root.optJSONArray("gateDeposits")?.let { arr ->
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val checksList = o.optJSONArray("checks")?.let { cArr ->
+                        buildList {
+                            for (j in 0 until cArr.length()) {
+                                val co = cArr.optJSONObject(j) ?: continue
+                                add(
+                                    com.chadgeist.frontieractivities.util.GateDepositCheckItem(
+                                        id = co.optString("id", "chk-$i-$j"),
+                                        unitLabel = co.optString("unitLabel", ""),
+                                        checkNumber = co.optString("checkNumber", ""),
+                                        amount = co.optDouble("amount", 0.0),
+                                        memo = co.optString("memo", ""),
+                                    )
+                                )
+                            }
+                        }
+                    } ?: emptyList()
+                    add(
+                        com.chadgeist.frontieractivities.util.EventGateDepositEnvelope(
+                            id = o.optString("id", "dep-$i"),
+                            activityId = o.optString("activityId", ""),
+                            prepaidBlackPugYouth = o.optInt("prepaidBlackPugYouth", 0),
+                            prepaidBlackPugAdults = o.optInt("prepaidBlackPugAdults", 0),
+                            prepaidBlackPugAmount = o.optDouble("prepaidBlackPugAmount", 0.0),
+                            walkInYouthCount = o.optInt("walkInYouthCount", 0),
+                            walkInAdultCount = o.optInt("walkInAdultCount", 0),
+                            walkInYouthFee = o.optDouble("walkInYouthFee", 0.0),
+                            walkInAdultFee = o.optDouble("walkInAdultFee", 0.0),
+                            cashBills20 = o.optInt("cashBills20", 0),
+                            cashBills10 = o.optInt("cashBills10", 0),
+                            cashBills5 = o.optInt("cashBills5", 0),
+                            cashBills1 = o.optInt("cashBills1", 0),
+                            cashCoinsTotal = o.optDouble("cashCoinsTotal", 0.0),
+                            checks = checksList,
+                            preparerName = o.optString("preparerName", "Chad D. Geist"),
+                            verifierTwoDeepName = o.optString("verifierTwoDeepName", ""),
+                            envelopeSealCode = o.optString("envelopeSealCode", ""),
+                            notes = o.optString("notes", ""),
+                            closedOutAtIso = o.optString("closedOutAtIso", ""),
+                        )
+                    )
+                }
+            }
+        } ?: emptyList()
+
+        val csvImportSnapshots = root.optJSONArray("csvImportSnapshots")?.let { arr ->
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val uList = o.optJSONArray("units")?.let { uArr ->
+                        buildList {
+                            for (j in 0 until uArr.length()) {
+                                val u = uArr.optString(j, "").trim()
+                                if (u.isNotBlank()) add(u)
+                            }
+                        }
+                    } ?: emptyList()
+                    val hcMap = linkedMapOf<String, Int>()
+                    o.optJSONObject("unitHeadcounts")?.let { hObj ->
+                        val ks = hObj.keys()
+                        while (ks.hasNext()) {
+                            val k = ks.next()
+                            hcMap[k] = hObj.optInt(k, 0)
+                        }
+                    }
+                    val dfMap = linkedMapOf<String, Int>()
+                    o.optJSONObject("dietaryFlags")?.let { dObj ->
+                        val ks = dObj.keys()
+                        while (ks.hasNext()) {
+                            val k = ks.next()
+                            dfMap[k] = dObj.optInt(k, 0)
+                        }
+                    }
+                    add(
+                        com.chadgeist.frontieractivities.util.CsvSnapshotHistory(
+                            activityId = o.optString("activityId", ""),
+                            importedAtIso = o.optString("importedAtIso", ""),
+                            units = uList,
+                            unitHeadcounts = hcMap,
+                            youthCount = o.optInt("youthCount", 0),
+                            adultCount = o.optInt("adultCount", 0),
+                            dietaryFlags = dfMap,
+                        )
+                    )
+                }
+            }
+        } ?: emptyList()
+
+        val orgCalendarRouting = root.optJSONObject("orgCalendarRouting")?.let { ro ->
+            com.chadgeist.frontieractivities.util.OrgCalendarRoutingConfig(
+                cubScoutsDeviceCalId = ro.optLong("cubScoutsDeviceCalId", 0L),
+                cubScoutsWebCalId = ro.optString("cubScoutsWebCalId", "primary"),
+                cubScoutsCalLabel = ro.optString("cubScoutsCalLabel", ""),
+                scoutsBsaDeviceCalId = ro.optLong("scoutsBsaDeviceCalId", 0L),
+                scoutsBsaWebCalId = ro.optString("scoutsBsaWebCalId", "primary"),
+                scoutsBsaCalLabel = ro.optString("scoutsBsaCalLabel", ""),
+                dayCampDeviceCalId = ro.optLong("dayCampDeviceCalId", 0L),
+                dayCampWebCalId = ro.optString("dayCampWebCalId", "primary"),
+                dayCampCalLabel = ro.optString("dayCampCalLabel", ""),
+                frontierDistrictDeviceCalId = ro.optLong("frontierDistrictDeviceCalId", 0L),
+                frontierDistrictWebCalId = ro.optString("frontierDistrictWebCalId", "primary"),
+                frontierDistrictCalLabel = ro.optString("frontierDistrictCalLabel", ""),
+            )
+        } ?: com.chadgeist.frontieractivities.util.OrgCalendarRoutingConfig()
+
         val decodedRaw = ActivitiesHubState(
             schemaVersion = rawSchemaVersion,
             updatedAtEpochMs = root.optLong("updatedAtEpochMs", System.currentTimeMillis()),
@@ -2206,6 +2385,9 @@ object ActivitiesSeedAndCodec {
             voiceFieldMemos = voiceFieldMemos,
             customCompetitions = customCompetitions,
             lostAndFoundItems = lostAndFoundItems,
+            gateDeposits = gateDeposits,
+            csvImportSnapshots = csvImportSnapshots,
+            orgCalendarRouting = orgCalendarRouting,
             dayCampSupport = dayCampSupport,
             meetingNotes = meetingNotes,
             actionItems = actionItems,

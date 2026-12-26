@@ -54,6 +54,9 @@ class MainActivity : ComponentActivity() {
         const val ACTION_HORIZON_18M = "com.chadgeist.frontieractivities.ACTION_HORIZON_18M"
         const val ACTION_RECRUIT_TEAM = "com.chadgeist.frontieractivities.ACTION_RECRUIT_TEAM"
         const val ACTION_EVENT_DAY = "com.chadgeist.frontieractivities.ACTION_EVENT_DAY"
+        const val ACTION_QUICK_ADD_EVENT = "com.chadgeist.frontieractivities.ACTION_QUICK_ADD_EVENT"
+        const val ACTION_VOICE_NOTE = "com.chadgeist.frontieractivities.ACTION_VOICE_NOTE"
+        const val ACTION_SPEAK_BRIEFING = "com.chadgeist.frontieractivities.ACTION_SPEAK_BRIEFING"
         private const val UI_PREFS = "frontier_activities_ui_prefs"
     }
 
@@ -396,6 +399,9 @@ class MainActivity : ComponentActivity() {
         ACTION_HORIZON_18M -> ACTION_HORIZON_18M
         ACTION_RECRUIT_TEAM -> ACTION_RECRUIT_TEAM
         ACTION_EVENT_DAY -> ACTION_EVENT_DAY
+        ACTION_QUICK_ADD_EVENT -> ACTION_QUICK_ADD_EVENT
+        ACTION_VOICE_NOTE -> ACTION_VOICE_NOTE
+        ACTION_SPEAK_BRIEFING -> ACTION_SPEAK_BRIEFING
         else -> null
     }
 }

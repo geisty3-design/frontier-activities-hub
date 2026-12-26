@@ -1416,5 +1416,165 @@ class ActivitiesDomainAndCodecTest {
         val updatedEntry = scoreCompOut.updatedState.customCompetitions.first().entries.first()
         assertEquals(95, updatedEntry.scoresByCriterionId.values.sum())
     }
+
+    @Test
+    fun v1000Wave2DepositCsvDeltaCommissaryCommsRoutingAndWatchWalkInWorkCleanly() {
+        val clean = ActivitiesSeedAndCodec.createCleanBaselineState()
+        assertTrue(clean.gateDeposits.isEmpty())
+        assertTrue(clean.csvImportSnapshots.isEmpty())
+        assertEquals(0L, clean.orgCalendarRouting.cubScoutsDeviceCalId)
+
+        val act = DistrictActivity(
+            id = "act-fa-2027",
+            title = "Frontier Fall First Aid Meet",
+            track = ActivityTrack.SCOUTS_BSA,
+            categoryKey = "BSA_FIRST_AID",
+            cycleYear = 2027,
+            seasonLabel = "Fall",
+            targetDate = "2027-10-16",
+            venue = "Hawk Mountain Scout Reservation",
+            feePerYouth = 15.0,
+        )
+        val team = listOf(
+            SupportTeamMember(
+                id = "tm-med",
+                name = "Dr. Sarah Kline",
+                focusTrack = ActivityTrack.SCOUTS_BSA,
+                assignedActivityId = act.id,
+                roleTitle = "Event EMT & Medical Officer",
+                phone = "610-555-0191",
+                email = "emt@example.org",
+                stage = TeamMemberStage.CONFIRMED,
+                radioChannel = "Ch 3 Medical",
+            ),
+            SupportTeamMember(
+                id = "tm-judge",
+                name = "Mark Weber",
+                focusTrack = ActivityTrack.SCOUTS_BSA,
+                assignedActivityId = act.id,
+                roleTitle = "Station 2 Splinting Judge",
+                phone = "610-555-0192",
+                email = "judge@example.org",
+                stage = TeamMemberStage.APPOINTED,
+                radioChannel = "Ch 4 Judges",
+            ),
+        )
+        var working = clean.copy(activities = listOf(act), teamMembers = team)
+
+        // 1. First CSV Import + Second Friday-Night CSV Delta Diff (Zero Youth PII)
+        val csv1 = """
+            Unit,Role,Dietary
+            Troop 415,Youth,Gluten
+            Troop 415,Youth,None
+            Troop 415,Adult Leader,None
+        """.trimIndent()
+        val diff1 = com.chadgeist.frontieractivities.util.V1000CommandSuite.computeCsvDeltaDiff(working, act.id, csv1)
+        assertEquals(listOf("Troop 415"), diff1.newlyAddedUnits)
+        assertEquals(2, diff1.newYouthCount)
+        assertEquals(1, diff1.newAdultCount)
+        working = com.chadgeist.frontieractivities.util.V1000CommandSuite.applyCsvDeltaToState(working, diff1)
+        assertEquals(1, working.csvImportSnapshots.size)
+
+        val csv2 = """
+            Unit,Role,Dietary
+            Troop 415,Youth,Gluten
+            Troop 415,Youth,Peanut
+            Troop 415,Youth,None
+            Troop 415,Adult Leader,None
+            Troop 512,Youth,Dairy
+            Troop 512,Adult Scoutmaster,None
+        """.trimIndent()
+        val diff2 = com.chadgeist.frontieractivities.util.V1000CommandSuite.computeCsvDeltaDiff(working, act.id, csv2)
+        assertEquals(listOf("Troop 512"), diff2.newlyAddedUnits)
+        assertEquals(2, diff2.youthDelta)
+        assertEquals(1, diff2.adultDelta)
+        assertTrue(diff2.headcountChanges.any { it.unitLabel == "Troop 415" && it.previousCount == 3 && it.newCount == 4 })
+        assertEquals(1, diff2.newOrIncreasedDietaryFlags["Peanut"])
+        assertEquals(1, diff2.newOrIncreasedDietaryFlags["Dairy"])
+        working = com.chadgeist.frontieractivities.util.V1000CommandSuite.applyCsvDeltaToState(working, diff2)
+
+        // 2. Closing-Flags Certificate Recipients Resolver
+        val certUnits = com.chadgeist.frontieractivities.util.V1000CommandSuite
+            .resolveCheckedInUnitsForCertificates(working, working.activities.first())
+        assertEquals(2, certUnits.size)
+
+        // 3. Gate Cash & Check Deposit Envelope Tally + Transmittal Brief
+        val env = com.chadgeist.frontieractivities.util.V1000CommandSuite
+            .findOrCreateDepositEnvelope(working, working.activities.first())
+            .copy(
+                prepaidBlackPugYouth = 4,
+                prepaidBlackPugAdults = 2,
+                prepaidBlackPugAmount = 60.0,
+                walkInYouthCount = 3,
+                walkInYouthFee = 15.0,
+                cashBills20 = 1,
+                cashBills10 = 1,
+                checks = listOf(
+                    com.chadgeist.frontieractivities.util.GateDepositCheckItem(
+                        id = "chk-1",
+                        unitLabel = "Troop 512",
+                        checkNumber = "1042",
+                        amount = 15.0,
+                    )
+                ),
+                verifierTwoDeepName = "Andrew Rimby",
+            )
+        assertEquals(30.0, env.totalCashCollected, 0.001)
+        assertEquals(15.0, env.totalChecksCollected, 0.001)
+        assertEquals(45.0, env.totalEnvelopeDeposit, 0.001)
+        assertEquals(0.0, env.cashOverShortVariance, 0.001)
+        assertEquals(105.0, env.grandTotalGrossRevenue, 0.001)
+        working = com.chadgeist.frontieractivities.util.V1000CommandSuite.upsertDepositEnvelope(working, env)
+        val transmittalBrief = com.chadgeist.frontieractivities.util.V1000CommandSuite
+            .buildDepositTransmittalTextBrief(working.activities.first(), env, working.profile)
+        assertTrue(transmittalBrief.contains("Linda Preston (ext. 1212)"))
+        assertTrue(transmittalBrief.contains("Check #1042"))
+
+        // 4. Multi-Day Camporee Commissary & Cracker-Barrel Scaler
+        val commPlan = com.chadgeist.frontieractivities.util.V1000CommandSuite.computeCommissaryShoppingPlan(
+            youthCount = 65,
+            adultCount = 18,
+            mealProfile = com.chadgeist.frontieractivities.util.CommissaryMealProfile.WEEKEND_CAMPOREE_STAFF,
+            nightsCount = 2,
+            dietarySourceText = "2 Gluten, 1 Peanut, 2 Vegetarian",
+        )
+        assertEquals(83, commPlan.totalParticipants)
+        assertTrue(commPlan.coolers48QtNeeded >= 3)
+        assertTrue(commPlan.items.any { it.allergyNote.contains("GF", ignoreCase = true) || it.allergyNote.contains("Vegetarian", ignoreCase = true) })
+
+        // 5. Support Team Channel Blast Filter + Per-Org Calendar Routing Codec Round-Trip + Watch 4 Walk-In Command
+        val medOnly = com.chadgeist.frontieractivities.util.V1000CommandSuite.filterSupportTeamForBlast(
+            state = working,
+            scopeKey = com.chadgeist.frontieractivities.util.CommsBlastScope.CH3_MEDICAL_SAFETY,
+        )
+        assertEquals(1, medOnly.size)
+        assertEquals("Dr. Sarah Kline", medOnly.first().name)
+
+        val routed = working.copy(
+            orgCalendarRouting = com.chadgeist.frontieractivities.util.OrgCalendarRoutingConfig(
+                cubScoutsDeviceCalId = 101L,
+                cubScoutsCalLabel = "Frontier Cub Calendar",
+                scoutsBsaDeviceCalId = 202L,
+                scoutsBsaCalLabel = "Frontier BSA Calendar",
+            )
+        )
+        assertEquals(ActivityTrack.CUB_SCOUTS, routed.orgCalendarRouting.trackForDeviceCalId(101L))
+        assertEquals(ActivityTrack.SCOUTS_BSA, routed.orgCalendarRouting.trackForDeviceCalId(202L))
+
+        val roundTripped = ActivitiesSeedAndCodec.decodeFromJson(ActivitiesSeedAndCodec.encodeToJson(routed))
+        assertEquals(1, roundTripped.gateDeposits.size)
+        assertEquals(45.0, roundTripped.gateDeposits.first().totalEnvelopeDeposit, 0.001)
+        assertEquals(1, roundTripped.csvImportSnapshots.size)
+        assertEquals(202L, roundTripped.orgCalendarRouting.scoutsBsaDeviceCalId)
+
+        val watchWalkIn = com.chadgeist.frontieractivities.wearsync.PhoneWearSyncManager.applyWatchCommandToState(
+            roundTripped,
+            """{"action":"ADJUST_WALK_IN_TALLY","activityId":"act-fa-2027","youthDelta":2,"adultDelta":1}""",
+        )
+        assertTrue(watchWalkIn.stateChanged)
+        assertEquals(5, watchWalkIn.updatedState.gateDeposits.first().walkInYouthCount)
+        assertEquals(1, watchWalkIn.updatedState.gateDeposits.first().walkInAdultCount)
+    }
 }
+
 

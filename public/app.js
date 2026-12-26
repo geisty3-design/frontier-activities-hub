@@ -2360,6 +2360,114 @@ function render() {
     return drawerHtml(drawerId, '🏆 Custom Competition Scorecard Builder (+ Gym-TV Mode 5 &amp; Judge QR)', `<span class="pill good">${trackComps.length} Scorecard(s)</span>`, body);
   };
 
+  const renderWave2CertsAndCommissaryDrawerHtml = (trackScope, drawerId, scopedActs) => {
+    const pool = scopedActs.length ? scopedActs : yrActs;
+    const selKey = `__fahW2Act_${trackScope}`;
+    const chosenAct = pool.find((a) => a.id === window[selKey]) || pool[0] || null;
+    if (!chosenAct) {
+      return drawerHtml(
+        drawerId,
+        '🎖️ Closing-Flags Landscape Unit Certificates &amp; 🛒 Camporee Commissary Scaler',
+        `<span class="pill">Wave 2</span>`,
+        `<div class="muted">Create an event or sync from Google Calendar first to print Closing-Flags unit certificates and scale commissary shopping lists.</div>`
+      );
+    }
+
+    const recipients = V700.resolveWebCertificateRecipients(appState, chosenAct);
+    const certTier = window[`__fahCertTier_${trackScope}`] || 'PARTICIPATION';
+    const certCit = window[`__fahCertCit_${trackScope}`] || '';
+
+    const commCfg = (window.__fahCommCfg && window.__fahCommCfg[trackScope]) || {};
+    const mealProfile = commCfg.mealProfile || (trackScope === 'CUB_SCOUTS' ? 'CUB_DAY_HYDRATION' : 'CRACKER_BARREL');
+    const youthBasis = commCfg.youthCount !== undefined
+      ? commCfg.youthCount
+      : ((Number(chosenAct.checkedInYouth) || 0) > 0 ? Number(chosenAct.checkedInYouth) : (Number(chosenAct.expectedYouthForBudget) || 40));
+    const adultBasis = commCfg.adultCount !== undefined
+      ? commCfg.adultCount
+      : ((Number(chosenAct.checkedInAdults) || 0) > 0 ? Number(chosenAct.checkedInAdults) : 12);
+    const nightsCount = commCfg.nightsCount || 2;
+    const dietaryText = commCfg.dietaryText !== undefined ? commCfg.dietaryText : (chosenAct.budgetNotes || '');
+
+    const commPlan = V700.computeWebCommissaryShoppingPlan({
+      youthCount: youthBasis,
+      adultCount: adultBasis,
+      mealProfile,
+      nightsCount,
+      dietarySourceText: dietaryText,
+    });
+
+    const body = `
+      ${pool.length > 1 ? `
+        <div class="row-between">
+          <span class="muted">Target Event:</span>
+          <select data-w2-act-sel="${escapeHtml(trackScope)}" style="max-width:290px;">
+            ${pool.map((a) => `<option value="${escapeHtml(a.id)}" ${a.id === chosenAct.id ? 'selected' : ''}>${escapeHtml(a.title)} (${escapeHtml(a.targetDate || 'Date TBA')})</option>`).join('')}
+          </select>
+        </div>
+      ` : ''}
+      <div class="grid-2">
+        <div class="subtile" style="display:grid;gap:8px;align-content:start;">
+          <div class="row-between">
+            <strong>📜 Closing-Flags Landscape Unit Certificates (Zero Youth PII)</strong>
+            <span class="pill ${recipients.length ? 'good' : ''}">${recipients.length} Unit(s)</span>
+          </div>
+          <div class="muted">Generates 1 crisp 11×8.5&quot; landscape certificate per checked-in Pack, Troop, or Patrol ready for on-site printing or Save-as-PDF.</div>
+          <div style="display:grid;grid-template-columns:1.2fr 0.6fr 0.6fr auto;gap:6px;">
+            <input data-w2-gate-unit="${escapeHtml(trackScope)}" placeholder="${trackScope === 'SCOUTS_BSA' ? 'Troop # (e.g. Troop 521)' : 'Pack # (e.g. Pack 521)'}" />
+            <input data-w2-gate-y="${escapeHtml(trackScope)}" type="number" min="0" value="8" title="Youth" />
+            <input data-w2-gate-a="${escapeHtml(trackScope)}" type="number" min="0" value="2" title="Adults" />
+            <button type="button" class="emerald" data-w2-add-gate="${escapeHtml(trackScope)}" data-act-id="${escapeHtml(chosenAct.id)}">+ Gate</button>
+          </div>
+          <select data-w2-cert-tier="${escapeHtml(trackScope)}">
+            <option value="PARTICIPATION" ${certTier === 'PARTICIPATION' ? 'selected' : ''}>Frontier Unit Participation Certificate</option>
+            <option value="HONOR_UNIT" ${certTier === 'HONOR_UNIT' ? 'selected' : ''}>Honor Pack / Honor Patrol Streamer</option>
+            <option value="CHAMPION_STREAMER" ${certTier === 'CHAMPION_STREAMER' ? 'selected' : ''}>District Champion Gold Streamer</option>
+          </select>
+          <input data-w2-cert-cit="${escapeHtml(trackScope)}" value="${escapeHtml(certCit)}" placeholder="Optional Streamer Citation (e.g. 100% Patrol Spirit &amp; LNT Honors)" />
+          <div class="muted">${recipients.length ? `Included: ${recipients.map((r) => escapeHtml(r.subGroupLabel ? `${r.unitLabel} (${r.subGroupLabel})` : r.unitLabel)).join(' • ')}` : 'Check in or mark at least 1 unit Registered/Checked-In to batch-print.'}</div>
+          <button type="button" class="primary" data-w2-print-certs="${escapeHtml(trackScope)}" data-act-id="${escapeHtml(chosenAct.id)}" ${recipients.length ? '' : 'disabled'}>📜 Print ${recipients.length || ''} Landscape Unit Certificate(s)</button>
+        </div>
+
+        <div class="subtile" style="display:grid;gap:8px;align-content:start;">
+          <div class="row-between">
+            <strong>🛒 Camporee Commissary &amp; Cracker-Barrel Scaler</strong>
+            <span class="pill good">${commPlan.coolers48QtNeeded}× 48qt • ${commPlan.ice20LbBagsNeeded} Ice</span>
+          </div>
+          <div style="display:grid;grid-template-columns:1.3fr 0.6fr 0.6fr 0.55fr;gap:6px;">
+            <select data-w2-comm-prof="${escapeHtml(trackScope)}" data-drawer="${escapeHtml(drawerId)}">
+              <option value="CRACKER_BARREL" ${mealProfile === 'CRACKER_BARREL' ? 'selected' : ''}>Cracker-Barrel</option>
+              <option value="SATURDAY_TRAIL_LUNCH" ${mealProfile === 'SATURDAY_TRAIL_LUNCH' ? 'selected' : ''}>Event Trail Lunch</option>
+              <option value="WEEKEND_CAMPOREE_STAFF" ${mealProfile === 'WEEKEND_CAMPOREE_STAFF' ? 'selected' : ''}>2-Night Camporee Staff</option>
+              <option value="CUB_DAY_HYDRATION" ${mealProfile === 'CUB_DAY_HYDRATION' ? 'selected' : ''}>Cub Snacks &amp; Hydration</option>
+            </select>
+            <input data-w2-comm-y="${escapeHtml(trackScope)}" data-drawer="${escapeHtml(drawerId)}" type="number" min="0" value="${youthBasis}" title="Youth" />
+            <input data-w2-comm-a="${escapeHtml(trackScope)}" data-drawer="${escapeHtml(drawerId)}" type="number" min="0" value="${adultBasis}" title="Adults" />
+            <input data-w2-comm-n="${escapeHtml(trackScope)}" data-drawer="${escapeHtml(drawerId)}" type="number" min="1" max="5" value="${nightsCount}" title="Nights" />
+          </div>
+          <input data-w2-comm-diet="${escapeHtml(trackScope)}" data-drawer="${escapeHtml(drawerId)}" value="${escapeHtml(dietaryText)}" placeholder="Anonymous Allergy Counts (e.g. 3 Gluten, 2 Peanut, 2 Dairy, 4 Vegetarian)" />
+          <div style="display:grid;gap:4px;">
+            ${commPlan.items.map((it) => `
+              <div style="padding:6px 8px;border-radius:8px;background:rgba(255,255,255,0.03);font-size:12.5px;">
+                <div class="row-between"><strong>${escapeHtml(it.item)}</strong><span class="pill good">${escapeHtml(it.quantityLabel)}</span></div>
+                ${it.allergyNote ? `<div style="color:var(--copper);font-size:11.5px;">⚠️ ${escapeHtml(it.allergyNote)}</div>` : ''}
+              </div>
+            `).join('')}
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" data-w2-copy-comm="${escapeHtml(trackScope)}" data-act-title="${escapeHtml(chosenAct.title)}">📋 Copy Shopping List</button>
+            <button type="button" class="emerald" data-w2-proc-comm="${escapeHtml(trackScope)}" data-act-id="${escapeHtml(chosenAct.id)}">+ Add to Procurement</button>
+          </div>
+        </div>
+      </div>
+    `;
+    return drawerHtml(
+      drawerId,
+      '🎖️ Closing-Flags Landscape Unit Certificates &amp; 🛒 Commissary Shopping Scaler',
+      `<span class="pill good">${recipients.length} Certs • ${commPlan.potableWaterGallons} gal Water</span>`,
+      body
+    );
+  };
+
   // =========================================================================
   // 1. CUB SCOUTS (PACKS) WORKSPACE
   // =========================================================================
@@ -2372,9 +2480,9 @@ function render() {
     const openSpringMatches = (cubSpring.matches || []).filter((m) => !m.winnerCraft && m.craftB !== 'BYE');
     const activeCubPacks = packsOnly.filter((p) => cubActs.some((a) => ['REGISTERED', 'CHECKED_IN'].includes((a.unitParticipation || {})[p.id]))).length;
 
-    document.getElementById('heroEyebrow').textContent = `🏕️ Organization 1 of 5 • Cub Scouts & Frontier Packs • v9.0.0`;
+    document.getElementById('heroEyebrow').textContent = `🏕️ Organization 1 of 5 • Cub Scouts & Frontier Packs • v10.0.0`;
     document.getElementById('heroTitle').textContent = `Cub Scout Yearly Events, Frontier Packs & Derby / Regatta HQ`;
-    document.getElementById('heroSub').textContent = `Live NWS GTSS Venue Weather • What-If Break-Even Slider • Pinewood Derby • Spring Regatta • Custom Scorecards`;
+    document.getElementById('heroSub').textContent = `Closing-Flags Pack Certificates • CSV Delta Diff • Live NWS GTSS Radar • What-If Break-Even Slider • Pinewood Derby & Regatta`;
     document.getElementById('kpiStrip').innerHTML = `
       <div class="kpi"><div class="kpi-label">Cycle Year</div><div class="kpi-val">${yr}</div></div>
       <div class="kpi"><div class="kpi-label">Cub Events Locked</div><div class="kpi-val">${cubActs.filter((a) => a.dateLockStatus === 'COUNCIL_LOCKED').length}/${cubActs.length}</div></div>
@@ -2476,7 +2584,8 @@ function render() {
           ${cubActs.length ? cubActs.map(renderActivityCardHtml).join('') : renderEmptyEventsCardHtml('Cub Scout')}
           ${renderUnitRosterCardHtml('PACK', packsOnly, cubActs, 'Frontier Cub Scout Packs Roster', 'Add Frontier Pack (e.g. Pack 412)')}
         </div>
-        <div class="org-section-label">Cub Scout Race &amp; Station Drawers (Click to Expand / Collapse)</div>
+        <div class="org-section-label">Cub Scout Event-Day Desk, Race &amp; Station Drawers (Click to Expand / Collapse)</div>
+        ${renderWave2CertsAndCommissaryDrawerHtml('CUB_SCOUTS', 'cub-w2-desk', cubActs)}
         ${drawerHtml('cub-derby', '🏎 Pinewood Derby Perfect-N 4-Lane Engine &amp; Electronic Timer', `<span class="pill good">${cars.length} Cars • ${dc.heatsCompleted || 0}/${heats.length} Heats</span>`, derbyDrawerBody)}
         ${drawerHtml('cub-spring', '⛵ Cub Spring Raingutter Regatta, Space Rocket &amp; Fishing Scorer', `<span class="pill">${(cubSpring.entries || []).length} Entries</span>`, springDrawerBody)}
         ${renderCustomCompDrawerHtml('CUB_SCOUTS', 'cub-custom-comp')}
@@ -2492,9 +2601,9 @@ function render() {
     const activeTroops = troopsOnly.filter((t) => bsaActs.some((a) => ['REGISTERED', 'CHECKED_IN'].includes((a.unitParticipation || {})[t.id]))).length;
     const scenarios = appState.medicalScenarios?.length ? appState.medicalScenarios : DEFAULT_SCENARIOS;
 
-    document.getElementById('heroEyebrow').textContent = `⚜️ Organization 2 of 5 • Scouts BSA & Frontier Troops • v9.0.0`;
+    document.getElementById('heroEyebrow').textContent = `⚜️ Organization 2 of 5 • Scouts BSA & Frontier Troops • v10.0.0`;
     document.getElementById('heroTitle').textContent = `Scouts BSA First Aid Meet, Klondike Derby & Frontier Troops HQ`;
-    document.getElementById('heroSub').textContent = `Live NWS Wind-Chill & GTSS Radar • What-If Break-Even Slider • Multi-Judge Live Room • Klondike Sled & 6 Yukon Towns`;
+    document.getElementById('heroSub').textContent = `Closing-Flags Honor Patrol Streamers • Camporee Commissary Scaler • Live NWS Wind-Chill • Multi-Judge Room & Klondike`;
     document.getElementById('kpiStrip').innerHTML = `
       <div class="kpi"><div class="kpi-label">Cycle Year</div><div class="kpi-val">${yr}</div></div>
       <div class="kpi"><div class="kpi-label">Frontier Troops</div><div class="kpi-val">${activeTroops}/${troopsOnly.length} Active</div></div>
@@ -2528,7 +2637,7 @@ function render() {
       </div>
       <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;">
         <label class="muted">Safety/20<input id="faS1" type="number" min="0" max="20" value="18" /></label>
-        <label class="muted">Skill/40<input id="faS2" type="number" min="0" max="40" value="36" /></label>
+        <label class="muted">Skill/40<input id="faS2" type="number" max="40" min="0" value="36" /></label>
         <label class="muted">Team/20<input id="faS3" type="number" min="0" max="20" value="18" /></label>
         <label class="muted">EMS/20<input id="faS4" type="number" min="0" max="20" value="18" /></label>
       </div>
@@ -2602,7 +2711,8 @@ function render() {
           ${bsaActs.length ? bsaActs.map(renderActivityCardHtml).join('') : renderEmptyEventsCardHtml('Scouts BSA')}
           ${renderUnitRosterCardHtml('TROOP', troopsOnly, bsaActs, 'Frontier Scouts BSA Troops Roster', 'Add Frontier Troop (e.g. Troop 415)')}
         </div>
-        <div class="org-section-label">Scouts BSA Competition &amp; Medical Scenario Drawers</div>
+        <div class="org-section-label">Scouts BSA Event-Day Desk, Competition &amp; Medical Scenario Drawers</div>
+        ${renderWave2CertsAndCommissaryDrawerHtml('SCOUTS_BSA', 'bsa-w2-desk', bsaActs)}
         ${drawerHtml('bsa-first-aid', '🩺 Live Multi-Judge Room &amp; 100-Pt First Aid Meet Scorer', `<span class="pill ${room.isOpen ? 'good' : ''}">${room.roomCode ? `${room.isOpen ? 'LIVE' : 'LOCKED'} • ${escapeHtml(room.roomCode)}` : `${standings.length} Patrols`}</span>`, firstAidBody)}
         ${drawerHtml('bsa-klondike', '🛷 Klondike Derby &amp; Camporee Scorer (Sled + 6 Towns + Sprint)', `<span class="pill good">${klondikeStandings.length} Patrols</span>`, klondikeBody)}
         ${renderCustomCompDrawerHtml('SCOUTS_BSA', 'bsa-custom-comp')}
@@ -2626,9 +2736,9 @@ function render() {
     const hospPlan = computeHospitalityPlan(hospYouth, hospAdults, hospAct.budgetNotes || '');
     const allergyText = Object.entries(hospPlan.allergyBreakdown).map(([k, v]) => `${v} ${k}`).join(' • ') || 'None flagged in CSV notes yet';
 
-    document.getElementById('heroEyebrow').textContent = `☀️ Organization 3 of 5 • District Day Camp Operations • v9.0.0`;
+    document.getElementById('heroEyebrow').textContent = `☀️ Organization 3 of 5 • District Day Camp Operations • v10.0.0`;
     document.getElementById('heroTitle').textContent = `District Day Camp Supplemental Stations, Volunteers & Hydration HQ`;
-    document.getElementById('heroSub').textContent = `Live NWS Heat-Index & GTSS Radar • Supplemental Stations (David McKeown ext. 1217) • Hydration & Bell Rotations`;
+    document.getElementById('heroSub').textContent = `Closing-Flags Pack Certificates • Commissary Scaler • Live NWS Heat-Index • Supplemental Stations (David McKeown ext. 1217)`;
     document.getElementById('kpiStrip').innerHTML = `
       <div class="kpi"><div class="kpi-label">Cycle Year</div><div class="kpi-val">${yr}</div></div>
       <div class="kpi"><div class="kpi-label">Camp Date</div><div class="kpi-val">${escapeHtml(dcAct.targetDate || 'Not Set')}</div></div>
@@ -2693,7 +2803,8 @@ function render() {
             </div>
           </div>
         </div>
-        <div class="org-section-label">Day Camp Hydration, Competitions &amp; Rotation Drawers</div>
+        <div class="org-section-label">Day Camp Certificates, Hydration, Competitions &amp; Rotation Drawers</div>
+        ${renderWave2CertsAndCommissaryDrawerHtml('DAY_CAMP', 'camp-w2-desk', dayCampActs)}
         ${drawerHtml('camp-hosp', '🧊 Camp Hospitality, Hydration &amp; Allergy-Safe Pack Calculator', `<span class="pill good">${hospPlan.waterGallons} gal • $${hospPlan.estimatedCostUsd.toFixed(2)}</span>`, hospDrawerBody)}
         ${renderCustomCompDrawerHtml('DAY_CAMP', 'camp-custom-comp')}
         ${drawerHtml('camp-rotation', '🔔 Day Camp Station Rotation Bell Matrix', `<span class="pill">Period ${appState.rotationConfig?.activePeriodNumber || 1}</span>`, renderRotationBodyHtml())}
@@ -2725,9 +2836,9 @@ function render() {
     const lostFound = Array.isArray(appState.lostAndFoundItems) ? appState.lostAndFoundItems : [];
     const briefingPreview = V700.buildWebChairAudioBriefing(appState, rt);
 
-    document.getElementById('heroEyebrow').textContent = `🧭 Organization 4 of 5 • Frontier District Committee & Support Team • v9.0.0`;
+    document.getElementById('heroEyebrow').textContent = `🧭 Organization 4 of 5 • Frontier District Committee & Support Team • v10.0.0`;
     document.getElementById('heroTitle').textContent = `Frontier District Key 3, Committee Chairs, Support Team & Live Ops`;
-    document.getElementById('heroSub').textContent = `Roundtable 1-Slide Projector Mode 6 • Proactive Gate & Overdue Gear Radar • Voice Notes & 20s Audio Briefing • Photo Lost & Found`;
+    document.getElementById('heroSub').textContent = `Support Team Channel Comms Blast • Per-Org Google Calendar Routing • Roundtable Slide Mode 6 • Voice Notes & 20s Briefing`;
     document.getElementById('kpiStrip').innerHTML = `
       <div class="kpi"><div class="kpi-label">Frontier Chairs</div><div class="kpi-val">${frontierCommitteeContacts.length} Leaders</div></div>
       <div class="kpi"><div class="kpi-label">Support Team</div><div class="kpi-val">${confirmedTeam} Confirmed</div></div>
@@ -3084,6 +3195,101 @@ function render() {
           return drawerHtml('dist-alerts', '⏰ Proactive Milestone Cutoffs &amp; Overdue Gear Alerts Radar', `<span class="pill ${alerts.some((x) => x.daysDelta < 0) ? 'urgent' : alerts.length ? 'warn' : 'good'}">${alerts.length} Active Alert(s)</span>`, alertsBody);
         })()}
         ${drawerHtml('dist-voice', '🎙️ Hands-Free Voice Field Notes &amp; 🔊 20-Second Chair Audio Briefing', `<span class="pill good">${memos.length} Voice Note(s)</span>`, voiceAndBriefingBody)}
+        ${(() => {
+          const blastScope = window.__fahBlastScope || 'ALL_CONFIRMED';
+          const blastConfirmedOnly = window.__fahBlastConfirmedOnly !== false;
+          const blastActId = window.__fahBlastActId || yrActs[0]?.id || '';
+          const blastCustomMsg = window.__fahBlastMsg || '';
+          const matchedTeam = V700.filterWebSupportTeamForBlast(appState, blastScope, blastActId, blastConfirmedOnly);
+          const emails = Array.from(new Set(matchedTeam.map((m) => (m.email || '').trim()).filter((e) => e.includes('@'))));
+          const phones = Array.from(new Set(matchedTeam.map((m) => String(m.phone || '').replace(/[^\d+]/g, '')).filter((p) => p.length >= 7)));
+          const chosenEv = (appState.activities || []).find((a) => a.id === blastActId) || null;
+          const scopeLblMap = {
+            ALL_CONFIRMED: 'All Confirmed Support Team',
+            CH3_MEDICAL_SAFETY: 'Ch 3 Medical, EMT & Safety',
+            CH4_JUDGES_STATIONS: 'Station Judges & Mayors',
+            CH2_OPS_TRACK: 'Ch 2 Track, Pit & Operations',
+            CH1_HQ_REG: 'Ch 1 HQ & Registration Desk',
+            EVENT_ASSIGNED: 'Assigned to Selected Event',
+          };
+          const subj = `[Frontier Staff • ${scopeLblMap[blastScope] || 'Support Team'}] ${chosenEv?.title || 'Frontier District Event'}${chosenEv?.targetDate ? ` (${chosenEv.targetDate})` : ''}`;
+          const bodyTxt = blastCustomMsg.trim()
+            ? `Frontier Support Team (${scopeLblMap[blastScope]}):\n\n${blastCustomMsg.trim()}\n\n— ${appState.profile?.name || 'Chad Geist'}, Frontier Activities Lead`
+            : `Hi Frontier Support Team (${scopeLblMap[blastScope]})! Quick station & comms check${chosenEv ? ` for ${chosenEv.title}` : ''}: please monitor your assigned FRS channel (Ch 1 HQ / Ch 3 Medical) and check in at HQ 30 minutes before opening flags. — ${appState.profile?.name || 'Chad Geist'}`;
+          const bccGmailUrl = emails.length
+            ? `https://mail.google.com/mail/?view=cm&fs=1&bcc=${encodeURIComponent(emails.join(','))}&su=${encodeURIComponent(subj)}&body=${encodeURIComponent(bodyTxt)}`
+            : '';
+          const smsHref = phones.length
+            ? `sms:${encodeURIComponent(phones.join(','))}?body=${encodeURIComponent(bodyTxt)}`
+            : '';
+          const blastBody = `
+            <div class="muted">1-click Group SMS or BCC Gmail dispatch scoped strictly to your Support Team volunteers (Zero Youth PII).</div>
+            <div style="display:grid;grid-template-columns:1.2fr 1.1fr auto;gap:8px;align-items:center;">
+              <select id="w2BlastScopeSel">
+                ${Object.entries(scopeLblMap).map(([k, lbl]) => `<option value="${escapeHtml(k)}" ${blastScope === k ? 'selected' : ''}>${escapeHtml(lbl)}</option>`).join('')}
+              </select>
+              <select id="w2BlastActSel">
+                <option value="">All / General Event</option>
+                ${(appState.activities || []).map((a) => `<option value="${escapeHtml(a.id)}" ${a.id === blastActId ? 'selected' : ''}>${escapeHtml(a.title)}</option>`).join('')}
+              </select>
+              <label class="muted" style="display:inline-flex;align-items:center;gap:6px;">
+                <input type="checkbox" id="w2BlastConfChk" ${blastConfirmedOnly ? 'checked' : ''} /> Confirmed Only
+              </label>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" data-w2-blast-tpl="Opening Flags in 15 minutes at HQ — please confirm your station is staffed and radio check on your assigned channel.">15m Opening Check</button>
+              <button type="button" data-w2-blast-tpl="⚡ 30-Minute GTSS Weather Hold active! Escort all Packs/Troops to designated shelter and confirm headcount on Ch 1 HQ.">⚡ Weather Hold</button>
+              <button type="button" data-w2-blast-tpl="Final rotation wrapping up — please bring completed station scorecards to HQ for Closing-Flags awards &amp; streamers!">Scorecard Turn-In</button>
+            </div>
+            <textarea id="w2BlastMsgInput" rows="2" placeholder="Custom tactical dispatch message (leave blank for standard station check-in)...">${escapeHtml(blastCustomMsg)}</textarea>
+            <div class="muted">${matchedTeam.length ? `Recipients (${matchedTeam.length}): ${matchedTeam.map((m) => escapeHtml(`${m.name} (${m.radioChannel || 'Ch 1 HQ'})`)).join(' • ')}` : 'No matching volunteers yet — add Support Team members below or uncheck Confirmed Only.'}</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              ${bccGmailUrl ? `<a class="btn-link primary" href="${escapeHtml(bccGmailUrl)}" target="_blank" rel="noopener noreferrer">✉️ BCC Gmail (${emails.length})</a>` : `<button type="button" disabled>✉️ BCC Gmail (0 emails)</button>`}
+              ${smsHref ? `<a class="btn-link" href="${escapeHtml(smsHref)}">💬 Group SMS (${phones.length})</a>` : `<button type="button" disabled>💬 Group SMS (0 phones)</button>`}
+              <button type="button" id="w2CopyBlastBtn">📋 Copy Dispatch Text</button>
+            </div>
+          `;
+          return drawerHtml('dist-comms-blast', '📡 Support Team Channel &amp; Station Comms Blast (Group SMS &amp; BCC Gmail)', `<span class="pill good">${matchedTeam.length} Matched</span>`, blastBody);
+        })()}
+        ${(() => {
+          const r = appState.orgCalendarRouting || {};
+          const webCals = Array.isArray(window.__fahWebGoogleCals) ? window.__fahWebGoogleCals : [];
+          const calOptionsFor = (curId, curLbl) => {
+            const base = [{ id: 'primary', summary: 'Primary Personal Google Calendar' }];
+            const merged = [...base];
+            webCals.forEach((c) => {
+              if (!merged.some((x) => x.id === c.id)) merged.push(c);
+            });
+            if (curId && curId !== 'primary' && !merged.some((x) => x.id === curId)) {
+              merged.push({ id: curId, summary: curLbl || curId });
+            }
+            return merged.map((c) => `<option value="${escapeHtml(c.id)}" ${c.id === (curId || 'primary') ? 'selected' : ''}>${escapeHtml(c.summary)}</option>`).join('');
+          };
+          const routingBody = `
+            <div class="row-between" style="flex-wrap:wrap;gap:8px;">
+              <div class="muted">Map <strong>Cub Scouts</strong>, <strong>Scouts BSA</strong>, <strong>District Day Camp</strong>, and <strong>Frontier District</strong> to separate Google Calendars (e.g., personal calendar vs. shared Frontier District calendar).</div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button type="button" id="w2LoadGoogleCalsBtn" class="gsi-material-button" style="display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:10px;border:1px solid #3c5a67;background:#0c222b;color:#f1f8fa;font-weight:700;cursor:pointer;">${V700.getGoogleGButtonSvg()}<span>Load My Google Calendars</span></button>
+                <button type="button" class="emerald" id="w2PushRoutedCalsBtn" ${(appState.activities || []).some((a) => /^\d{4}-\d{2}-\d{2}$/.test(a.targetDate || '')) ? '' : 'disabled'}>🔄 Push All Scheduled Events to Mapped Calendars</button>
+              </div>
+            </div>
+            <div class="grid-2">
+              <label class="muted">🏕️ Cub Scouts Calendar
+                <select data-w2-route-track="CUB_SCOUTS">${calOptionsFor(r.cubScoutsWebCalId, r.cubScoutsCalLabel)}</select>
+              </label>
+              <label class="muted">⚜️ Scouts BSA Calendar
+                <select data-w2-route-track="SCOUTS_BSA">${calOptionsFor(r.scoutsBsaWebCalId, r.scoutsBsaCalLabel)}</select>
+              </label>
+              <label class="muted">☀️ District Day Camp Calendar
+                <select data-w2-route-track="DAY_CAMP">${calOptionsFor(r.dayCampWebCalId, r.dayCampCalLabel)}</select>
+              </label>
+              <label class="muted">🧭 Frontier District / RT Calendar
+                <select data-w2-route-track="FRONTIER_DISTRICT">${calOptionsFor(r.frontierDistrictWebCalId, r.frontierDistrictCalLabel)}</select>
+              </label>
+            </div>
+          `;
+          return drawerHtml('dist-cal-routing', '🗓️ Per-Organization Google Calendar Routing (Cubs / Scouts BSA / Day Camp / District)', `<span class="pill good">4 Org Routes</span>`, routingBody);
+        })()}
         ${drawerHtml('dist-vol', '🙋 Volunteer Self-Signup QR &amp; Ad-Hoc Activities Support Team', `<span class="pill good">${confirmedTeam} Confirmed • ${volClaims.filter((c) => !c.approvedIntoTeam).length} Pending Claims</span>`, volTeamBody)}
         ${drawerHtml('dist-loans', '🧰 District Track &amp; Gear Loan Sign-Out Tracker (Track, Timer, Scale &amp; Totes)', `<span class="pill ${activeLoansCount ? 'warn' : 'good'}">${activeLoansCount} Out on Loan</span>`, gearLoansBody)}
         ${drawerHtml('dist-lostfound', '🧳 Event-Day Zero-PII Photo Lost &amp; Found Board (Auto-Syncs to Live Unit Board)', `<span class="pill">${lostFound.filter((x) => !x.isClaimed).length} Unclaimed</span>`, lostFoundBody)}
@@ -3201,9 +3407,9 @@ function render() {
     const shopContact = contacts.find((c) => c.id === 'hmc-scout-shop-reg') || {};
     const commishContact = contacts.find((c) => c.id === 'district-commissioner') || {};
 
-    document.getElementById('heroEyebrow').textContent = `🦅 Organization 5 of 5 • Hawk Mountain Council & Beaver Family Service Center • v9.0.0`;
-    document.getElementById('heroTitle').textContent = `Beaver Service Center Staff, 18-Month Date Locks, Google Sheets Closeout & .fahbackup Vault`;
-    document.getElementById('heroSub').textContent = `5027 Pottsville Pike, Reading, PA 19605 • (610) 926-3406 • Google Sheets 2-Way Accounting (ext. 1212) • .fahbackup Drive & Local Restore • COI (ext. 1218)`;
+    document.getElementById('heroEyebrow').textContent = `🦅 Organization 5 of 5 • Hawk Mountain Council & Beaver Family Service Center • v10.0.0`;
+    document.getElementById('heroTitle').textContent = `Beaver Service Center Staff, Gate Deposit Transmittals, Sheets Closeout & .fahbackup Vault`;
+    document.getElementById('heroSub').textContent = `5027 Pottsville Pike, Reading, PA 19605 • (610) 926-3406 • Walk-In Cash/Check Deposit Transmittal (ext. 1212) • Google Sheets 2-Way Closeout • .fahbackup Restore`;
     document.getElementById('kpiStrip').innerHTML = `
       <div class="kpi"><div class="kpi-label">Service Center</div><div class="kpi-val">(610) 926-3406</div></div>
       <div class="kpi"><div class="kpi-label">18m Council Locks</div><div class="kpi-val">${locked}/${distActs.length} Locked</div></div>
@@ -3499,6 +3705,94 @@ function render() {
         </div>
 
         <div class="org-section-label">Hawk Mountain Council Reservations, Closeout &amp; Binder Drawers</div>
+        ${(() => {
+          const allActs = appState.activities || [];
+          const depAct = allActs.find((a) => a.id === window.__fahDepActId) || yrActs[0] || allActs[0] || null;
+          if (!depAct) {
+            return drawerHtml(
+              'hmc-gate-deposit',
+              '💵 Event-Day Walk-In Cash &amp; Check Deposit Transmittal (Linda Preston ext. 1212)',
+              `<span class="pill">Wave 2</span>`,
+              `<div class="muted">Create an event or sync from Google Calendar first to tally event-day walk-in deposits and print a Beaver Service Center Deposit Transmittal PDF.</div>`
+            );
+          }
+          const env = V700.findOrCreateWebDepositEnvelope(appState, depAct);
+          const tot = V700.computeWebDepositTotals(env);
+          const acctContact = contacts.find((c) => c.id === 'hmc-accounting') || {};
+          const varSign = tot.variance >= 0 ? '+' : '-';
+          const varCls = Math.abs(tot.variance) < 0.01 ? 'good' : tot.variance > 0 ? 'warn' : 'urgent';
+          const gmailTransmittalUrl = V700.buildGmailComposeUrl({
+            to: acctContact.email || '',
+            subject: `[Beaver Service Center Deposit Transmittal] ${depAct.title} ($${tot.envelopeTotal.toFixed(2)})`,
+            body: V700.buildWebDepositTransmittalBrief(appState, depAct, env),
+          });
+          const depBody = `
+            <div class="row-between" style="flex-wrap:wrap;gap:8px;">
+              <div class="muted">Reconciles pre-paid Black Pug headcounts against event-day walk-in cash/checks and prints a Beaver Family Service Center Deposit Transmittal PDF for <strong>Linda Preston (ext. 1212)</strong>.</div>
+              ${allActs.length > 1 ? `
+                <select id="w2DepActSel" style="max-width:260px;">
+                  ${allActs.map((a) => `<option value="${escapeHtml(a.id)}" ${a.id === depAct.id ? 'selected' : ''}>${escapeHtml(a.title)} (${escapeHtml(a.targetDate || 'TBD')})</option>`).join('')}
+                </select>
+              ` : ''}
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <span class="pill good">Physical Deposit: $${tot.envelopeTotal.toFixed(2)}</span>
+              <span class="pill">Expected Walk-In: $${tot.expectedWalkIn.toFixed(2)}</span>
+              <span class="pill ${varCls}">Over/Short: ${varSign}$${Math.abs(tot.variance).toFixed(2)}</span>
+              <span class="pill good">Combined Gross: $${tot.grandGross.toFixed(2)} (${tot.combinedYouth}Y/${tot.combinedAdults}A)</span>
+            </div>
+            <div class="grid-2">
+              <div class="subtile" style="display:grid;gap:8px;">
+                <strong>1. Pre-Paid Black Pug &amp; Gate Walk-In Headcounts</strong>
+                <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;">
+                  <label class="muted">Pre-Paid Youth<input type="number" min="0" value="${env.prepaidBlackPugYouth || 0}" data-dep-field="prepaidBlackPugYouth" data-act-id="${escapeHtml(depAct.id)}" /></label>
+                  <label class="muted">Pre-Paid Adults<input type="number" min="0" value="${env.prepaidBlackPugAdults || 0}" data-dep-field="prepaidBlackPugAdults" data-act-id="${escapeHtml(depAct.id)}" /></label>
+                  <label class="muted">Pre-Paid $<input type="number" min="0" step="0.01" value="${Number(env.prepaidBlackPugAmount || 0)}" data-dep-field="prepaidBlackPugAmount" data-act-id="${escapeHtml(depAct.id)}" /></label>
+                </div>
+                <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;">
+                  <label class="muted">Walk-In Y<input type="number" min="0" value="${env.walkInYouthCount || 0}" data-dep-field="walkInYouthCount" data-act-id="${escapeHtml(depAct.id)}" /></label>
+                  <label class="muted">Youth Fee $<input type="number" min="0" step="0.01" value="${Number(env.walkInYouthFee || 0)}" data-dep-field="walkInYouthFee" data-act-id="${escapeHtml(depAct.id)}" /></label>
+                  <label class="muted">Walk-In A<input type="number" min="0" value="${env.walkInAdultCount || 0}" data-dep-field="walkInAdultCount" data-act-id="${escapeHtml(depAct.id)}" /></label>
+                  <label class="muted">Adult Fee $<input type="number" min="0" step="0.01" value="${Number(env.walkInAdultFee || 0)}" data-dep-field="walkInAdultFee" data-act-id="${escapeHtml(depAct.id)}" /></label>
+                </div>
+                <strong>2. Two-Deep Cash Verification &amp; Envelope Seal</strong>
+                <div style="display:grid;grid-template-columns:1.2fr 0.8fr;gap:6px;">
+                  <input value="${escapeHtml(env.verifierTwoDeepName || '')}" placeholder="2nd Adult Verifier Name" data-dep-str="verifierTwoDeepName" data-act-id="${escapeHtml(depAct.id)}" />
+                  <input value="${escapeHtml(env.envelopeSealCode || '')}" placeholder="Envelope / Bag #" data-dep-str="envelopeSealCode" data-act-id="${escapeHtml(depAct.id)}" />
+                </div>
+              </div>
+
+              <div class="subtile" style="display:grid;gap:8px;">
+                <strong>3. Physical Bill/Coin Tally ($${tot.cash.toFixed(2)}) &amp; Checks ($${tot.checksTotal.toFixed(2)})</strong>
+                <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:6px;">
+                  <label class="muted">$20s<input type="number" min="0" value="${env.cashBills20 || 0}" data-dep-field="cashBills20" data-act-id="${escapeHtml(depAct.id)}" /></label>
+                  <label class="muted">$10s<input type="number" min="0" value="${env.cashBills10 || 0}" data-dep-field="cashBills10" data-act-id="${escapeHtml(depAct.id)}" /></label>
+                  <label class="muted">$5s<input type="number" min="0" value="${env.cashBills5 || 0}" data-dep-field="cashBills5" data-act-id="${escapeHtml(depAct.id)}" /></label>
+                  <label class="muted">$1s<input type="number" min="0" value="${env.cashBills1 || 0}" data-dep-field="cashBills1" data-act-id="${escapeHtml(depAct.id)}" /></label>
+                  <label class="muted">Coins $<input type="number" min="0" step="0.01" value="${Number(env.cashCoinsTotal || 0)}" data-dep-field="cashCoinsTotal" data-act-id="${escapeHtml(depAct.id)}" /></label>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 0.8fr 0.8fr auto;gap:6px;">
+                  <input id="w2ChkUnit" placeholder="Pack/Troop #" />
+                  <input id="w2ChkNum" placeholder="Check #" />
+                  <input id="w2ChkAmt" type="number" min="0" step="0.01" placeholder="Amount $" />
+                  <button type="button" class="primary" id="w2AddChkBtn" data-act-id="${escapeHtml(depAct.id)}">+ Check</button>
+                </div>
+                ${(env.checks || []).map((chk) => `
+                  <div class="row-between" style="padding:5px 8px;border-radius:8px;background:rgba(255,255,255,0.03);font-size:12.5px;">
+                    <span><strong>${escapeHtml(chk.unitLabel)}</strong> • Check #${escapeHtml(chk.checkNumber || '—')} • $${Number(chk.amount || 0).toFixed(2)}</span>
+                    <button type="button" data-del-dep-chk="${escapeHtml(chk.id)}" data-act-id="${escapeHtml(depAct.id)}">✕</button>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="primary" id="w2PrintTransmittalBtn" data-act-id="${escapeHtml(depAct.id)}">🖨️ Print Beaver Deposit Transmittal PDF</button>
+              <a class="btn-link" href="${escapeHtml(gmailTransmittalUrl)}" target="_blank" rel="noopener noreferrer">✉️ Email Transmittal to Linda (ext. 1212)</a>
+              <button type="button" class="emerald" id="w2SyncDepositToActBtn" data-act-id="${escapeHtml(depAct.id)}">✓ Sync Totals to Event Budget</button>
+            </div>
+          `;
+          return drawerHtml('hmc-gate-deposit', '💵 Event-Day Walk-In Cash &amp; Check Deposit Transmittal (Linda Preston ext. 1212)', `<span class="pill good">$${tot.envelopeTotal.toFixed(2)} Envelope</span>`, depBody);
+        })()}
         ${(() => {
           const gSvg = V700.getGoogleGButtonSvg();
           const lastSheetUrl = appState.lastCloseoutSpreadsheetUrl || '';
@@ -5113,9 +5407,375 @@ function render() {
     }
     showBanner(`${top.title} — ${top.detail} (${alerts.length} active alert(s))`);
   });
+
+  // =========================================================================
+  // v10.0.0 Wave 2: Certificates, Commissary, Comms Blast, Calendar Routing & Gate Deposit
+  // =========================================================================
+  canvas.querySelectorAll('[data-w2-act-sel]').forEach((sel) => {
+    sel.onchange = () => {
+      window[`__fahW2Act_${sel.dataset.w2ActSel}`] = sel.value;
+      render();
+    };
+  });
+
+  canvas.querySelectorAll('[data-w2-cert-tier]').forEach((sel) => {
+    sel.onchange = () => {
+      window[`__fahCertTier_${sel.dataset.w2CertTier}`] = sel.value;
+      render();
+    };
+  });
+
+  canvas.querySelectorAll('[data-w2-cert-cit]').forEach((inp) => {
+    inp.onchange = () => {
+      window[`__fahCertCit_${inp.dataset.w2CertCit}`] = inp.value;
+    };
+  });
+
+  canvas.querySelectorAll('[data-w2-add-gate]').forEach((btn) => {
+    btn.onclick = () => {
+      const tk = btn.dataset.w2AddGate;
+      const actId = btn.dataset.actId;
+      const unitLbl = (canvas.querySelector(`[data-w2-gate-unit="${tk}"]`)?.value || '').trim();
+      if (!unitLbl) return;
+      const yCnt = Math.max(0, Number(canvas.querySelector(`[data-w2-gate-y="${tk}"]`)?.value) || 0);
+      const aCnt = Math.max(0, Number(canvas.querySelector(`[data-w2-gate-a="${tk}"]`)?.value) || 0);
+      ensureSignedInAndSave((st) => {
+        st.derbyAndCheckIn = st.derbyAndCheckIn || { unitCheckIns: [] };
+        st.derbyAndCheckIn.unitCheckIns = Array.isArray(st.derbyAndCheckIn.unitCheckIns) ? st.derbyAndCheckIn.unitCheckIns : [];
+        st.derbyAndCheckIn.unitCheckIns.push({
+          id: `uci-${Date.now()}`,
+          activityId: actId,
+          unitLabel: unitLbl,
+          youthCount: yCnt,
+          adultCount: aCnt,
+          paidVerified: true,
+          twoDeepVerified: aCnt >= 2,
+        });
+        const act = (st.activities || []).find((a) => a.id === actId);
+        if (act) {
+          act.checkedInUnits = (Number(act.checkedInUnits) || 0) + 1;
+          act.checkedInYouth = (Number(act.checkedInYouth) || 0) + yCnt;
+          act.checkedInAdults = (Number(act.checkedInAdults) || 0) + aCnt;
+        }
+      });
+      showBanner(`Checked in ${unitLbl} (${yCnt}Y / ${aCnt}A) ✓`);
+    };
+  });
+
+  canvas.querySelectorAll('[data-w2-print-certs]').forEach((btn) => {
+    btn.onclick = () => {
+      const tk = btn.dataset.w2PrintCerts;
+      const act = (appState.activities || []).find((a) => a.id === btn.dataset.actId);
+      if (!act) return;
+      const recipients = V700.resolveWebCertificateRecipients(appState, act);
+      const tier = window[`__fahCertTier_${tk}`] || 'PARTICIPATION';
+      const cit = (canvas.querySelector(`[data-w2-cert-cit="${tk}"]`)?.value || window[`__fahCertCit_${tk}`] || '').trim();
+      const html = V700.buildWebLandscapeCertificatesPrintHtml(appState, act, recipients, tier, cit);
+      const win = window.open('', '_blank', 'width=1060,height=780');
+      if (win) {
+        win.document.open();
+        win.document.write(html);
+        win.document.close();
+        win.focus();
+        setTimeout(() => win.print(), 260);
+      } else {
+        showBanner('Allow popups to open the Landscape Batch Certificates print sheet.', true);
+      }
+    };
+  });
+
+  const updateCommCfg = (tk, drawerId, patch) => {
+    window.__fahCommCfg = window.__fahCommCfg || {};
+    window.__fahCommCfg[tk] = { ...(window.__fahCommCfg[tk] || {}), ...patch };
+    if (drawerId) openDrawers.add(drawerId);
+    render();
+  };
+  canvas.querySelectorAll('[data-w2-comm-prof]').forEach((el) => {
+    el.onchange = () => updateCommCfg(el.dataset.w2CommProf, el.dataset.drawer, { mealProfile: el.value });
+  });
+  canvas.querySelectorAll('[data-w2-comm-y]').forEach((el) => {
+    el.onchange = () => updateCommCfg(el.dataset.w2CommY, el.dataset.drawer, { youthCount: Number(el.value) || 0 });
+  });
+  canvas.querySelectorAll('[data-w2-comm-a]').forEach((el) => {
+    el.onchange = () => updateCommCfg(el.dataset.w2CommA, el.dataset.drawer, { adultCount: Number(el.value) || 0 });
+  });
+  canvas.querySelectorAll('[data-w2-comm-n]').forEach((el) => {
+    el.onchange = () => updateCommCfg(el.dataset.w2CommN, el.dataset.drawer, { nightsCount: Number(el.value) || 2 });
+  });
+  canvas.querySelectorAll('[data-w2-comm-diet]').forEach((el) => {
+    el.onchange = () => updateCommCfg(el.dataset.w2CommDiet, el.dataset.drawer, { dietaryText: el.value });
+  });
+
+  canvas.querySelectorAll('[data-w2-copy-comm]').forEach((btn) => {
+    btn.onclick = async () => {
+      const tk = btn.dataset.w2CopyComm;
+      const cfg = (window.__fahCommCfg && window.__fahCommCfg[tk]) || {};
+      const plan = V700.computeWebCommissaryShoppingPlan({
+        youthCount: cfg.youthCount ?? 40,
+        adultCount: cfg.adultCount ?? 12,
+        mealProfile: cfg.mealProfile || (tk === 'CUB_SCOUTS' ? 'CUB_DAY_HYDRATION' : 'CRACKER_BARREL'),
+        nightsCount: cfg.nightsCount || 2,
+        dietarySourceText: cfg.dietaryText || '',
+      });
+      const txt = V700.formatWebCommissaryShoppingText(btn.dataset.actTitle || 'Frontier Event', plan);
+      await navigator.clipboard.writeText(txt).catch(() => {});
+      showBanner('Copied Commissary & Cracker-Barrel Shopping List ✓');
+    };
+  });
+
+  canvas.querySelectorAll('[data-w2-proc-comm]').forEach((btn) => {
+    btn.onclick = () => {
+      const tk = btn.dataset.w2ProcComm;
+      const act = (appState.activities || []).find((a) => a.id === btn.dataset.actId);
+      const cfg = (window.__fahCommCfg && window.__fahCommCfg[tk]) || {};
+      const plan = V700.computeWebCommissaryShoppingPlan({
+        youthCount: cfg.youthCount ?? (act?.checkedInYouth || act?.expectedYouthForBudget || 40),
+        adultCount: cfg.adultCount ?? (act?.checkedInAdults || 12),
+        mealProfile: cfg.mealProfile || (tk === 'CUB_SCOUTS' ? 'CUB_DAY_HYDRATION' : 'CRACKER_BARREL'),
+        nightsCount: cfg.nightsCount || 2,
+        dietarySourceText: cfg.dietaryText ?? (act?.budgetNotes || ''),
+      });
+      ensureSignedInAndSave((st) => {
+        st.procurementItems = Array.isArray(st.procurementItems) ? st.procurementItems : [];
+        st.procurementItems.push({
+          id: `proc-comm-${Date.now()}`,
+          title: `${act?.title || 'Frontier'} Commissary (${plan.totalParticipants} ppl)`,
+          activityCategory: act?.categoryKey || 'COMMISSARY',
+          specNotes: plan.items.map((i) => `${i.item}: ${i.quantityLabel}`).join(' • ').slice(0, 260),
+          neededQuantity: 1,
+          onHandCarryover: 0,
+          unitCost: 0,
+          artworkCutoffDays: 14,
+          status: 'NEEDED',
+        });
+      });
+      showBanner('Added Commissary bundle to Scout Shop & Procurement Vault ✓');
+    };
+  });
+
+  // Support Team Channel Comms Blast
+  const blastScopeSel = document.getElementById('w2BlastScopeSel');
+  if (blastScopeSel) {
+    blastScopeSel.onchange = () => {
+      window.__fahBlastScope = blastScopeSel.value;
+      openDrawers.add('dist-comms-blast');
+      render();
+    };
+  }
+  const blastActSel = document.getElementById('w2BlastActSel');
+  if (blastActSel) {
+    blastActSel.onchange = () => {
+      window.__fahBlastActId = blastActSel.value;
+      openDrawers.add('dist-comms-blast');
+      render();
+    };
+  }
+  const blastConfChk = document.getElementById('w2BlastConfChk');
+  if (blastConfChk) {
+    blastConfChk.onchange = () => {
+      window.__fahBlastConfirmedOnly = blastConfChk.checked;
+      openDrawers.add('dist-comms-blast');
+      render();
+    };
+  }
+  const blastMsgInp = document.getElementById('w2BlastMsgInput');
+  if (blastMsgInp) {
+    blastMsgInp.onchange = () => {
+      window.__fahBlastMsg = blastMsgInp.value;
+      openDrawers.add('dist-comms-blast');
+      render();
+    };
+  }
+  canvas.querySelectorAll('[data-w2-blast-tpl]').forEach((btn) => {
+    btn.onclick = () => {
+      window.__fahBlastMsg = btn.dataset.w2BlastTpl;
+      openDrawers.add('dist-comms-blast');
+      render();
+    };
+  });
+  onId('w2CopyBlastBtn', async () => {
+    const txt = document.getElementById('w2BlastMsgInput')?.value || 'Frontier Support Team station & radio check — monitor Ch 1 HQ / Ch 3 Medical.';
+    await navigator.clipboard.writeText(txt).catch(() => {});
+    showBanner('Copied Support Team dispatch message ✓');
+  });
+
+  // Per-Organization Google Calendar Routing
+  onId('w2LoadGoogleCalsBtn', async () => {
+    try {
+      const cals = await V700.listUserGoogleCalendars(mapsServerConfig?.googleClientId || '');
+      window.__fahWebGoogleCals = cals;
+      openDrawers.add('dist-cal-routing');
+      render();
+      showBanner(`Loaded ${cals.length} Google Calendar(s) for Per-Organization Routing ✓`);
+    } catch (err) {
+      showBanner(`Google Calendar list notice: ${err?.message || err}`, true);
+    }
+  });
+
+  canvas.querySelectorAll('[data-w2-route-track]').forEach((sel) => {
+    sel.onchange = () => {
+      const tk = sel.dataset.w2RouteTrack;
+      const calId = sel.value || 'primary';
+      const calLabel = sel.options[sel.selectedIndex]?.text || calId;
+      openDrawers.add('dist-cal-routing');
+      ensureSignedInAndSave((st) => {
+        st.orgCalendarRouting = st.orgCalendarRouting || {};
+        if (tk === 'CUB_SCOUTS') {
+          st.orgCalendarRouting.cubScoutsWebCalId = calId;
+          st.orgCalendarRouting.cubScoutsCalLabel = calLabel;
+        } else if (tk === 'SCOUTS_BSA') {
+          st.orgCalendarRouting.scoutsBsaWebCalId = calId;
+          st.orgCalendarRouting.scoutsBsaCalLabel = calLabel;
+        } else if (tk === 'DAY_CAMP') {
+          st.orgCalendarRouting.dayCampWebCalId = calId;
+          st.orgCalendarRouting.dayCampCalLabel = calLabel;
+        } else {
+          st.orgCalendarRouting.frontierDistrictWebCalId = calId;
+          st.orgCalendarRouting.frontierDistrictCalLabel = calLabel;
+        }
+      });
+      showBanner(`Mapped ${tk} → ${calLabel} ✓`);
+    };
+  });
+
+  onId('w2PushRoutedCalsBtn', () => {
+    const scheduled = (appState.activities || []).filter((a) => /^\d{4}-\d{2}-\d{2}$/.test(a.targetDate || ''));
+    if (!scheduled.length) return;
+    const wsDialog = document.getElementById('workspaceConfirmDialog');
+    document.getElementById('wsConfirmTitle').textContent = '🗓️ Confirm Per-Organization Google Calendar Routing';
+    document.getElementById('wsConfirmSummary').textContent =
+      `Action: Create or update ${scheduled.length} scheduled Frontier event(s) in their mapped organization Google Calendars (Cub Scouts, Scouts BSA, District Day Camp).\nAffected Items: ${scheduled.length} calendar event(s).`;
+    document.getElementById('wsConfirmBtn').textContent = `Route & Sync ${scheduled.length} Event(s)`;
+    document.getElementById('wsCancelTopBtn').onclick = () => wsDialog.close();
+    document.getElementById('wsCancelBtn').onclick = () => wsDialog.close();
+    document.getElementById('wsConfirmBtn').onclick = async () => {
+      wsDialog.close();
+      try {
+        const cloneActs = JSON.parse(JSON.stringify(appState.activities || []));
+        const tempState = { ...appState, activities: cloneActs };
+        const pushed = await V700.pushAllWebOrgEventsToRoutedCalendars(mapsServerConfig?.googleClientId || '', tempState);
+        await ensureSignedInAndSave((st) => {
+          st.activities = cloneActs;
+        });
+        showBanner(`Routed & synced ${pushed} scheduled event(s) across mapped Google Calendars ✓`);
+      } catch (err) {
+        showBanner(`Google Calendar routing error: ${err?.message || err}`, true);
+      }
+    };
+    wsDialog.showModal();
+  });
+
+  // Gate Deposit Envelope & Beaver Transmittal PDF (Organization 5)
+  const depActSel = document.getElementById('w2DepActSel');
+  if (depActSel) {
+    depActSel.onchange = () => {
+      window.__fahDepActId = depActSel.value;
+      openDrawers.add('hmc-gate-deposit');
+      render();
+    };
+  }
+
+  const mutateDepositEnvelope = (actId, mutator) => {
+    openDrawers.add('hmc-gate-deposit');
+    ensureSignedInAndSave((st) => {
+      const act = (st.activities || []).find((a) => a.id === actId);
+      if (!act) return;
+      const cur = V700.findOrCreateWebDepositEnvelope(st, act);
+      mutator(cur);
+      st.gateDeposits = (Array.isArray(st.gateDeposits) ? st.gateDeposits : [])
+        .filter((d) => d.activityId !== actId)
+        .concat([cur]);
+    });
+  };
+
+  canvas.querySelectorAll('[data-dep-field]').forEach((inp) => {
+    inp.onchange = () => {
+      const field = inp.dataset.depField;
+      const actId = inp.dataset.actId;
+      const num = Math.max(0, Number(inp.value) || 0);
+      mutateDepositEnvelope(actId, (env) => { env[field] = num; });
+    };
+  });
+
+  canvas.querySelectorAll('[data-dep-str]').forEach((inp) => {
+    inp.onchange = () => {
+      const field = inp.dataset.depStr;
+      const actId = inp.dataset.actId;
+      mutateDepositEnvelope(actId, (env) => { env[field] = inp.value.trim(); });
+    };
+  });
+
+  onId('w2AddChkBtn', () => {
+    const btn = document.getElementById('w2AddChkBtn');
+    const actId = btn?.dataset.actId;
+    const amt = Number(document.getElementById('w2ChkAmt')?.value) || 0;
+    if (!actId || amt <= 0) return;
+    const unitLabel = (document.getElementById('w2ChkUnit')?.value || '').trim() || 'Walk-In Unit';
+    const checkNumber = (document.getElementById('w2ChkNum')?.value || '').trim();
+    mutateDepositEnvelope(actId, (env) => {
+      env.checks = Array.isArray(env.checks) ? env.checks : [];
+      env.checks.push({
+        id: `chk-${Date.now()}`,
+        unitLabel,
+        checkNumber,
+        amount: amt,
+        memo: '',
+      });
+    });
+    showBanner(`Added $${amt.toFixed(2)} check to deposit envelope ✓`);
+  });
+
+  canvas.querySelectorAll('[data-del-dep-chk]').forEach((btn) => {
+    btn.onclick = () => {
+      const chkId = btn.dataset.delDepChk;
+      mutateDepositEnvelope(btn.dataset.actId, (env) => {
+        env.checks = (env.checks || []).filter((c) => c.id !== chkId);
+      });
+    };
+  });
+
+  onId('w2PrintTransmittalBtn', () => {
+    const actId = document.getElementById('w2PrintTransmittalBtn')?.dataset.actId;
+    const act = (appState.activities || []).find((a) => a.id === actId);
+    if (!act) return;
+    const env = V700.findOrCreateWebDepositEnvelope(appState, act);
+    const html = V700.buildWebDepositTransmittalPrintHtml(appState, act, env);
+    const win = window.open('', '_blank', 'width=860,height=920');
+    if (win) {
+      win.document.open();
+      win.document.write(html);
+      win.document.close();
+      win.focus();
+      setTimeout(() => win.print(), 240);
+    } else {
+      showBanner('Allow popups to print the Beaver Service Center Deposit Transmittal PDF.', true);
+    }
+  });
+
+  onId('w2SyncDepositToActBtn', () => {
+    const actId = document.getElementById('w2SyncDepositToActBtn')?.dataset.actId;
+    const act = (appState.activities || []).find((a) => a.id === actId);
+    if (!act) return;
+    const env = V700.findOrCreateWebDepositEnvelope(appState, act);
+    const tot = V700.computeWebDepositTotals(env);
+    openDrawers.add('hmc-gate-deposit');
+    ensureSignedInAndSave((st) => {
+      const target = (st.activities || []).find((a) => a.id === actId);
+      if (target) {
+        target.checkedInYouth = tot.combinedYouth;
+        target.checkedInAdults = tot.combinedAdults;
+        target.budgetIncome = tot.grandGross;
+      }
+      env.closedOutAtIso = new Date().toISOString().slice(0, 10);
+      st.gateDeposits = (Array.isArray(st.gateDeposits) ? st.gateDeposits : [])
+        .filter((d) => d.activityId !== actId)
+        .concat([env]);
+    });
+    showBanner(`Synced $${tot.grandGross.toFixed(2)} gross & ${tot.combinedYouth}Y/${tot.combinedAdults}A to ${act.title} ✓`);
+  });
 }
 
-// Wire top navigation and CSV dialog
+// Wire top navigation and CSV Delta Diff dialog
 document.querySelectorAll('#navDock button').forEach((btn) => {
   btn.onclick = () => {
     activeTab = btn.dataset.tab;
@@ -5152,21 +5812,43 @@ document.getElementById('authBtn').onclick = async () => {
 };
 
 const csvDialog = document.getElementById('csvDialog');
-let latestCsvResult = null;
+let latestCsvDeltaReport = null;
+let latestRawCsvText = '';
 
 document.getElementById('csvBtn').onclick = () => {
   const sel = document.getElementById('csvTargetActivity');
   const yrActs = (appState.activities || []).filter((a) => a.cycleYear === (appState.selectedCycleYear || 2027));
-  sel.innerHTML = yrActs.map((a) => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.title)}</option>`).join('');
+  const pool = yrActs.length ? yrActs : (appState.activities || []);
+  sel.innerHTML = pool.map((a) => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.title)}</option>`).join('');
+  sel.onchange = () => {
+    if (latestRawCsvText) previewCsvText(latestRawCsvText);
+  };
   csvDialog.showModal();
 };
 
 document.getElementById('closeCsvBtn').onclick = () => csvDialog.close();
 
 function previewCsvText(raw) {
-  latestCsvResult = parseZeroPiiRegistrationCsv(raw);
-  document.getElementById('csvPreviewStat').textContent =
-    `Found ${latestCsvResult.units.length} Frontier unit(s), ${latestCsvResult.youth} Youth, ${latestCsvResult.adults} Adults (0 youth names retained).`;
+  latestRawCsvText = raw;
+  const targetId = document.getElementById('csvTargetActivity')?.value || '';
+  latestCsvDeltaReport = V700.computeWebCsvDeltaDiff(appState, targetId, raw);
+  const snap = latestCsvDeltaReport.snapshotToSave;
+  const ySign = latestCsvDeltaReport.youthDelta >= 0 ? `+${latestCsvDeltaReport.youthDelta}` : `${latestCsvDeltaReport.youthDelta}`;
+  const aSign = latestCsvDeltaReport.adultDelta >= 0 ? `+${latestCsvDeltaReport.adultDelta}` : `${latestCsvDeltaReport.adultDelta}`;
+  const parts = [
+    `Delta vs. ${latestCsvDeltaReport.comparedAgainstLabel}: ${snap.units.length} Unit(s) • ${snap.youthCount} Youth (${ySign}) • ${snap.adultCount} Adults (${aSign}) — 0 Youth PII retained.`,
+  ];
+  if (latestCsvDeltaReport.newlyAddedUnits.length) {
+    parts.push(`🆕 Newly Registered: ${latestCsvDeltaReport.newlyAddedUnits.join(', ')}`);
+  }
+  if (latestCsvDeltaReport.headcountChanges.length) {
+    parts.push(`📈 Headcount Jumps: ${latestCsvDeltaReport.headcountChanges.map((c) => `${c.unitLabel} (${c.previousCount}→${c.newCount})`).join(', ')}`);
+  }
+  const newDiet = Object.entries(latestCsvDeltaReport.newOrIncreasedDietaryFlags);
+  if (newDiet.length) {
+    parts.push(`🥗 New Dietary Flags: ${newDiet.map(([k, v]) => `+${v} ${k}`).join(', ')}`);
+  }
+  document.getElementById('csvPreviewStat').textContent = parts.join('  |  ');
 }
 
 document.getElementById('csvPasteArea').oninput = (e) => previewCsvText(e.target.value);
@@ -5178,36 +5860,17 @@ document.getElementById('csvFileInput').onchange = async (e) => {
 };
 
 document.getElementById('applyCsvBtn').onclick = () => {
-  if (!latestCsvResult) return;
-  const targetId = document.getElementById('csvTargetActivity').value;
+  if (!latestCsvDeltaReport) return;
+  const rep = latestCsvDeltaReport;
   csvDialog.close();
   ensureSignedInAndSave((st) => {
-    const act = st.activities.find((a) => a.id === targetId);
-    if (!act) return;
-    act.checkedInUnits = latestCsvResult.units.length;
-    act.checkedInYouth = latestCsvResult.youth;
-    act.checkedInAdults = latestCsvResult.adults;
-    if (latestCsvResult.dietarySummary) {
-      act.budgetNotes = `Aggregate Dietary/Access Flags: ${latestCsvResult.dietarySummary}`;
-    }
-    latestCsvResult.units.forEach((uLbl) => {
-      let existing = st.frontierUnits.find((u) => u.unitLabel.toLowerCase() === uLbl.toLowerCase());
-      if (!existing) {
-        existing = {
-          id: `u-${uLbl.toLowerCase().replace(/\s+/g, '-')}`,
-          unitLabel: uLbl,
-          unitType: uLbl.toLowerCase().startsWith('troop') ? 'TROOP' : 'PACK'
-        };
-        st.frontierUnits.push(existing);
-      }
-      act.unitParticipation = act.unitParticipation || {};
-      act.unitParticipation[existing.id] = 'REGISTERED';
-    });
+    V700.applyWebCsvDeltaToState(st, rep);
   });
+  showBanner(`Merged Black Pug CSV Delta (${rep.snapshotToSave.units.length} unit(s), ${rep.newYouthCount}Y / ${rep.newAdultCount}A) ✓`);
 };
 
 // =========================================================================
-// v7.2.0 / v8.0.0 GOOGLE CALENDAR TWO-WAY SYNC, VOICE MEMOS & ADD EVENT
+// v7.2.0 / v8.0.0 / v10.0.0 GOOGLE CALENDAR TWO-WAY SYNC & PER-ORG ROUTING
 // =========================================================================
 const gcalDialog = document.getElementById('gcalSyncDialog');
 const gcalPushConfirmDialog = document.getElementById('gcalPushConfirmDialog');
@@ -5235,6 +5898,7 @@ function openGcalPushConfirmationModal(act) {
   const fallbackLink = document.getElementById('gcalPushFallbackWebLink');
   if (fallbackLink) fallbackLink.href = buildGoogleCalendarUrl(act);
 
+  const routedCalId = V700.resolveWebOrgRoutedCalendarId(appState, act.track) || act.webGoogleCalendarId || 'primary';
   const isUpdate = Boolean(act.webGoogleCalendarEventId);
   const titleEl = document.getElementById('gcalPushConfirmTitle');
   if (titleEl) {
@@ -5250,7 +5914,7 @@ function openGcalPushConfirmationModal(act) {
   const summaryEl = document.getElementById('gcalPushConfirmSummary');
   if (summaryEl) {
     summaryEl.textContent = /^\d{4}-\d{2}-\d{2}$/.test(act.targetDate || '')
-      ? `Action: ${isUpdate ? 'Update existing event' : 'Create new all-day event'} in your Google Calendar (${act.webGoogleCalendarId || 'Primary Calendar'}).\nTarget Event: "${act.title}"\nDate: ${act.targetDate}${act.venue ? ` • Venue: ${act.venue}` : ''}\nReminders: -14 days and -2 days popup alerts\nAffected Items: 1 calendar event.`
+      ? `Action: ${isUpdate ? 'Update existing event' : 'Create new all-day event'} in routed Google Calendar (${routedCalId}).\nTarget Event: "${act.title}" (${act.track})\nDate: ${act.targetDate}${act.venue ? ` • Venue: ${act.venue}` : ''}\nReminders: -14 days and -2 days popup alerts\nAffected Items: 1 calendar event.`
       : `Set a Target Date (YYYY-MM-DD) on "${act.title}" first, or click "Open Google Calendar Template" below.`;
   }
   gcalPushConfirmDialog?.showModal();
@@ -5267,10 +5931,11 @@ document.getElementById('confirmGcalPushBtn').onclick = async () => {
     noticeEl.textContent = 'Authorizing with Google Identity Services & writing to Google Calendar...';
   }
   try {
+    const routedCalId = V700.resolveWebOrgRoutedCalendarId(appState, act.track) || act.webGoogleCalendarId || 'primary';
     const res = await V700.pushOrUpdateGoogleCalendarEvent(
       mapsServerConfig?.googleClientId || '',
       act,
-      act.webGoogleCalendarId || 'primary'
+      routedCalId
     );
     gcalPushConfirmDialog?.close();
     await ensureSignedInAndSave((st) => {

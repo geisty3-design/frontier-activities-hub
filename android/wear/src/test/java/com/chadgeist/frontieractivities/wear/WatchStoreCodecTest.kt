@@ -176,6 +176,20 @@ class WatchStoreCodecTest {
         assertTrue(decodedV9.activities.first().runOfShow.first().done)
         assertEquals(1, decodedV9.customCompetitions.size)
         assertEquals(94, decodedV9.customCompetitions.first().entries.first().totalPoints)
+
+        val snapV10 = decodedV9.copy(
+            activities = decodedV9.activities.map {
+                it.copy(
+                    walkInYouthCount = 7,
+                    walkInAdultCount = 2,
+                    envelopeDepositDollars = 105.0,
+                )
+            }
+        )
+        val decodedV10 = WatchStoreAndSync.decodeSnapshot(WatchStoreAndSync.encodeSnapshot(snapV10))
+        assertEquals(7, decodedV10.activities.first().walkInYouthCount)
+        assertEquals(2, decodedV10.activities.first().walkInAdultCount)
+        assertEquals(105.0, decodedV10.activities.first().envelopeDepositDollars, 0.001)
     }
 }
 

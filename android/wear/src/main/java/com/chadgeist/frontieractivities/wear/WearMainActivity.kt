@@ -1631,6 +1631,97 @@ fun FrontierPixelWatch4App() {
                 }
             }
 
+            // 6D. v10.0.0 Wave 2 Gate Walk-In Headcount & Deposit Envelope Tally Deck
+            if (activeOrgFilter in setOf("CUB_SCOUTS", "SCOUTS_BSA", "DAY_CAMP", "COUNCIL", "ALL") && focusedAct != null) {
+                item {
+                    WatchDeckCard(
+                        eyebrow = "💵 GATE WALK-IN & DEPOSIT",
+                        accent = WatchEmerald,
+                    ) {
+                        Text(
+                            text = focusedAct.title,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = WatchAmber,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text(
+                            text = "Walk-Ins: ${focusedAct.walkInYouthCount}Y / ${focusedAct.walkInAdultCount}A • Env $%.0f".format(
+                                focusedAct.envelopeDepositDollars
+                            ),
+                            fontSize = 10.sp,
+                            color = WatchTextMuted,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+
+                        fun adjustWristWalkIn(yDelta: Int, aDelta: Int) {
+                            val updatedActs = acts.map { a ->
+                                if (a.id == focusedAct.id) {
+                                    a.copy(
+                                        walkInYouthCount = (a.walkInYouthCount + yDelta).coerceAtLeast(0),
+                                        walkInAdultCount = (a.walkInAdultCount + aDelta).coerceAtLeast(0),
+                                        checkedInYouth = (a.checkedInYouth + yDelta).coerceAtLeast(0),
+                                        checkedInAdults = (a.checkedInAdults + aDelta).coerceAtLeast(0),
+                                    )
+                                } else a
+                            }
+                            snapshot = WatchStoreAndSync.saveSnapshotObject(
+                                context,
+                                snapshot.copy(activities = updatedActs),
+                            )
+                            scope.launch {
+                                val ok = WatchStoreAndSync.sendCommandToPhone(
+                                    context,
+                                    JSONObject()
+                                        .put("action", "ADJUST_WALK_IN_TALLY")
+                                        .put("activityId", focusedAct.id)
+                                        .put("youthDelta", yDelta)
+                                        .put("adultDelta", aDelta),
+                                )
+                                showWristFeedback(if (ok) "Synced Walk-In Tally ✓" else "Saved on Watch")
+                            }
+                        }
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            CompactChip(
+                                onClick = {
+                                    WatchHaptics.tick(context)
+                                    adjustWristWalkIn(-1, 0)
+                                },
+                                label = { Text("-1Y", fontSize = 10.sp) },
+                                colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                                modifier = Modifier.weight(0.85f),
+                            )
+                            CompactChip(
+                                onClick = {
+                                    WatchHaptics.tick(context)
+                                    adjustWristWalkIn(1, 0)
+                                },
+                                label = { Text("+1Y", fontSize = 10.sp) },
+                                colors = ChipDefaults.primaryChipColors(backgroundColor = WatchEmerald, contentColor = Color.Black),
+                                modifier = Modifier.weight(1f),
+                            )
+                            CompactChip(
+                                onClick = {
+                                    WatchHaptics.tick(context)
+                                    adjustWristWalkIn(0, 1)
+                                },
+                                label = { Text("+1A", fontSize = 10.sp) },
+                                colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchCopper, contentColor = Color.Black),
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+            }
+
             // 7A. 2nd Wednesday Frontier District Roundtable Countdown & Deadline Pulse (Frontier District)
             if (activeOrgFilter in setOf("FRONTIER_DISTRICT", "ALL")) {
                 item {

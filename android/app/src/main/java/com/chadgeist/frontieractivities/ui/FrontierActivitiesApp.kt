@@ -1,5 +1,10 @@
 package com.chadgeist.frontieractivities.ui
 
+import android.app.Activity
+import android.content.Intent
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -220,6 +225,32 @@ fun FrontierActivitiesScreen(
     }
 
     val activeToast = externalToast ?: localToast
+    var showWidgetQuickAddDialog by remember { mutableStateOf(false) }
+
+    val widgetVoiceLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { res ->
+        if (res.resultCode == Activity.RESULT_OK) {
+            val spoken = res.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                ?.trim()
+                .orEmpty()
+            if (spoken.isNotBlank()) {
+                val (nextState, msg) = com.chadgeist.frontieractivities.util.V800CommandSuite
+                    .fileVoiceFieldMemoIntoState(
+                        state = latestState,
+                        transcript = spoken,
+                        targetBucket = com.chadgeist.frontieractivities.util.VoiceMemoBucket.ACTION_ITEM,
+                        orgSection = activeTab,
+                        sourceDevice = "PIXEL_WIDGET_V2",
+                    )
+                latestOnUpdateState(nextState)
+                localToast = msg
+            }
+        }
+    }
+
     LaunchedEffect(activeToast) {
         if (activeToast != null) {
             delay(3400L)
@@ -228,7 +259,7 @@ fun FrontierActivitiesScreen(
         }
     }
 
-    // Handle Pixel static launcher shortcuts, widget taps, and Quick Settings tiles
+    // Handle Pixel static launcher shortcuts, Material You Widget v2 taps, and Quick Settings tiles
     LaunchedEffect(shortcutAction) {
         when (shortcutAction) {
             "com.chadgeist.frontieractivities.ACTION_HORIZON_18M" -> {
@@ -246,6 +277,31 @@ fun FrontierActivitiesScreen(
                 activeTab = OrganizationSectionId.SCOUTS_BSA
                 requestedSubSection = "FIRST_AID"
                 onConsumeShortcutAction()
+            }
+            "com.chadgeist.frontieractivities.ACTION_QUICK_ADD_EVENT" -> {
+                showWidgetQuickAddDialog = true
+                onConsumeShortcutAction()
+            }
+            "com.chadgeist.frontieractivities.ACTION_VOICE_NOTE" -> {
+                activeTab = OrganizationSectionId.FRONTIER_DISTRICT
+                requestedSubSection = "COMMITTEE"
+                onConsumeShortcutAction()
+                val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(RecognizerIntent.EXTRA_PROMPT, "Frontier District Voice Field Note...")
+                }
+                runCatching { widgetVoiceLauncher.launch(speechIntent) }.onFailure {
+                    localToast = "Opened Voice Field Notes section"
+                }
+            }
+            "com.chadgeist.frontieractivities.ACTION_SPEAK_BRIEFING" -> {
+                activeTab = OrganizationSectionId.FRONTIER_DISTRICT
+                requestedSubSection = "COMMITTEE"
+                onConsumeShortcutAction()
+                val brief = com.chadgeist.frontieractivities.util.V800CommandSuite
+                    .buildChairMorningAudioBriefing(latestState)
+                com.chadgeist.frontieractivities.util.PixelPaVoiceAnnouncer.speak(context, brief)
+                localToast = "🔊 Speaking 20-second Chair Audio Briefing..."
             }
         }
     }
@@ -708,6 +764,104 @@ fun FrontierActivitiesScreen(
                 onUpdateState(clearedState)
                 focusedActivityId = null
                 localToast = "Cleared all events — ready for your events & Google Calendar sync"
+            },
+        )
+    }
+
+    if (showWidgetQuickAddDialog) {
+        var qTitle by remember { mutableStateOf("") }
+        var qDate by remember { mutableStateOf("") }
+        var qVenue by remember { mutableStateOf("") }
+        var qTrack by remember { mutableStateOf(ActivityTrack.CUB_SCOUTS) }
+
+        AlertDialog(
+            onDismissRequest = { showWidgetQuickAddDialog = false },
+            title = { Text("⚡ Quick-Add Frontier Event") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(
+                            ActivityTrack.CUB_SCOUTS to "Cubs",
+                            ActivityTrack.SCOUTS_BSA to "Scouts BSA",
+                            ActivityTrack.DAY_CAMP to "Day Camp",
+                        ).forEach { (tk, lbl) ->
+                            FilterChip(
+                                selected = qTrack == tk,
+                                onClick = { qTrack = tk },
+                                label = { Text(lbl) },
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = qTitle,
+                        onValueChange = { qTitle = it },
+                        label = { Text("Event Title") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = qDate,
+                        onValueChange = { qDate = it },
+                        label = { Text("Target Date (YYYY-MM-DD)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = qVenue,
+                        onValueChange = { qVenue = it },
+                        label = { Text("Venue / Camp (optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = qTitle.isNotBlank(),
+                    onClick = {
+                        val parsedYr = ActivitiesDomainLogic.parseIsoDate(qDate)?.year ?: state.selectedCycleYear
+                        val newId = "act-${System.currentTimeMillis()}"
+                        val created = DistrictActivity(
+                            id = newId,
+                            title = qTitle.trim(),
+                            track = qTrack,
+                            categoryKey = "CUSTOM",
+                            cycleYear = parsedYr,
+                            seasonLabel = com.chadgeist.frontieractivities.util.GoogleCalendarSyncHelper.inferSeasonFromIsoDate(qDate),
+                            targetDate = qDate.trim(),
+                            dateLockStatus = if (qTrack == ActivityTrack.DAY_CAMP) {
+                                DateLockStatus.DAY_CAMP_COUNCIL
+                            } else {
+                                DateLockStatus.NEEDS_DATE
+                            },
+                            venue = qVenue.trim(),
+                            checklist = listOf(
+                                ChecklistTask("c1-$newId", "Confirm 18-month date lock with Council Activities Committee"),
+                                ChecklistTask("c2-$newId", "Verify venue reservation, COI & SAFE pre-flight"),
+                                ChecklistTask("c3-$newId", "Assign Support Team Lead & share promo with District Ambassador"),
+                            ),
+                        )
+                        onUpdateState(
+                            state.copy(
+                                selectedCycleYear = parsedYr,
+                                activities = state.activities + created,
+                            )
+                        )
+                        activeTab = when (qTrack) {
+                            ActivityTrack.SCOUTS_BSA -> OrganizationSectionId.SCOUTS_BSA
+                            ActivityTrack.DAY_CAMP -> OrganizationSectionId.DAY_CAMP
+                            else -> OrganizationSectionId.CUB_SCOUTS
+                        }
+                        focusedActivityId = newId
+                        showWidgetQuickAddDialog = false
+                        localToast = "Added '${created.title}' ✓"
+                    },
+                ) {
+                    Text("Create Event")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showWidgetQuickAddDialog = false }) { Text("Cancel") }
             },
         )
     }

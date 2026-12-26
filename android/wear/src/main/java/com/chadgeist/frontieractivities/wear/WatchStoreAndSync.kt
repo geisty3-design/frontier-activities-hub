@@ -71,6 +71,9 @@ data class WatchActivityStub(
     val checkedInAdults: Int,
     val track: String = "",
     val runOfShow: List<WatchRunOfShowStub> = emptyList(),
+    val walkInYouthCount: Int = 0,
+    val walkInAdultCount: Int = 0,
+    val envelopeDepositDollars: Double = 0.0,
 )
 
 data class WatchSpeedDialEntry(
@@ -247,6 +250,9 @@ object WatchStoreAndSync {
                         checkedInAdults = o.optInt("checkedInAdults", 0),
                         track = o.optString("track", ""),
                         runOfShow = rosList,
+                        walkInYouthCount = o.optInt("walkInYouthCount", 0),
+                        walkInAdultCount = o.optInt("walkInAdultCount", 0),
+                        envelopeDepositDollars = o.optDouble("envelopeDepositDollars", 0.0),
                     )
                     val isUntouchedLegacyStub = LEGACY_SEEDED_WATCH_IDS.matches(stub.id) &&
                         stub.targetDate.isBlank() &&
@@ -449,6 +455,9 @@ object WatchStoreAndSync {
                     put("dateLockStatus", a.dateLockStatus)
                     put("checkedInYouth", a.checkedInYouth)
                     put("checkedInAdults", a.checkedInAdults)
+                    put("walkInYouthCount", a.walkInYouthCount)
+                    put("walkInAdultCount", a.walkInAdultCount)
+                    put("envelopeDepositDollars", a.envelopeDepositDollars)
                     put("runOfShow", JSONArray().apply {
                         a.runOfShow.forEach { r ->
                             put(JSONObject().apply {

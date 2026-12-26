@@ -413,6 +413,10 @@ data class ActivitiesHubState(
     val voiceFieldMemos: List<com.chadgeist.frontieractivities.util.VoiceFieldMemo> = emptyList(),
     val customCompetitions: List<com.chadgeist.frontieractivities.util.CustomCompetition> = emptyList(),
     val lostAndFoundItems: List<com.chadgeist.frontieractivities.util.LostAndFoundItem> = emptyList(),
+    val gateDeposits: List<com.chadgeist.frontieractivities.util.EventGateDepositEnvelope> = emptyList(),
+    val csvImportSnapshots: List<com.chadgeist.frontieractivities.util.CsvSnapshotHistory> = emptyList(),
+    val orgCalendarRouting: com.chadgeist.frontieractivities.util.OrgCalendarRoutingConfig =
+        com.chadgeist.frontieractivities.util.OrgCalendarRoutingConfig(),
     val dayCampSupport: List<DayCampSupportItem> = emptyList(),
     val meetingNotes: List<MeetingNote> = emptyList(),
     val actionItems: List<CommitteeActionItem> = emptyList(),

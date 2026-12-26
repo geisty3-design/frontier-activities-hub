@@ -2227,5 +2227,706 @@ export function renderWebQrSvg(payload = '', sizePx = 148) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${grid} ${grid}" width="${sizePx}" height="${sizePx}" shape-rendering="crispEdges" style="background:#ffffff;border-radius:10px;padding:4px;"><path fill="#06141a" d="${pathD}"/></svg>`;
 }
 
+// =========================================================================
+// WAVE 2 (v10.0.0) — GATE DEPOSIT TRANSMITTAL, CSV DELTA DIFF, LANDSCAPE
+// UNIT CERTIFICATES, COMMISSARY SCALER, COMMS BLAST & PER-ORG CALENDAR ROUTING
+// =========================================================================
+
+const WEB_DIETARY_TOKENS = [
+  'Peanut',
+  'Tree Nut',
+  'Gluten',
+  'Dairy',
+  'Vegetarian',
+  'Vegan',
+  'Kosher',
+  'Halal',
+  'EpiPen',
+  'Mobility',
+  'Asthma',
+];
+
+function escapeWave2Html(raw) {
+  return String(raw ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+export function findOrCreateWebDepositEnvelope(appState, activity) {
+  const list = Array.isArray(appState?.gateDeposits) ? appState.gateDeposits : [];
+  const existing = list.find((d) => d.activityId === activity.id);
+  if (existing) {
+    return {
+      ...existing,
+      checks: Array.isArray(existing.checks) ? existing.checks : [],
+    };
+  }
+  return {
+    id: `dep-${activity.id}`,
+    activityId: activity.id,
+    prepaidBlackPugYouth: Math.max(0, Number(activity.checkedInYouth) || 0),
+    prepaidBlackPugAdults: Math.max(0, Number(activity.checkedInAdults) || 0),
+    prepaidBlackPugAmount: Math.max(0, Number(activity.budgetIncome) || 0),
+    walkInYouthCount: 0,
+    walkInAdultCount: 0,
+    walkInYouthFee: Number(activity.feePerYouth) > 0 ? Number(activity.feePerYouth) : 15,
+    walkInAdultFee: 0,
+    cashBills20: 0,
+    cashBills10: 0,
+    cashBills5: 0,
+    cashBills1: 0,
+    cashCoinsTotal: 0,
+    checks: [],
+    preparerName: appState?.profile?.name || 'Chad D. Geist',
+    verifierTwoDeepName: '',
+    envelopeSealCode: `HMC-${activity.cycleYear || 2027}-${String(activity.id || 'EVT').slice(-4).toUpperCase()}`,
+    notes: '',
+    closedOutAtIso: '',
+  };
+}
+
+export function computeWebDepositTotals(env) {
+  const cash =
+    (Math.max(0, Number(env.cashBills20) || 0) * 20) +
+    (Math.max(0, Number(env.cashBills10) || 0) * 10) +
+    (Math.max(0, Number(env.cashBills5) || 0) * 5) +
+    (Math.max(0, Number(env.cashBills1) || 0) * 1) +
+    Math.max(0, Number(env.cashCoinsTotal) || 0);
+  const checksTotal = (Array.isArray(env.checks) ? env.checks : []).reduce(
+    (s, c) => s + Math.max(0, Number(c.amount) || 0),
+    0
+  );
+  const envelopeTotal = cash + checksTotal;
+  const expectedWalkIn =
+    (Math.max(0, Number(env.walkInYouthCount) || 0) * Math.max(0, Number(env.walkInYouthFee) || 0)) +
+    (Math.max(0, Number(env.walkInAdultCount) || 0) * Math.max(0, Number(env.walkInAdultFee) || 0));
+  const variance = envelopeTotal - expectedWalkIn;
+  const combinedYouth = Math.max(0, Number(env.prepaidBlackPugYouth) || 0) + Math.max(0, Number(env.walkInYouthCount) || 0);
+  const combinedAdults = Math.max(0, Number(env.prepaidBlackPugAdults) || 0) + Math.max(0, Number(env.walkInAdultCount) || 0);
+  const grandGross = Math.max(0, Number(env.prepaidBlackPugAmount) || 0) + envelopeTotal;
+  return {
+    cash,
+    checksTotal,
+    envelopeTotal,
+    expectedWalkIn,
+    variance,
+    combinedYouth,
+    combinedAdults,
+    grandGross,
+  };
+}
+
+export function buildWebDepositTransmittalBrief(appState, activity, env) {
+  const t = computeWebDepositTotals(env);
+  const prof = appState?.profile || {};
+  const varSign = t.variance >= 0 ? '+' : '-';
+  return [
+    `HAWK MOUNTAIN COUNCIL • BEAVER FAMILY SERVICE CENTER DEPOSIT TRANSMITTAL`,
+    `5027 Pottsville Pike, Reading, PA 19605 • (610) 926-3406 • Accounting: Linda Preston (ext. 1212)`,
+    `CC: Abby Rose Wertman (Frontier DE, ext. 1233) • Victoria Krott (Scout Shop/Reg, ext. 1210)`,
+    `────────────────────────────────────────────────────────────`,
+    `• District & Event: ${prof.districtName || 'Frontier District'} — ${activity.title} (${activity.cycleYear || 2027})`,
+    `• Event Date & Venue: ${activity.targetDate || new Date().toISOString().slice(0, 10)} @ ${activity.venue || 'Frontier Venue'}`,
+    `• Envelope Seal #: ${env.envelopeSealCode || 'PENDING'}`,
+    ``,
+    `1. PRE-PAID BLACK PUG / COUNCIL REGISTRATION`,
+    `• Pre-Paid Attendance: ${env.prepaidBlackPugYouth || 0} Youth + ${env.prepaidBlackPugAdults || 0} Adults`,
+    `• Pre-Paid Online Gross: $${Number(env.prepaidBlackPugAmount || 0).toFixed(2)}`,
+    ``,
+    `2. EVENT-DAY WALK-IN FEE RECONCILIATION (ZERO YOUTH PII)`,
+    `• Walk-In Youth: ${env.walkInYouthCount || 0} @ $${Number(env.walkInYouthFee || 0).toFixed(2)} = $${((env.walkInYouthCount || 0) * (env.walkInYouthFee || 0)).toFixed(2)}`,
+    `• Walk-In Adults: ${env.walkInAdultCount || 0} @ $${Number(env.walkInAdultFee || 0).toFixed(2)} = $${((env.walkInAdultCount || 0) * (env.walkInAdultFee || 0)).toFixed(2)}`,
+    `• Expected Gate Walk-In Total: $${t.expectedWalkIn.toFixed(2)}`,
+    ``,
+    `3. PHYSICAL ENVELOPE CURRENCY & CHECK TALLY`,
+    `• Cash Bills & Coins: $20x${env.cashBills20 || 0} | $10x${env.cashBills10 || 0} | $5x${env.cashBills5 || 0} | $1x${env.cashBills1 || 0} | Coins $${Number(env.cashCoinsTotal || 0).toFixed(2)} = $${t.cash.toFixed(2)}`,
+    `• Checks Enclosed (${(env.checks || []).length}): $${t.checksTotal.toFixed(2)}`,
+    ...(env.checks || []).map((c) => `   - ${c.unitLabel || 'Unit'} | Check #${c.checkNumber || '—'} | $${Number(c.amount || 0).toFixed(2)}${c.memo ? ` (${c.memo})` : ''}`),
+    `• TOTAL PHYSICAL ENVELOPE DEPOSIT: $${t.envelopeTotal.toFixed(2)} (Over/Short: ${varSign}$${Math.abs(t.variance).toFixed(2)})`,
+    `• COMBINED EVENT GROSS REVENUE: $${t.grandGross.toFixed(2)} (${t.combinedYouth}Y + ${t.combinedAdults}A)`,
+    ``,
+    `TWO-DEEP CASH COUNT VERIFICATION`,
+    `• Counter 1: ${env.preparerName || prof.name || 'Chad D. Geist'}`,
+    `• Counter 2 (2nd Adult Verifier): ${env.verifierTwoDeepName || '______________________'}`,
+  ].join('\n');
+}
+
+export function buildWebDepositTransmittalPrintHtml(appState, activity, env) {
+  const t = computeWebDepositTotals(env);
+  const prof = appState?.profile || {};
+  const varSign = t.variance >= 0 ? '+' : '-';
+  return `<!doctype html><html><head><meta charset="utf-8"/><title>Beaver Deposit Transmittal — ${escapeWave2Html(activity.title)}</title>
+  <style>
+    @page { size: portrait; margin: 0.5in; }
+    body { font-family: system-ui, -apple-system, sans-serif; color: #0f172a; margin: 0; padding: 12px; }
+    .hdr { background: #0c222a; color: #fff; padding: 16px 20px; border-bottom: 4px solid #d97706; border-radius: 10px; }
+    .hdr h1 { margin: 0 0 4px; font-size: 17px; }
+    .hdr div { font-size: 12px; color: #bfe8da; }
+    .box { border: 1.5px solid #cbd5e1; border-radius: 10px; padding: 12px 16px; margin-top: 14px; background: #f8fafc; }
+    .box h2 { margin: 0 0 8px; font-size: 13.5px; color: #0c222a; text-transform: uppercase; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 6px; }
+    th, td { border-bottom: 1px solid #e2e8f0; text-align: left; padding: 6px 4px; }
+    .sig { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; margin-top: 28px; font-size: 12.5px; }
+    .sig-line { border-top: 1.5px solid #334155; padding-top: 6px; margin-top: 30px; }
+  </style></head><body>
+    <div class="hdr">
+      <h1>HAWK MOUNTAIN COUNCIL • BEAVER SERVICE CENTER DEPOSIT TRANSMITTAL</h1>
+      <div>5027 Pottsville Pike, Reading, PA 19605 • (610) 926-3406 • Accounting: Linda Preston (ext. 1212)</div>
+      <div>${escapeWave2Html(prof.districtName || 'Frontier District')} • Event: <strong>${escapeWave2Html(activity.title)}</strong> (${escapeWave2Html(activity.targetDate || new Date().toISOString().slice(0, 10))}) • Seal: <strong>${escapeWave2Html(env.envelopeSealCode || 'PENDING')}</strong></div>
+    </div>
+    <div class="box">
+      <h2>1. Pre-Paid Black Pug / Council Registration</h2>
+      <div>Pre-Paid Attendance: <strong>${env.prepaidBlackPugYouth || 0} Youth + ${env.prepaidBlackPugAdults || 0} Adults</strong></div>
+      <div>Pre-Paid Online Gross (Council Collected): <strong>$${Number(env.prepaidBlackPugAmount || 0).toFixed(2)}</strong></div>
+    </div>
+    <div class="box">
+      <h2>2. Event-Day Gate Walk-In Reconciliation (Zero Youth PII)</h2>
+      <div>Walk-In Youth: <strong>${env.walkInYouthCount || 0}</strong> × $${Number(env.walkInYouthFee || 0).toFixed(2)} = <strong>$${((env.walkInYouthCount || 0) * (env.walkInYouthFee || 0)).toFixed(2)}</strong></div>
+      <div>Walk-In Adults: <strong>${env.walkInAdultCount || 0}</strong> × $${Number(env.walkInAdultFee || 0).toFixed(2)} = <strong>$${((env.walkInAdultCount || 0) * (env.walkInAdultFee || 0)).toFixed(2)}</strong></div>
+      <div>Expected Gate Walk-In Collection: <strong>$${t.expectedWalkIn.toFixed(2)}</strong> | Combined Event Turnout: <strong>${t.combinedYouth}Y + ${t.combinedAdults}A</strong></div>
+    </div>
+    <div class="box">
+      <h2>3. Physical Envelope Cash &amp; Check Tally</h2>
+      <div>Currency: $20×${env.cashBills20 || 0} ($${(env.cashBills20 || 0) * 20}) • $10×${env.cashBills10 || 0} ($${(env.cashBills10 || 0) * 10}) • $5×${env.cashBills5 || 0} ($${(env.cashBills5 || 0) * 5}) • $1×${env.cashBills1 || 0} ($${env.cashBills1 || 0}) • Coins $${Number(env.cashCoinsTotal || 0).toFixed(2)} → <strong>Total Cash: $${t.cash.toFixed(2)}</strong></div>
+      <table><thead><tr><th>Unit #</th><th>Check #</th><th>Amount</th><th>Memo</th></tr></thead><tbody>
+        ${(env.checks || []).length === 0 ? `<tr><td colspan="4">No checks enclosed</td></tr>` : (env.checks || []).map((c) => `<tr><td>${escapeWave2Html(c.unitLabel)}</td><td>#${escapeWave2Html(c.checkNumber || '—')}</td><td>$${Number(c.amount || 0).toFixed(2)}</td><td>${escapeWave2Html(c.memo || '')}</td></tr>`).join('')}
+      </tbody></table>
+      <div style="margin-top:10px;font-size:14px;"><strong>TOTAL ENVELOPE DEPOSIT (CASH + CHECKS): $${t.envelopeTotal.toFixed(2)}</strong> &nbsp;|&nbsp; Over/Short: <strong>${varSign}$${Math.abs(t.variance).toFixed(2)}</strong></div>
+      <div style="margin-top:4px;font-size:13.5px;"><strong>COMBINED EVENT GROSS REVENUE: $${t.grandGross.toFixed(2)}</strong></div>
+    </div>
+    <div class="sig">
+      <div><div class="sig-line"><strong>${escapeWave2Html(env.preparerName || prof.name || 'Chad D. Geist')}</strong> — District Activities Lead (Counter 1)</div></div>
+      <div><div class="sig-line"><strong>${escapeWave2Html(env.verifierTwoDeepName || '2nd Adult Verifier')}</strong> — Two-Deep Cash Verifier</div></div>
+    </div>
+    <div class="sig-line" style="max-width:340px;">Beaver Family Service Center Receipt (ext. 1212 / 1210) &amp; Date</div>
+  </body></html>`;
+}
+
+export function parseDietaryCountsFromWebText(notes) {
+  const out = {};
+  if (!notes) return out;
+  WEB_DIETARY_TOKENS.forEach((tok) => {
+    const m = new RegExp(`(\\d+)\\s+${tok.replace(/\s+/g, '\\s+')}`, 'i').exec(notes);
+    if (m) {
+      const n = Number(m[1]) || 0;
+      if (n > 0) out[tok] = n;
+    } else if (String(notes).toLowerCase().includes(tok.toLowerCase())) {
+      out[tok] = 1;
+    }
+  });
+  return out;
+}
+
+export function computeWebCsvDeltaDiff(appState, activityId, rawCsv) {
+  const lines = String(rawCsv || '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const importedAtIso = new Date().toISOString().slice(0, 16).replace('T', ' ');
+  const unitHeadcounts = {};
+  let youthCount = 0;
+  let adultCount = 0;
+  const dietaryFlags = {};
+  const unitRx = /\b(Pack|Troop|Crew)\s*#?\s*(\d{1,4})\b/i;
+  const adultRx = /\b(adult|leader|parent|asm|scoutmaster|cubmaster|den leader|committee|staff)\b/i;
+
+  lines.slice(1).forEach((row) => {
+    const cleaned = row.replace(/"/g, ' ');
+    const um = unitRx.exec(cleaned);
+    if (um) {
+      const kind = um[1].charAt(0).toUpperCase() + um[1].slice(1).toLowerCase();
+      const lbl = `${kind} ${um[2]}`;
+      unitHeadcounts[lbl] = (unitHeadcounts[lbl] || 0) + 1;
+    }
+    if (adultRx.test(cleaned)) adultCount += 1;
+    else youthCount += 1;
+
+    WEB_DIETARY_TOKENS.forEach((tok) => {
+      if (cleaned.toLowerCase().includes(tok.toLowerCase())) {
+        dietaryFlags[tok] = (dietaryFlags[tok] || 0) + 1;
+      }
+    });
+  });
+
+  const units = Object.keys(unitHeadcounts);
+  const dietarySummary = Object.entries(dietaryFlags)
+    .filter(([, v]) => v > 0)
+    .map(([k, v]) => `${v} ${k}`)
+    .join(', ');
+  const snapshotToSave = {
+    activityId,
+    importedAtIso,
+    units,
+    unitHeadcounts,
+    youthCount,
+    adultCount,
+    dietaryFlags,
+    dietarySummary,
+  };
+
+  const prevSnapshots = Array.isArray(appState?.csvImportSnapshots) ? appState.csvImportSnapshots : [];
+  const prevSnap = [...prevSnapshots].reverse().find((s) => s.activityId === activityId);
+  const act = (appState?.activities || []).find((a) => a.id === activityId);
+
+  let baseUnits = [];
+  let baseHeadcounts = {};
+  let baseYouth = 0;
+  let baseAdults = 0;
+  let baseDietary = {};
+  let comparedAgainstLabel = 'Clean Baseline';
+
+  if (prevSnap) {
+    baseUnits = Array.isArray(prevSnap.units) ? prevSnap.units : [];
+    baseHeadcounts = prevSnap.unitHeadcounts || {};
+    baseYouth = Number(prevSnap.youthCount) || 0;
+    baseAdults = Number(prevSnap.adultCount) || 0;
+    baseDietary = prevSnap.dietaryFlags || {};
+    comparedAgainstLabel = `Previous CSV (${prevSnap.importedAtIso})`;
+  } else if (act) {
+    const regIds = new Set(
+      Object.entries(act.unitParticipation || {})
+        .filter(([, st]) => st === 'REGISTERED' || st === 'CHECKED_IN')
+        .map(([id]) => id)
+    );
+    baseUnits = (appState?.frontierUnits || [])
+      .filter((u) => regIds.has(u.id))
+      .map((u) => u.unitLabel);
+    (appState?.derbyAndCheckIn?.unitCheckIns || [])
+      .filter((ci) => ci.activityId === activityId)
+      .forEach((ci) => {
+        baseHeadcounts[ci.unitLabel] = (Number(ci.youthCount) || 0) + (Number(ci.adultCount) || 0);
+      });
+    baseYouth = Number(act.checkedInYouth) || 0;
+    baseAdults = Number(act.checkedInAdults) || 0;
+    baseDietary = parseDietaryCountsFromWebText(act.budgetNotes || '');
+    comparedAgainstLabel = `Current Roster (${act.title})`;
+  }
+
+  const prevSet = new Map(baseUnits.map((u) => [u.trim().toLowerCase(), u]));
+  const nextSet = new Map(units.map((u) => [u.trim().toLowerCase(), u]));
+  const newlyAddedUnits = units.filter((u) => !prevSet.has(u.trim().toLowerCase()));
+  const removedUnits = baseUnits.filter((u) => !nextSet.has(u.trim().toLowerCase()));
+
+  const prevCountNorm = {};
+  Object.entries(baseHeadcounts).forEach(([k, v]) => {
+    prevCountNorm[k.trim().toLowerCase()] = Number(v) || 0;
+  });
+  const headcountChanges = [];
+  Object.entries(unitHeadcounts).forEach(([uLbl, cnt]) => {
+    const norm = uLbl.trim().toLowerCase();
+    if (norm in prevCountNorm && prevCountNorm[norm] !== cnt) {
+      headcountChanges.push({
+        unitLabel: uLbl,
+        previousCount: prevCountNorm[norm],
+        newCount: cnt,
+        delta: cnt - prevCountNorm[norm],
+      });
+    }
+  });
+
+  const newOrIncreasedDietaryFlags = {};
+  Object.entries(dietaryFlags).forEach(([flag, cnt]) => {
+    const prevCnt = Number(baseDietary[flag]) || 0;
+    if (cnt > prevCnt) newOrIncreasedDietaryFlags[flag] = cnt - prevCnt;
+  });
+
+  return {
+    activityId,
+    comparedAgainstLabel,
+    previousYouthCount: baseYouth,
+    newYouthCount: youthCount,
+    youthDelta: youthCount - baseYouth,
+    previousAdultCount: baseAdults,
+    newAdultCount: adultCount,
+    adultDelta: adultCount - baseAdults,
+    newlyAddedUnits,
+    removedUnits,
+    headcountChanges,
+    newOrIncreasedDietaryFlags,
+    snapshotToSave,
+  };
+}
+
+export function applyWebCsvDeltaToState(st, report) {
+  const snap = report?.snapshotToSave;
+  if (!snap) return;
+  st.frontierUnits = Array.isArray(st.frontierUnits) ? st.frontierUnits : [];
+  const act = (st.activities || []).find((a) => a.id === report.activityId);
+  if (act) {
+    act.checkedInUnits = snap.units.length;
+    act.checkedInYouth = snap.youthCount;
+    act.checkedInAdults = snap.adultCount;
+    if (snap.dietarySummary) {
+      act.budgetNotes = `Aggregate Dietary/Access Flags: ${snap.dietarySummary}`;
+    }
+    act.unitParticipation = act.unitParticipation || {};
+    snap.units.forEach((uLbl) => {
+      let existing = st.frontierUnits.find((u) => u.unitLabel.toLowerCase() === uLbl.toLowerCase());
+      if (!existing) {
+        existing = {
+          id: `unit-csv-${uLbl.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+          unitLabel: uLbl,
+          unitType: uLbl.toLowerCase().startsWith('troop') ? 'TROOP' : 'PACK',
+        };
+        st.frontierUnits.push(existing);
+      }
+      act.unitParticipation[existing.id] = 'REGISTERED';
+    });
+  }
+  st.csvImportSnapshots = (Array.isArray(st.csvImportSnapshots) ? st.csvImportSnapshots : [])
+    .filter((s) => s.activityId !== report.activityId)
+    .concat([{
+      activityId: snap.activityId,
+      importedAtIso: snap.importedAtIso,
+      units: snap.units,
+      unitHeadcounts: snap.unitHeadcounts,
+      youthCount: snap.youthCount,
+      adultCount: snap.adultCount,
+      dietaryFlags: snap.dietaryFlags,
+    }]);
+}
+
+export function resolveWebCertificateRecipients(appState, activity) {
+  if (!activity) return [];
+  const map = new Map();
+  (appState?.derbyAndCheckIn?.unitCheckIns || [])
+    .filter((ci) => ci.activityId === activity.id || (appState?.activities || []).length === 1)
+    .forEach((ci) => {
+      const k = String(ci.unitLabel || '').trim().toLowerCase();
+      if (k) {
+        map.set(k, {
+          unitLabel: ci.unitLabel.trim(),
+          subGroupLabel: '',
+          headcountSummary: `${ci.youthCount || 0} Youth • ${ci.adultCount || 0} Adult Leaders`,
+          honorCitation: '',
+        });
+      }
+    });
+
+  Object.entries(activity.unitParticipation || {}).forEach(([unitId, stage]) => {
+    if (stage === 'CHECKED_IN' || stage === 'REGISTERED') {
+      const u = (appState?.frontierUnits || []).find((x) => x.id === unitId);
+      if (u) {
+        const k = u.unitLabel.trim().toLowerCase();
+        if (!map.has(k)) {
+          map.set(k, {
+            unitLabel: u.unitLabel.trim(),
+            subGroupLabel: '',
+            headcountSummary: stage === 'CHECKED_IN' ? 'Checked In On-Site ✓' : 'Registered Frontier Unit',
+            honorCitation: '',
+          });
+        }
+      }
+    }
+  });
+
+  if (activity.track === 'SCOUTS_BSA') {
+    (appState?.firstAidMeet?.patrolScores || []).forEach((sc) => {
+      const k = `${String(sc.unitLabel || '').trim().toLowerCase()}::${String(sc.patrolName || '').trim().toLowerCase()}`;
+      if (!map.has(k) && sc.patrolName) {
+        const pts = (Number(sc.sceneSafety20) || 0) + (Number(sc.primarySkill40) || 0) + (Number(sc.teamwork20) || 0) + (Number(sc.emsTransport20) || 0);
+        map.set(k, {
+          unitLabel: sc.unitLabel || 'Frontier Troop',
+          subGroupLabel: `${sc.patrolName} Patrol`,
+          headcountSummary: `First Aid Meet • ${pts} Pts`,
+          honorCitation: '',
+        });
+      }
+    });
+    (appState?.klondikeDerby?.patrolRuns || []).forEach((kr) => {
+      const k = `${String(kr.unitLabel || '').trim().toLowerCase()}::${String(kr.patrolName || '').trim().toLowerCase()}`;
+      if (!map.has(k) && kr.patrolName) {
+        map.set(k, {
+          unitLabel: kr.unitLabel || 'Frontier Troop',
+          subGroupLabel: `${kr.patrolName} Sled Patrol`,
+          headcountSummary: 'Klondike Sled & Yukon Towns Completed',
+          honorCitation: '',
+        });
+      }
+    });
+  }
+
+  (appState?.customCompetitions || [])
+    .filter((c) => c.linkedActivityId === activity.id || (!c.linkedActivityId && c.track === activity.track))
+    .forEach((comp) => {
+      (comp.entries || []).forEach((ent) => {
+        const k = `${String(ent.unitLabel || '').trim().toLowerCase()}::${String(ent.teamOrDenName || '').trim().toLowerCase()}`;
+        if (!map.has(k) && (ent.unitLabel || ent.teamOrDenName)) {
+          const pts = Object.values(ent.scoresByCriterionId || {}).reduce((s, v) => s + (Number(v) || 0), 0);
+          map.set(k, {
+            unitLabel: ent.unitLabel || 'Frontier Unit',
+            subGroupLabel: ent.teamOrDenName || '',
+            headcountSummary: `${comp.title} • ${pts} Pts`,
+            honorCitation: '',
+          });
+        }
+      });
+    });
+
+  return Array.from(map.values());
+}
+
+export function buildWebLandscapeCertificatesPrintHtml(appState, activity, recipients, tierStyle = 'PARTICIPATION', customCitation = '') {
+  const prof = appState?.profile || {};
+  const list = recipients.length ? recipients : [{
+    unitLabel: 'Frontier District Participating Unit',
+    subGroupLabel: '',
+    headcountSummary: activity.title,
+    honorCitation: '',
+  }];
+  const borderCol = tierStyle === 'CHAMPION_STREAMER' ? '#ca8a04' : tierStyle === 'HONOR_UNIT' ? '#10b981' : '#d97706';
+  const headline = tierStyle === 'CHAMPION_STREAMER'
+    ? 'FRONTIER DISTRICT CHAMPIONSHIP STREAMER AWARD'
+    : tierStyle === 'HONOR_UNIT'
+      ? 'FRONTIER DISTRICT HONOR UNIT & PATROL STREAMER'
+      : 'CERTIFICATE OF UNIT PARTICIPATION & SCOUT SPIRIT';
+
+  const pages = list.map((rec) => {
+    const cit = customCitation || rec.honorCitation || '';
+    const meta = [activity.targetDate || new Date().toISOString().slice(0, 10), activity.venue, rec.headcountSummary]
+      .filter(Boolean)
+      .join('  •  ');
+    return `
+      <section class="cert-page">
+        <div class="cert-outer" style="border-color:${borderCol};">
+          <div class="cert-inner">
+            <div class="ribbon">${escapeWave2Html((prof.councilName || 'Hawk Mountain Council').toUpperCase())} • ${escapeWave2Html((prof.districtName || 'Frontier District').toUpperCase())} • SCOUTING AMERICA</div>
+            <div class="headline">${escapeWave2Html(headline)}</div>
+            <div class="lead">This Frontier District Closing-Flags Streamer Citation is proudly presented to</div>
+            <div class="unit">${escapeWave2Html(String(rec.unitLabel || '').toUpperCase())}</div>
+            ${rec.subGroupLabel ? `<div class="sub">${escapeWave2Html(rec.subGroupLabel)}</div>` : ''}
+            <div class="lead">In recognition of outstanding teamwork, Scout Law leadership, and active participation at</div>
+            <div class="event">${escapeWave2Html(prof.districtName || 'Frontier District')} ${escapeWave2Html(activity.title)} (${activity.cycleYear || 2027})</div>
+            <div class="meta">${escapeWave2Html(meta)}</div>
+            ${cit ? `<div class="cit">★ ${escapeWave2Html(cit)} ★</div>` : ''}
+            <div class="sigs">
+              <div><div class="sigline">${escapeWave2Html(prof.name || 'Chad D. Geist')} — ${escapeWave2Html(prof.roleTitle || 'District Activities Lead')}</div></div>
+              <div><div class="sigline">Abby Rose Wertman — Frontier District Executive</div></div>
+            </div>
+          </div>
+        </div>
+      </section>
+    `;
+  }).join('');
+
+  return `<!doctype html><html><head><meta charset="utf-8"/><title>Frontier Unit Certificates — ${escapeWave2Html(activity.title)}</title>
+  <style>
+    @page { size: landscape; margin: 0.35in; }
+    body { margin: 0; background: #fdfbf7; font-family: Georgia, 'Times New Roman', serif; color: #0f172a; }
+    .cert-page { page-break-after: always; width: 100%; height: 7.5in; box-sizing: border-box; padding: 6px; }
+    .cert-page:last-child { page-break-after: auto; }
+    .cert-outer { border: 6px solid #d97706; border-radius: 16px; height: 100%; padding: 8px; box-sizing: border-box; background: #fdfbf7; }
+    .cert-inner { border: 2px solid #0c222a; border-radius: 11px; height: 100%; box-sizing: border-box; padding: 20px 32px; display: flex; flex-direction: column; justify-content: space-between; text-align: center; }
+    .ribbon { background: #0c222a; color: #ffffff; padding: 9px 14px; font-weight: 700; letter-spacing: 1px; font-size: 13px; border-radius: 6px; }
+    .headline { color: #b45309; font-size: 25px; font-weight: 800; letter-spacing: 0.5px; }
+    .lead { font-family: system-ui, sans-serif; font-size: 14px; color: #334155; }
+    .unit { font-family: system-ui, sans-serif; font-size: 40px; font-weight: 900; color: #0c222a; letter-spacing: 0.5px; }
+    .sub { font-family: system-ui, sans-serif; font-size: 21px; font-weight: 800; color: #0f766e; }
+    .event { font-size: 22px; font-weight: 700; color: #0c222a; }
+    .meta { font-family: system-ui, sans-serif; font-size: 13.5px; color: #475569; }
+    .cit { font-family: system-ui, sans-serif; font-size: 15px; font-weight: 800; color: #0f766e; }
+    .sigs { display: grid; grid-template-columns: 1fr 1fr; gap: 60px; margin-top: 12px; font-family: system-ui, sans-serif; font-size: 12.5px; }
+    .sigline { border-top: 1.5px solid #0c222a; padding-top: 6px; }
+  </style></head><body>${pages}</body></html>`;
+}
+
+export function computeWebCommissaryShoppingPlan({
+  youthCount = 40,
+  adultCount = 12,
+  mealProfile = 'CRACKER_BARREL',
+  nightsCount = 2,
+  dietarySourceText = '',
+} = {}) {
+  const safeY = Math.max(0, Math.round(Number(youthCount) || 0));
+  const safeA = Math.max(0, Math.round(Number(adultCount) || 0));
+  const total = Math.max(1, safeY + safeA);
+  const safeNights = Math.min(5, Math.max(1, Math.round(Number(nightsCount) || 1)));
+  const dietaryMap = parseDietaryCountsFromWebText(dietarySourceText);
+  const gfCount = dietaryMap.Gluten || 0;
+  const nutCount = (dietaryMap.Peanut || 0) + (dietaryMap['Tree Nut'] || 0);
+  const dairyCount = (dietaryMap.Dairy || 0) + (dietaryMap.Vegan || 0);
+  const vegCount = (dietaryMap.Vegetarian || 0) + (dietaryMap.Vegan || 0);
+
+  const mult = mealProfile === 'WEEKEND_CAMPOREE_STAFF' ? safeNights : 1;
+  const potableWaterGallons = Math.max(5, Math.ceil(total * 0.5 * mult));
+  const coolers48QtNeeded = Math.max(1, Math.ceil(total / 28));
+  const ice20LbBagsNeeded = Math.max(2, coolers48QtNeeded * 2 * mult);
+
+  const items = [
+    {
+      category: 'Hydration & Ice',
+      item: '5-Gallon Potable Water Jugs / Dispensers',
+      quantityLabel: `${Math.ceil(potableWaterGallons / 5)} jugs (${potableWaterGallons} gal)`,
+      allergyNote: '',
+    },
+    {
+      category: 'Hydration & Ice',
+      item: `20-lb Food-Safe Ice Bags (${coolers48QtNeeded}× 48-qt coolers)`,
+      quantityLabel: `${ice20LbBagsNeeded} bags`,
+      allergyNote: '',
+    },
+  ];
+
+  if (mealProfile === 'SATURDAY_TRAIL_LUNCH') {
+    items.push({
+      category: 'Trail Lunch Mains',
+      item: 'Sub Rolls / Deli Sandwich Portions (1.25/person)',
+      quantityLabel: `${Math.ceil(total * 1.25)} portions`,
+      allergyNote: gfCount > 0 ? `Include ${gfCount + 2} sealed Gluten-Free wraps/buns` : '',
+    });
+    if (vegCount > 0) {
+      items.push({
+        category: 'Dietary Safe Mains',
+        item: 'Dedicated Vegetarian / Plant-Based Entree Portions',
+        quantityLabel: `${vegCount + 2} portions`,
+        allergyNote: 'Keep on separate labeled serving tray',
+      });
+    }
+    items.push({
+      category: 'Sides & Fruit',
+      item: 'Whole Apples / Clementines & Individual Baked Chips',
+      quantityLabel: `${Math.ceil(total * 1.15)} each`,
+      allergyNote: nutCount > 0 ? `Verify 100% Peanut/Tree-Nut-Free labels (${nutCount} flagged)` : 'Nut-free recommended',
+    });
+  } else if (mealProfile === 'WEEKEND_CAMPOREE_STAFF') {
+    const eggs = Math.ceil(total * 2.2 * safeNights);
+    items.push({
+      category: `Camporee Staff Breakfasts (${safeNights} mornings)`,
+      item: 'Large Eggs + Sausage/Bacon & Bagels/Oatmeal',
+      quantityLabel: `${eggs} eggs (${Math.ceil(eggs / 12)} doz) + ${Math.ceil(total * 1.2)} bagels`,
+      allergyNote: gfCount > 0 ? `Pack ${gfCount + 2} certified GF oatmeal/bagel packs` : '',
+    });
+    items.push({
+      category: 'HQ Coffee & Cocoa Urn',
+      item: 'Ground Coffee + Hot Cocoa Mix + Insulated Cups',
+      quantityLabel: `${Math.max(1, Math.ceil(Math.max(6, safeA) * 0.08 * safeNights))} lb(s) coffee + ${Math.ceil(total / 12)} cocoa tubs`,
+      allergyNote: dairyCount > 0 ? `Include oat/soy creamer & dairy-free cocoa (${dairyCount} flagged)` : '',
+    });
+    items.push({
+      category: 'Saturday Hot Dinner & Cracker-Barrel',
+      item: 'Chili / Stew Base + Rolls + Evening Cheese/Cracker Trays',
+      quantityLabel: `${Math.ceil((total * 12) / 16)} lbs main + ${Math.ceil(total / 15)} cracker-barrel trays`,
+      allergyNote: vegCount > 0 ? `Prepare 1 dedicated Vegetarian pot (${vegCount + 2} servings)` : '',
+    });
+  } else if (mealProfile === 'CUB_DAY_HYDRATION') {
+    items.push({
+      category: 'Cub Event Snack Table',
+      item: 'Individual Pretzel / Goldfish / Fruit Snack Pouches',
+      quantityLabel: `${Math.ceil(total * 1.2)} pouches`,
+      allergyNote: `100% Peanut/Tree-Nut-Free${gfCount > 0 ? ` + ${gfCount + 3} GF snack bags` : ''}`,
+    });
+    items.push({
+      category: 'Volunteer Hospitality',
+      item: 'HQ Coffee Box (96 oz) + Fresh Clementines/Bananas',
+      quantityLabel: `${Math.ceil(Math.max(8, safeA) / 10)} coffee box(es) + ${total} fruit pcs`,
+      allergyNote: '',
+    });
+  } else {
+    items.push({
+      category: 'Cracker-Barrel Savory',
+      item: 'Sliced Cheddar / Pepper Jack Cheese Blocks',
+      quantityLabel: `${Math.max(2, Math.ceil((total * 2.5) / 16))} lbs`,
+      allergyNote: dairyCount > 0 ? `Add ${dairyCount + 2} dairy-free hummus/plant-cheese cups` : '',
+    });
+    items.push({
+      category: 'Cracker-Barrel Savory',
+      item: 'Assorted Cracker Sleeves & Pretzel Tubs',
+      quantityLabel: `${Math.max(2, Math.ceil(total / 8))} sleeves + ${Math.max(1, Math.ceil(total / 25))} pretzel tub(s)`,
+      allergyNote: gfCount > 0 ? `Add ${Math.max(1, Math.ceil(gfCount / 4))} sealed GF rice-cracker box(es)` : '',
+    });
+    items.push({
+      category: 'Cracker-Barrel Protein & Produce',
+      item: 'Summer Sausage / Pepperoni & Veggie/Fruit Platter',
+      quantityLabel: `${Math.max(2, Math.ceil((total * 2) / 16))} lbs + ${Math.max(1, Math.ceil(total / 18))} produce tray(s)`,
+      allergyNote: vegCount > 0 ? `Keep meat separate from cheese/veggie platters (${vegCount} Veg)` : '',
+    });
+  }
+
+  items.push({
+    category: 'Sanitation & Paper Goods',
+    item: 'Heavy-Duty Plates/Napkins, Serving Gloves, Sanitizer & 42-Gal Trash Bags',
+    quantityLabel: `${Math.ceil(total * 1.3 * mult)} sets + ${Math.max(6, coolers48QtNeeded * 3)} contractor bags`,
+    allergyNote: nutCount > 0 ? `Strictly NO peanut/tree-nut items (${nutCount} flagged)` : '',
+  });
+
+  return {
+    profileKey: mealProfile,
+    youthCount: safeY,
+    adultCount: safeA,
+    totalParticipants: total,
+    nightsCount: safeNights,
+    coolers48QtNeeded,
+    ice20LbBagsNeeded,
+    potableWaterGallons,
+    parsedDietaryFlags: dietaryMap,
+    items,
+  };
+}
+
+export function formatWebCommissaryShoppingText(activityTitle, plan) {
+  return [
+    `🛒 FRONTIER DISTRICT COMMISSARY & CRACKER-BARREL SHOPPING LIST`,
+    `Event: ${activityTitle || 'Frontier District Event'} • Basis: ${plan.youthCount}Y + ${plan.adultCount}A (${plan.totalParticipants} Total • Zero Youth PII)`,
+    `Logistics: ${plan.coolers48QtNeeded}× 48-qt Coolers • ${plan.ice20LbBagsNeeded}× 20-lb Ice Bags • ${plan.potableWaterGallons} gal Potable Water`,
+    `────────────────────────────────────────────────────`,
+    ...plan.items.map((it) => `☐ [${it.category}] ${it.item} — ${it.quantityLabel}${it.allergyNote ? `\n    ⚠️ ${it.allergyNote}` : ''}`),
+  ].join('\n');
+}
+
+export function filterWebSupportTeamForBlast(appState, scopeKey = 'ALL_CONFIRMED', selectedActivityId = '', confirmedOnly = true) {
+  const members = Array.isArray(appState?.teamMembers) ? appState.teamMembers : [];
+  return members.filter((m) => {
+    if (confirmedOnly && m.stage !== 'CONFIRMED' && m.stage !== 'APPOINTED') return false;
+    const ch = String(m.radioChannel || '').toLowerCase();
+    const role = String(m.roleTitle || '').toLowerCase();
+    const creds = (Array.isArray(m.credentialTags) ? m.credentialTags : []).join(' ').toLowerCase();
+    switch (scopeKey) {
+      case 'CH1_HQ_REG':
+        return ch.includes('ch 1') || ch.includes('hq') || role.includes('check-in') || role.includes('reg') || role.includes('hq');
+      case 'CH2_OPS_TRACK':
+        return ch.includes('ch 2') || ch.includes('ch 5') || role.includes('track') || role.includes('pit') || role.includes('parking') || role.includes('logistics');
+      case 'CH3_MEDICAL_SAFETY':
+        return ch.includes('ch 3') || ch.includes('med') || role.includes('med') || role.includes('emt') || role.includes('health') || role.includes('safe') || creds.includes('emt') || creds.includes('rn');
+      case 'CH4_JUDGES_STATIONS':
+        return ch.includes('ch 4') || ch.includes('ch 7') || role.includes('judge') || role.includes('station') || role.includes('mayor');
+      case 'EVENT_ASSIGNED':
+        return Boolean(selectedActivityId) && m.assignedActivityId === selectedActivityId;
+      default:
+        return true;
+    }
+  });
+}
+
+export function resolveWebOrgRoutedCalendarId(appState, track) {
+  const r = appState?.orgCalendarRouting || {};
+  switch (track) {
+    case 'CUB_SCOUTS':
+      return r.cubScoutsWebCalId || 'primary';
+    case 'SCOUTS_BSA':
+      return r.scoutsBsaWebCalId || 'primary';
+    case 'DAY_CAMP':
+      return r.dayCampWebCalId || 'primary';
+    default:
+      return r.frontierDistrictWebCalId || 'primary';
+  }
+}
+
+export async function pushAllWebOrgEventsToRoutedCalendars(clientId, appState) {
+  const acts = (appState?.activities || []).filter((a) => /^\d{4}-\d{2}-\d{2}$/.test(a.targetDate || ''));
+  let pushed = 0;
+  for (const act of acts) {
+    const routedCalId = resolveWebOrgRoutedCalendarId(appState, act.track);
+    act.webGoogleCalendarId = routedCalId;
+    const out = await pushOrUpdateGoogleCalendarEvent(clientId, act, routedCalId);
+    act.webGoogleCalendarEventId = out.eventId;
+    act.googleCalendarEventId = out.iCalUID;
+    pushed += 1;
+  }
+  return pushed;
+}
+
+
 
 

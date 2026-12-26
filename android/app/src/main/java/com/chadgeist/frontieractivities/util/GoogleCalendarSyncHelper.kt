@@ -36,6 +36,7 @@ data class ExternalCalendarEvent(
     val description: String = "",
     val calendarName: String = "",
     val suggestedTrack: String = ActivityTrack.CUB_SCOUTS,
+    val calendarId: Long = 0L,
 )
 
 object GoogleCalendarSyncHelper {
@@ -155,6 +156,7 @@ object GoogleCalendarSyncHelper {
         keywordFilter: String = "",
         fallbackTrack: String = ActivityTrack.CUB_SCOUTS,
         maxEvents: Int = 200,
+        routing: OrgCalendarRoutingConfig = OrgCalendarRoutingConfig(),
     ): List<ExternalCalendarEvent> {
         if (!hasReadCalendarPermission(context) || calendarIds.isEmpty()) return emptyList()
         val safeCalIds = calendarIds.take(25)
@@ -232,6 +234,8 @@ object GoogleCalendarSyncHelper {
 
                     val baseUid = syncId.ifBlank { "devcal-$calId-$eventId" }
                     val instanceUid = "$baseUid::$isoDate"
+                    val routedTrack = routing.trackForDeviceCalId(calId)
+                        ?: inferTrackFromText(title, "$desc $calName", fallbackTrack)
                     if (instanceUid !in results) {
                         results[instanceUid] = ExternalCalendarEvent(
                             uid = instanceUid,
@@ -240,7 +244,8 @@ object GoogleCalendarSyncHelper {
                             location = location,
                             description = desc,
                             calendarName = calName,
-                            suggestedTrack = inferTrackFromText(title, "$desc $calName", fallbackTrack),
+                            suggestedTrack = routedTrack,
+                            calendarId = calId,
                         )
                     }
                 }
@@ -509,17 +514,28 @@ object GoogleCalendarSyncHelper {
         state: ActivitiesHubState,
     ): Pair<ActivitiesHubState, Int> {
         if (!isAutoSyncEnabled(context) || !hasReadCalendarPermission(context)) return state to 0
-        val savedIds = getSavedCalendarIds(context)
-        if (savedIds.isEmpty()) return state to 0
+        val r = state.orgCalendarRouting
+        val routedIds = listOf(
+            r.cubScoutsDeviceCalId,
+            r.scoutsBsaDeviceCalId,
+            r.dayCampDeviceCalId,
+            r.frontierDistrictDeviceCalId,
+        ).filter { it > 0L }.toSet()
+        val combinedIds = getSavedCalendarIds(context) + routedIds
+        if (combinedIds.isEmpty()) return state to 0
         val kw = getSavedKeywordFilter(context)
         val events = queryCalendarEvents(
             context = context,
-            calendarIds = savedIds,
+            calendarIds = combinedIds,
             keywordFilter = kw,
             maxEvents = 120,
+            routing = r,
         )
         val filteredForAuto = if (kw.isBlank()) {
-            events.filter { isLikelyScoutingEvent(it) }
+            events.filter { ev ->
+                (ev.calendarId > 0L && r.trackForDeviceCalId(ev.calendarId) != null) ||
+                    isLikelyScoutingEvent(ev)
+            }
         } else {
             events
         }
@@ -571,6 +587,51 @@ object GoogleCalendarSyncHelper {
                 .thenByDescending { it.isPrimary }
                 .thenBy { it.displayName.lowercase() }
         )
+    }
+
+    fun resolveRoutedCalendarId(
+        track: String,
+        routing: OrgCalendarRoutingConfig,
+        writableCalendars: List<DeviceGoogleCalendar>,
+    ): Long {
+        val mapped = routing.deviceCalIdForTrack(track)
+        if (mapped > 0L && writableCalendars.any { it.id == mapped }) return mapped
+        val preferred = writableCalendars.firstOrNull { it.accountType == "com.google" && it.isPrimary }
+            ?: writableCalendars.firstOrNull { it.accountType == "com.google" }
+            ?: writableCalendars.firstOrNull()
+        return preferred?.id ?: 0L
+    }
+
+    fun pushAllOrgEventsToMappedCalendars(
+        context: Context,
+        state: ActivitiesHubState,
+        includeGateAlerts: Boolean = true,
+    ): Result<Pair<ActivitiesHubState, String>> = runCatching {
+        require(hasWriteCalendarPermission(context)) { "Grant Calendar write access first." }
+        val writable = listWritableDeviceCalendars(context)
+        require(writable.isNotEmpty()) { "No writable Google Calendar found on device." }
+        var pushedCount = 0
+        val nextActs = state.activities.map { act ->
+            if (ActivitiesDomainLogic.parseIsoDate(act.targetDate) == null) {
+                act
+            } else {
+                val targetCalId = resolveRoutedCalendarId(act.track, state.orgCalendarRouting, writable)
+                if (targetCalId <= 0L) {
+                    act
+                } else {
+                    pushOrUpdateActivityToDeviceCalendar(
+                        context = context,
+                        act = act,
+                        calendarId = targetCalId,
+                        includeGateAlerts = includeGateAlerts,
+                    ).getOrNull()?.let { (savedAct, _) ->
+                        pushedCount += 1
+                        savedAct
+                    } ?: act
+                }
+            }
+        }
+        state.copy(activities = nextActs) to "Routed & synced $pushedCount scheduled event(s) across mapped Google Calendars"
     }
 
     fun formatFrontierCalendarNotes(act: DistrictActivity): String = buildString {

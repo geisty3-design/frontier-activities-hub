@@ -204,6 +204,7 @@ fun OrganizationSectionsHost(
                 OrganizationSubPillBar(
                     items = listOf(
                         "EVENTS" to "Events & Packs",
+                        "GATE_DESK" to "Gate, Cash & Certs",
                         "PINEWOOD" to "Pinewood Derby",
                         "SPRING" to "Spring Regatta / Rocket",
                         "ROTATIONS" to "Den Rotations",
@@ -214,6 +215,26 @@ fun OrganizationSectionsHost(
                 )
 
                 when (cubSub) {
+                    "GATE_DESK" -> {
+                        V1000CsvDeltaAndUnitCertificatesCard(
+                            state = state,
+                            trackScope = ActivityTrack.CUB_SCOUTS,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
+                        V1000GateDepositAndTransmittalCard(
+                            state = state,
+                            trackScope = ActivityTrack.CUB_SCOUTS,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
+                        V1000CommissaryShoppingScalerCard(
+                            state = state,
+                            trackScope = ActivityTrack.CUB_SCOUTS,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
+                    }
                     "PINEWOOD" -> DerbyAndCheckInSection(
                         state = state,
                         onUpdateState = onUpdateState,
@@ -278,6 +299,7 @@ fun OrganizationSectionsHost(
                 OrganizationSubPillBar(
                     items = listOf(
                         "EVENTS" to "Events & Troops",
+                        "GATE_DESK" to "Gate, Commissary & Certs",
                         "FIRST_AID" to "First Aid Meet & Scenarios",
                         "KLONDIKE" to "Klondike & Camporee",
                         "CUSTOM_COMP" to "Custom Scorecard",
@@ -287,6 +309,26 @@ fun OrganizationSectionsHost(
                 )
 
                 when (bsaSub) {
+                    "GATE_DESK" -> {
+                        V1000CsvDeltaAndUnitCertificatesCard(
+                            state = state,
+                            trackScope = ActivityTrack.SCOUTS_BSA,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
+                        V1000CommissaryShoppingScalerCard(
+                            state = state,
+                            trackScope = ActivityTrack.SCOUTS_BSA,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
+                        V1000GateDepositAndTransmittalCard(
+                            state = state,
+                            trackScope = ActivityTrack.SCOUTS_BSA,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
+                    }
                     "FIRST_AID" -> FirstAidJudgeSection(
                         state = state,
                         stopwatchRunning = stopwatchRunning,
@@ -356,6 +398,7 @@ fun OrganizationSectionsHost(
                 OrganizationSubPillBar(
                     items = listOf(
                         "CAMP_ROLES" to "Camp Playbook & Roles",
+                        "GATE_DESK" to "CSV, Snacks & Certs",
                         "BELL_SCHEDULE" to "Camp Bell Schedule",
                         "CUSTOM_COMP" to "Custom Scorecard",
                     ),
@@ -364,6 +407,20 @@ fun OrganizationSectionsHost(
                 )
 
                 when (dayCampSub) {
+                    "GATE_DESK" -> {
+                        V1000CsvDeltaAndUnitCertificatesCard(
+                            state = state,
+                            trackScope = ActivityTrack.DAY_CAMP,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
+                        V1000CommissaryShoppingScalerCard(
+                            state = state,
+                            trackScope = ActivityTrack.DAY_CAMP,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
+                    }
                     "BELL_SCHEDULE" -> StationRotationSection(
                         state = state,
                         onUpdateState = onUpdateState,
@@ -437,15 +494,25 @@ fun OrganizationSectionsHost(
                 )
 
                 when (districtSub) {
-                    "SUPPORT_TEAM" -> TeamTab(
-                        state = state,
-                        onUpdateState = onUpdateState,
-                        onShowToast = onShowToast,
-                        openAddMemberOnLaunch = openAddMemberOnLaunch,
-                        onConsumeAddMemberLaunch = onConsumeAddMemberLaunch,
-                        organizationScope = "SUPPORT_TEAM",
-                    )
+                    "SUPPORT_TEAM" -> {
+                        V1000SupportTeamChannelBlastCard(
+                            state = state,
+                            onShowToast = onShowToast,
+                        )
+                        TeamTab(
+                            state = state,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                            openAddMemberOnLaunch = openAddMemberOnLaunch,
+                            onConsumeAddMemberLaunch = onConsumeAddMemberLaunch,
+                            organizationScope = "SUPPORT_TEAM",
+                        )
+                    }
                     "LIVE_BOARD" -> {
+                        V1000SupportTeamChannelBlastCard(
+                            state = state,
+                            onShowToast = onShowToast,
+                        )
                         V700TacticalDispatchCard(
                             state = state,
                             onUpdateState = onUpdateState,
@@ -491,6 +558,11 @@ fun OrganizationSectionsHost(
                     else -> {
                         V900RoundtableProjectorModeCard(
                             state = state,
+                            onShowToast = onShowToast,
+                        )
+                        V1000PerOrgCalendarRoutingCard(
+                            state = state,
+                            onUpdateState = onUpdateState,
                             onShowToast = onShowToast,
                         )
                         V900ProactiveAlertsAndDeadlinesCard(
@@ -560,6 +632,11 @@ fun OrganizationSectionsHost(
 
                 when (councilSub) {
                     "HORIZON_18M" -> {
+                        V1000PerOrgCalendarRoutingCard(
+                            state = state,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
                         V900ProactiveAlertsAndDeadlinesCard(
                             state = state,
                             onShowToast = onShowToast,
@@ -579,6 +656,12 @@ fun OrganizationSectionsHost(
                         )
                     }
                     "SHOP_ACCOUNTING" -> {
+                        V1000GateDepositAndTransmittalCard(
+                            state = state,
+                            trackScope = null,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
                         V900SheetsAndBackupVaultCard(
                             state = state,
                             snapshots = snapshots,

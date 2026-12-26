@@ -8,6 +8,18 @@ Built for **Chad D. Geist** (`BSA ID: 14690091`) • **Frontier District, Hawk M
 
 ---
 
+## What's New in v10.0.0 (Wave 2) — Gate Cash & Check Deposit Transmittal (`ext. 1212`), Black Pug CSV Delta Diff, Closing-Flags Landscape Unit Certificates, Camporee Commissary Scaler, Support Team Comms Blast, Resizable Material You Widget v2 & Per-Organization Google Calendar Routing
+
+1. **Event-Day Walk-In Fee, Cash & Check Deposit Envelope Tally (`ext. 1212`):** Reconciles pre-paid Black Pug registrations against event-day walk-in Youth/Adult counts, bill/coin cash denominations (`$20/$10/$5/$1/Coins`), itemized Unit checks (`Pack/Troop #`, `Check #`, `Amount`), and Two-Deep adult verification — generating a 1-page **Beaver Family Service Center Deposit Transmittal PDF** for **Linda Preston (`ext. 1212`)**, plus wrist walk-in tallying (`-1Y / +1Y / +1A`) on **Pixel Watch 4**.
+2. **Black Pug / Council CSV "Delta Diff" Importer:** Compares a fresh Friday-night registration CSV against your previous import (or current workspace roster) strictly in RAM (discarding all Youth PII) to highlight `🆕 Newly Registered Packs/Troops`, `📈 Headcount Jumps`, and `🥗 New Anonymous Dietary Flags` before merging.
+3. **Instant Closing-Flags Unit Participation & "Honor Patrol / Pack Streamer" Batch Landscape PDF:** Generates multi-page `11×8.5"` landscape Frontier District participation, Honor Unit, or Championship Gold Streamer certificates for every checked-in Pack, Troop, or Patrol (`zero youth PII`).
+4. **Multi-Day Camporee Commissary & Cracker-Barrel Shopping List Scaler:** Auto-computes bulk cracker-barrel/commissary quantities, `5-gal` potable water jugs, `20-lb` ice bags, `48-qt` coolers, and labeled allergy-safe substitute packs from your real checked-in Youth + Adult headcounts and anonymous dietary flags.
+5. **Support Team Channel & Station Comms Blast:** 1-tap Group SMS (`smsto:`) and BCC Gmail (`mailto:`) dispatch scoped to your confirmed Support Team channels (`Ch 3 Medical & Safety`, `Station Judges`, `Track & Pit Crew`, `Ch 1 HQ`, or `All Confirmed`).
+6. **Resizable Material You Pixel Home-Screen Command Widget (`v2`):** Horizontal & vertical resizable Android 12–16 Material You dynamic-color widget with live countdown badges to your next real event, auto-expanding multi-event queue, and 1-tap `+ Event`, `🎙️ Voice`, `🔊 20s Brief`, and `⚡ 30m Hold` launchers.
+7. **Per-Organization Google Calendar Routing:** Map `Cub Scouts`, `Scouts BSA`, `District Day Camp`, and `Frontier District` to separate Google Calendars (e.g., personal calendar vs. shared Frontier District calendar) across both Pixel Phone and Web HQ.
+
+---
+
 ## What's New in v9.0.0 (Wave 1) — Proactive Deadlines & Overdue Gear Alerts, Live NWS GTSS Venue Weather, What-If Break-Even Simulator, Google Sheets 2-Way Closeout, `.fahbackup` Restore, Roundtable Mode 6 & Pixel Watch 4 Quick-Judge
 
 100% **user-only data (`zero pre-seeded / fake records`)**, **strictly zero youth PII**, and **zero main-thread blocking (`Dispatchers.IO`)** across your Pixel phone (`:app`), Pixel Watch 4 (`:wear`), and live Cloud Run Web & Gym-TV HQ:
