@@ -182,6 +182,95 @@ object ActivitiesWeatherService {
             .apply()
         snap
     }.getOrNull()
+
+    private fun coordCacheKey(loc: FieldWeatherLocation): String =
+        "wx_v9_${"%.3f_%.3f".format(loc.lat, loc.lon)}"
+
+    fun loadCachedVenueWeatherAssessment(
+        context: Context,
+        loc: FieldWeatherLocation,
+    ): VenueWeatherAssessment? {
+        val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(coordCacheKey(loc), null) ?: return null
+        return runCatching {
+            val o = JSONObject(raw)
+            V900CommandSuite.evaluateGtssWeatherSafety(
+                venueLabel = o.optString("venueLabel", loc.shortName),
+                lat = loc.lat,
+                lon = loc.lon,
+                temperatureF = o.optInt("tempF", 62),
+                relativeHumidityPct = o.optInt("rhPct", 50),
+                windSpeedMph = o.optInt("windMph", 5),
+                windLabel = o.optString("windLabel", "5 mph"),
+                precipChancePct = o.optInt("precipPct", 0),
+                shortForecast = o.optString("shortForecast", "Clear"),
+                sunsetLabel = computeOfflineSunsetLabel(loc.lat, loc.lon),
+                activeAlert = o.optString("activeAlert", "").ifBlank { null },
+            )
+        }.getOrNull()
+    }
+
+    fun fetchLiveVenueWeatherAssessment(
+        context: Context,
+        loc: FieldWeatherLocation,
+    ): VenueWeatherAssessment? = runCatching {
+        val coord = "%.4f,%.4f".format(loc.lat, loc.lon)
+        val pt = httpGetJson("https://api.weather.gov/points/$coord")
+        val props = pt.getJSONObject("properties")
+        val fcUrl = props.optString("forecastHourly").ifBlank { props.getString("forecast") }
+        val fc = httpGetJson(fcUrl)
+        val first = fc.getJSONObject("properties").getJSONArray("periods").getJSONObject(0)
+
+        val tempF = first.optInt("temperature", 62)
+        val rhPct = first.optJSONObject("relativeHumidity")?.optInt("value", 50) ?: 50
+        val precipPct = first.optJSONObject("probabilityOfPrecipitation")?.optInt("value", 0) ?: 0
+        val windSpeedStr = first.optString("windSpeed", "5 mph")
+        val windDir = first.optString("windDirection", "")
+        val windMph = Regex("\\d+").findAll(windSpeedStr)
+            .mapNotNull { it.value.toIntOrNull() }
+            .maxOrNull() ?: 5
+        val windLabel = "$windSpeedStr $windDir".trim()
+        val shortFc = first.optString("shortForecast", "Clear")
+
+        val activeAlert = runCatching {
+            val al = httpGetJson("https://api.weather.gov/alerts/active?point=$coord")
+            val feats = al.optJSONArray("features")
+            if (feats != null && feats.length() > 0) {
+                feats.getJSONObject(0).getJSONObject("properties").optString("event", "").ifBlank { null }
+            } else null
+        }.getOrNull()
+
+        val assessment = V900CommandSuite.evaluateGtssWeatherSafety(
+            venueLabel = loc.shortName,
+            lat = loc.lat,
+            lon = loc.lon,
+            temperatureF = tempF,
+            relativeHumidityPct = rhPct,
+            windSpeedMph = windMph,
+            windLabel = windLabel,
+            precipChancePct = precipPct,
+            shortForecast = shortFc,
+            sunsetLabel = computeOfflineSunsetLabel(loc.lat, loc.lon),
+            activeAlert = activeAlert,
+        )
+
+        val cacheJson = JSONObject().apply {
+            put("venueLabel", assessment.venueLabel)
+            put("tempF", assessment.temperatureF)
+            put("rhPct", assessment.relativeHumidityPct)
+            put("windMph", assessment.windSpeedMph)
+            put("windLabel", assessment.windLabel)
+            put("precipPct", assessment.precipChancePct)
+            put("shortForecast", assessment.shortForecast)
+            put("activeAlert", assessment.activeAlert ?: "")
+        }
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(coordCacheKey(loc), cacheJson.toString())
+            .apply()
+
+        assessment
+    }.getOrNull() ?: loadCachedVenueWeatherAssessment(context, loc)
 }
 
 /**
@@ -398,28 +487,34 @@ class ActivitiesDeadlineWorker(
             }
         }
 
-        // 2. Upcoming 60d / 30d / 14d / 7d Activity Milestone Gates (throttled every 3 days)
-        val lastGateDay = prefs.getLong("last_gate_epoch_day", 0L)
-        if (today.toEpochDay() - lastGateDay >= 3L) {
-            val urgentGate = state.activities
-                .flatMap { act ->
-                    ActivitiesDomainLogic.computeAutoMilestones(act, today)
-                        .filter { !it.isSatisfied && it.daysFromToday in -5L..7L }
-                        .map { act.title to it }
-                }
-                .minByOrNull { it.second.daysFromToday }
+        // 2. v9.0.0 Proactive Milestone Gates & Overdue Gear Loan Alerts (100% User-Only Data)
+        val alerts = V900CommandSuite.evaluateProactiveAlerts(
+            state = state,
+            today = today,
+            upcomingWindowDays = 7L,
+        )
+        val epochDay = today.toEpochDay()
+        val editor = prefs.edit()
+        var postedCount = 0
 
-            if (urgentGate != null) {
-                val (actTitle, gate) = urgentGate
+        alerts.forEachIndexed { idx, alert ->
+            if (postedCount >= 3) return@forEachIndexed
+            val prefKey = "notified_${alert.dedupKey}"
+            val lastNotifiedDay = prefs.getLong(prefKey, -9999L)
+            val cooldownDays = if (alert.category == "GEAR_OVERDUE" && alert.daysDelta < 0L) 2L else 4L
+            if (epochDay - lastNotifiedDay >= cooldownDays) {
+                val baseId = if (alert.category == "GEAR_OVERDUE") 9320 else 9302
                 ActivitiesDeadlineScheduler.postReminderNotification(
                     context = applicationContext,
-                    notifId = 9302,
-                    title = "$actTitle • Milestone Due",
-                    body = "${gate.label} (Target ${gate.dueDate})",
+                    notifId = baseId + (alert.dedupKey.hashCode() and 0x7FFF),
+                    title = alert.title,
+                    body = alert.detail,
                 )
-                prefs.edit().putLong("last_gate_epoch_day", today.toEpochDay()).apply()
+                editor.putLong(prefKey, epochDay)
+                postedCount += 1
             }
         }
+        editor.putLong("last_worker_run_epoch_ms", System.currentTimeMillis()).apply()
 
         return Result.success()
     }
@@ -428,11 +523,16 @@ class ActivitiesDeadlineWorker(
 object ActivitiesDeadlineScheduler {
     const val PREFS_NAME = "frontier_activities_deadlines"
     private const val WORK_NAME = "frontier_activities_offline_deadlines"
+    private const val WORK_NOW_NAME = "frontier_activities_deadline_check_now"
     private const val CHANNEL_REMINDERS = "frontier_activities_reminders_channel"
 
     fun isEnabled(context: Context): Boolean =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getBoolean("deadlines_enabled", true)
+
+    fun getLastRunEpochMs(context: Context): Long =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getLong("last_worker_run_epoch_ms", 0L)
 
     fun setEnabled(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -451,6 +551,13 @@ object ActivitiesDeadlineScheduler {
         ensureChannel(context)
         val req = PeriodicWorkRequestBuilder<ActivitiesDeadlineWorker>(12, TimeUnit.HOURS).build()
         wm.enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, req)
+    }
+
+    fun triggerImmediateCheck(context: Context) {
+        ensureChannel(context)
+        val req = OneTimeWorkRequestBuilder<ActivitiesDeadlineWorker>().build()
+        WorkManager.getInstance(context.applicationContext)
+            .enqueueUniqueWork(WORK_NOW_NAME, ExistingWorkPolicy.REPLACE, req)
     }
 
     private fun ensureChannel(context: Context) {

@@ -2361,6 +2361,13 @@ private fun ActivityPlaybookSheetContent(
                     }
                 }
 
+                V900WhatIfBreakEvenSimulatorSection(
+                    activity = activity,
+                    profile = state.profile,
+                    onUpdateActivity = onUpdateActivity,
+                    onShowToast = onShowToast,
+                )
+
                 // Actual Attendance & Receipts vs Expenses
                 Surface(
                     shape = RoundedCornerShape(20.dp),

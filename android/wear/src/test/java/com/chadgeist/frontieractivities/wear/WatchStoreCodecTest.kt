@@ -128,6 +128,54 @@ class WatchStoreCodecTest {
         assertTrue(decodedV8.chairBriefing.contains("Winter Klondike"))
         assertEquals(2, decodedV8.activeGearLoans)
         assertTrue(decodedV8.customCompSummary.contains("Dutch Oven Cook-Off"))
+
+        val snapV9 = decodedV8.copy(
+            proactiveAlertCount = 3,
+            overdueGearCount = 1,
+            activities = listOf(
+                WatchActivityStub(
+                    id = "act-klondike-2027",
+                    title = "Frontier Winter Klondike",
+                    targetDate = "2027-01-25",
+                    venue = "HMSR",
+                    dateLockStatus = "COUNCIL_LOCKED",
+                    checkedInYouth = 62,
+                    checkedInAdults = 18,
+                    track = "SCOUTS_BSA",
+                    runOfShow = listOf(
+                        WatchRunOfShowStub("ros-1", "8:00 AM", "Sled Check-In", "HQ", done = true),
+                        WatchRunOfShowStub("ros-2", "9:00 AM", "Opening Flags", "Chair", done = false),
+                    ),
+                )
+            ),
+            customCompetitions = listOf(
+                WatchCustomCompStub(
+                    id = "cc-1",
+                    title = "Klondike Chili Cook-Off",
+                    track = "SCOUTS_BSA",
+                    criteria = listOf(
+                        WatchCustomCriterionStub("c1", "Taste", 50),
+                        WatchCustomCriterionStub("c2", "Hygiene", 50),
+                    ),
+                    entries = listOf(
+                        WatchCustomEntryStub(
+                            id = "e1",
+                            unitLabel = "Troop 415",
+                            teamOrDenName = "Raven Patrol",
+                            scoresByCriterionId = mapOf("c1" to 46, "c2" to 48),
+                        )
+                    ),
+                )
+            ),
+        )
+        val decodedV9 = WatchStoreAndSync.decodeSnapshot(WatchStoreAndSync.encodeSnapshot(snapV9))
+        assertEquals(3, decodedV9.proactiveAlertCount)
+        assertEquals(1, decodedV9.overdueGearCount)
+        assertEquals("SCOUTS_BSA", decodedV9.activities.first().track)
+        assertEquals(2, decodedV9.activities.first().runOfShow.size)
+        assertTrue(decodedV9.activities.first().runOfShow.first().done)
+        assertEquals(1, decodedV9.customCompetitions.size)
+        assertEquals(94, decodedV9.customCompetitions.first().entries.first().totalPoints)
     }
 }
 

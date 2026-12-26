@@ -202,22 +202,26 @@ class MainActivity : ComponentActivity() {
             }
 
             val exportLauncher = rememberLauncherForActivityResult(
-                contract = ActivityResultContracts.CreateDocument("application/json")
+                contract = ActivityResultContracts.CreateDocument("application/octet-stream")
             ) { uri ->
                 if (uri != null) {
                     val snap = appState
                     ioScope.launch {
                         val ok = withContext(Dispatchers.IO) {
                             runCatching {
+                                val bundle = com.chadgeist.frontieractivities.util.V900CommandSuite.encodeFahBackupBundle(
+                                    state = snap,
+                                    appVersion = BuildConfig.VERSION_NAME,
+                                )
                                 contentResolver.openOutputStream(uri)?.use { out ->
-                                    out.write(ActivitiesSeedAndCodec.encodeToJson(snap).toByteArray())
+                                    out.write(bundle.toByteArray(Charsets.UTF_8))
                                 }
                             }.isSuccess
                         }
                         statusBanner = if (ok) {
-                            "Exported Frontier Activities JSON backup"
+                            "Saved .fahbackup full-workspace snapshot ✓"
                         } else {
-                            "Could not write JSON backup file"
+                            "Could not write .fahbackup snapshot file"
                         }
                     }
                 }
@@ -251,20 +255,23 @@ class MainActivity : ComponentActivity() {
             ) { uri ->
                 if (uri != null) {
                     ioScope.launch {
-                        val restored = withContext(Dispatchers.IO) {
+                        val summary = withContext(Dispatchers.IO) {
                             runCatching {
                                 val raw = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                                if (!raw.isNullOrBlank()) ActivitiesSeedAndCodec.decodeFromJson(raw) else null
+                                if (!raw.isNullOrBlank()) {
+                                    com.chadgeist.frontieractivities.util.V900CommandSuite.inspectAndDecodeFahBackup(raw)
+                                } else null
                             }.getOrNull()
                         }
-                        if (restored != null) {
+                        val restored = summary?.restoredState
+                        if (summary != null && summary.isValid && restored != null) {
                             undoStack.add(0, appState)
                             if (undoStack.size > 8) undoStack.removeAt(undoStack.lastIndex)
                             persistStateAsync(restored, saveAutoCheckpoint = false)
                             localEditNonce += 1
-                            statusBanner = "Restored JSON backup"
+                            statusBanner = "Restored .fahbackup (${summary.activityCount} events, ${summary.receiptCount} receipts) ✓"
                         } else {
-                            statusBanner = "Invalid JSON backup file"
+                            statusBanner = "Invalid .fahbackup or JSON backup file"
                         }
                     }
                 }
@@ -327,7 +334,7 @@ class MainActivity : ComponentActivity() {
                             localEditNonce += 1
                         },
                         onExportBackup = {
-                            exportLauncher.launch("frontier-activities-backup-${LocalDate.now()}.json")
+                            exportLauncher.launch("frontier-activities-${LocalDate.now()}.fahbackup")
                         },
                         onExportSanitizedTemplate = {
                             templateExportLauncher.launch("frontier-activities-chair-template.json")

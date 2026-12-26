@@ -142,15 +142,27 @@ object PhoneWearSyncManager {
         })
 
         root.put("activities", JSONArray().apply {
-            yearActs.take(25).forEach { act ->
+            yearActs.take(20).forEach { act ->
                 put(JSONObject().apply {
                     put("id", act.id)
                     put("title", act.title)
+                    put("track", act.track)
                     put("targetDate", act.targetDate)
                     put("venue", act.venue)
                     put("dateLockStatus", act.dateLockStatus)
                     put("checkedInYouth", act.checkedInYouth)
                     put("checkedInAdults", act.checkedInAdults)
+                    put("runOfShow", JSONArray().apply {
+                        act.runOfShow.take(16).forEach { blk ->
+                            put(JSONObject().apply {
+                                put("id", blk.id)
+                                put("timeLabel", blk.timeLabel)
+                                put("title", blk.title)
+                                put("ownerRole", blk.ownerRole)
+                                put("done", blk.done)
+                            })
+                        }
+                    })
                 })
             }
         })
@@ -231,6 +243,46 @@ object PhoneWearSyncManager {
             } else if (firstComp != null) {
                 "${firstComp.title}: Ready for scoring"
             } else ""
+        )
+
+        // v9.0.0 Full Custom Competitions Quick-Judge Deck + Proactive Alerts / Overdue Gear
+        root.put("customCompetitions", JSONArray().apply {
+            state.customCompetitions.take(6).forEach { comp ->
+                put(JSONObject().apply {
+                    put("id", comp.id)
+                    put("title", comp.title)
+                    put("track", comp.track)
+                    put("criteria", JSONArray().apply {
+                        comp.criteria.take(6).forEach { cr ->
+                            put(JSONObject().apply {
+                                put("id", cr.id)
+                                put("label", cr.label)
+                                put("maxPoints", cr.maxPoints)
+                            })
+                        }
+                    })
+                    put("entries", JSONArray().apply {
+                        comp.entries.take(18).forEach { ent ->
+                            put(JSONObject().apply {
+                                put("id", ent.id)
+                                put("unitLabel", ent.unitLabel)
+                                put("teamOrDenName", ent.teamOrDenName)
+                                put("scores", JSONObject().apply {
+                                    ent.scoresByCriterionId.forEach { (k, v) -> put(k, v) }
+                                })
+                            })
+                        }
+                    })
+                })
+            }
+        })
+        root.put(
+            "proactiveAlertCount",
+            com.chadgeist.frontieractivities.util.V900CommandSuite.evaluateProactiveAlerts(state, today).size,
+        )
+        root.put(
+            "overdueGearCount",
+            state.gearLoans.count { !it.isReturned && it.isOverdue(today) },
         )
 
         return root.toString()
@@ -480,6 +532,82 @@ object PhoneWearSyncManager {
                     ),
                     stateChanged = true,
                     summaryLabel = "Logged Klondike Sled Sprint ($mmSs) from Pixel Watch 4",
+                )
+            }
+
+            "TOGGLE_RUN_OF_SHOW_BLOCK" -> {
+                val activityId = obj.optString("activityId", "")
+                val blockId = obj.optString("blockId", "")
+                if (activityId.isBlank() || blockId.isBlank()) {
+                    return WatchCommandOutcome(state, stateChanged = false)
+                }
+                var toggledLabel = ""
+                var changed = false
+                val updatedActs = state.activities.map { act ->
+                    if (act.id != activityId) return@map act
+                    val nextRos = act.runOfShow.map { blk ->
+                        if (blk.id == blockId) {
+                            val nextDone = if (obj.has("done")) obj.optBoolean("done", !blk.done) else !blk.done
+                            changed = true
+                            toggledLabel = "${blk.timeLabel} ${blk.title} → ${if (nextDone) "Done ✓" else "Pending"}".trim()
+                            blk.copy(done = nextDone)
+                        } else blk
+                    }
+                    act.copy(runOfShow = nextRos)
+                }
+                WatchCommandOutcome(
+                    updatedState = if (changed) state.copy(activities = updatedActs) else state,
+                    stateChanged = changed,
+                    summaryLabel = if (changed) "Run-of-Show: $toggledLabel (Watch 4)" else "",
+                )
+            }
+
+            "SCORE_CUSTOM_COMP_ENTRY" -> {
+                val compId = obj.optString("compId", "")
+                val entryId = obj.optString("entryId", "")
+                val scoresObj = obj.optJSONObject("scores") ?: return WatchCommandOutcome(state, stateChanged = false)
+                val targetComp = state.customCompetitions.firstOrNull { it.id == compId }
+                    ?: state.customCompetitions.firstOrNull()
+                    ?: return WatchCommandOutcome(state, stateChanged = false)
+
+                val incomingMap = mutableMapOf<String, Int>()
+                targetComp.criteria.forEach { cr ->
+                    if (scoresObj.has(cr.id)) {
+                        incomingMap[cr.id] = scoresObj.optInt(cr.id, 0).coerceIn(0, cr.maxPoints.coerceAtLeast(1))
+                    }
+                }
+                if (incomingMap.isEmpty()) return WatchCommandOutcome(state, stateChanged = false)
+
+                val unitLbl = obj.optString("unitLabel", "").trim().ifBlank { "Unit" }
+                val teamLbl = obj.optString("teamOrDenName", "").trim().ifBlank { "Patrol" }
+                var matchedSummary = ""
+
+                val nextEntries = if (targetComp.entries.any { it.id == entryId }) {
+                    targetComp.entries.map { ent ->
+                        if (ent.id == entryId) {
+                            val merged = ent.scoresByCriterionId + incomingMap
+                            matchedSummary = "${ent.unitLabel} • ${ent.teamOrDenName} (${merged.values.sum()} pts)"
+                            ent.copy(scoresByCriterionId = merged)
+                        } else ent
+                    }
+                } else {
+                    val created = com.chadgeist.frontieractivities.util.CustomCompEntry(
+                        id = entryId.ifBlank { "ce-watch-$nowEpochMs" },
+                        unitLabel = unitLbl,
+                        teamOrDenName = teamLbl,
+                        scoresByCriterionId = incomingMap,
+                    )
+                    matchedSummary = "${created.unitLabel} • ${created.teamOrDenName} (${incomingMap.values.sum()} pts)"
+                    targetComp.entries + created
+                }
+
+                val nextComps = state.customCompetitions.map { c ->
+                    if (c.id == targetComp.id) c.copy(entries = nextEntries) else c
+                }
+                WatchCommandOutcome(
+                    updatedState = state.copy(customCompetitions = nextComps),
+                    stateChanged = true,
+                    summaryLabel = "Scored ${targetComp.title}: $matchedSummary (Watch 4)",
                 )
             }
 

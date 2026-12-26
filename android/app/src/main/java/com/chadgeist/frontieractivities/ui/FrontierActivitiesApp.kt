@@ -588,6 +588,11 @@ fun FrontierActivitiesScreen(
                             onConsumeAddMemberLaunch = { openAddMemberOnLaunch = false },
                             onUpdateState = onUpdateState,
                             onShowToast = { localToast = it },
+                            snapshots = snapshots,
+                            onExportBackup = onExportBackup,
+                            onImportBackup = onImportBackup,
+                            onSaveSnapshot = onSaveSnapshot,
+                            onRestoreSnapshot = onRestoreSnapshot,
                         )
                         Spacer(Modifier.height(28.dp))
                     }

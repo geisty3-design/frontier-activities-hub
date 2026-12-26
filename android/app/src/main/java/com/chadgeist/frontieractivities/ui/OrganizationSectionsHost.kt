@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.chadgeist.frontieractivities.R
+import com.chadgeist.frontieractivities.data.SnapshotSlot
 import com.chadgeist.frontieractivities.model.*
 import com.chadgeist.frontieractivities.ui.components.PhotographicStageCard
 import com.chadgeist.frontieractivities.util.*
@@ -45,6 +46,11 @@ fun OrganizationSectionsHost(
     onConsumeAddMemberLaunch: () -> Unit = {},
     onUpdateState: (ActivitiesHubState) -> Unit,
     onShowToast: (String) -> Unit,
+    snapshots: List<SnapshotSlot> = emptyList(),
+    onExportBackup: () -> Unit = {},
+    onImportBackup: () -> Unit = {},
+    onSaveSnapshot: (String) -> Unit = {},
+    onRestoreSnapshot: (SnapshotSlot) -> Unit = {},
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -229,14 +235,22 @@ fun OrganizationSectionsHost(
                         onUpdateState = onUpdateState,
                         onShowToast = onShowToast,
                     )
-                    else -> ActivitiesTab(
-                        state = state,
-                        onUpdateState = onUpdateState,
-                        onShowToast = onShowToast,
-                        focusedActivityId = focusedActivityId,
-                        onSelectActivity = onSelectActivity,
-                        organizationScope = "CUB_SCOUTS",
-                    )
+                    else -> {
+                        V900LiveNwsVenueWeatherCard(
+                            state = state,
+                            trackScope = ActivityTrack.CUB_SCOUTS,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
+                        ActivitiesTab(
+                            state = state,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                            focusedActivityId = focusedActivityId,
+                            onSelectActivity = onSelectActivity,
+                            organizationScope = "CUB_SCOUTS",
+                        )
+                    }
                 }
             }
 
@@ -298,14 +312,22 @@ fun OrganizationSectionsHost(
                         onUpdateState = onUpdateState,
                         onShowToast = onShowToast,
                     )
-                    else -> ActivitiesTab(
-                        state = state,
-                        onUpdateState = onUpdateState,
-                        onShowToast = onShowToast,
-                        focusedActivityId = focusedActivityId,
-                        onSelectActivity = onSelectActivity,
-                        organizationScope = "SCOUTS_BSA",
-                    )
+                    else -> {
+                        V900LiveNwsVenueWeatherCard(
+                            state = state,
+                            trackScope = ActivityTrack.SCOUTS_BSA,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
+                        ActivitiesTab(
+                            state = state,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                            focusedActivityId = focusedActivityId,
+                            onSelectActivity = onSelectActivity,
+                            organizationScope = "SCOUTS_BSA",
+                        )
+                    }
                 }
             }
 
@@ -354,6 +376,12 @@ fun OrganizationSectionsHost(
                         onShowToast = onShowToast,
                     )
                     else -> {
+                        V900LiveNwsVenueWeatherCard(
+                            state = state,
+                            trackScope = ActivityTrack.DAY_CAMP,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
                         ActivitiesTab(
                             state = state,
                             onUpdateState = onUpdateState,
@@ -461,6 +489,14 @@ fun OrganizationSectionsHost(
                         )
                     }
                     else -> {
+                        V900RoundtableProjectorModeCard(
+                            state = state,
+                            onShowToast = onShowToast,
+                        )
+                        V900ProactiveAlertsAndDeadlinesCard(
+                            state = state,
+                            onShowToast = onShowToast,
+                        )
                         V800VoiceFieldMemoAndBriefingCard(
                             state = state,
                             activeOrgSection = activeOrg,
@@ -524,6 +560,10 @@ fun OrganizationSectionsHost(
 
                 when (councilSub) {
                     "HORIZON_18M" -> {
+                        V900ProactiveAlertsAndDeadlinesCard(
+                            state = state,
+                            onShowToast = onShowToast,
+                        )
                         ActivitiesTab(
                             state = state,
                             onUpdateState = onUpdateState,
@@ -538,20 +578,42 @@ fun OrganizationSectionsHost(
                             onShowToast = onShowToast,
                         )
                     }
-                    "SHOP_ACCOUNTING" -> ActivitiesTab(
-                        state = state,
-                        onUpdateState = onUpdateState,
-                        onShowToast = onShowToast,
-                        focusedActivityId = focusedActivityId,
-                        onSelectActivity = onSelectActivity,
-                        organizationScope = "COUNCIL_PROCUREMENT",
-                    )
-                    "BINDER_MEETINGS" -> MeetingsAndReportsTab(
-                        state = state,
-                        onUpdateState = onUpdateState,
-                        onShowToast = onShowToast,
-                        organizationScope = "COUNCIL_REPORTS",
-                    )
+                    "SHOP_ACCOUNTING" -> {
+                        V900SheetsAndBackupVaultCard(
+                            state = state,
+                            snapshots = snapshots,
+                            onExportBackup = onExportBackup,
+                            onImportBackup = onImportBackup,
+                            onSaveSnapshot = onSaveSnapshot,
+                            onRestoreSnapshot = onRestoreSnapshot,
+                            onShowToast = onShowToast,
+                        )
+                        ActivitiesTab(
+                            state = state,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                            focusedActivityId = focusedActivityId,
+                            onSelectActivity = onSelectActivity,
+                            organizationScope = "COUNCIL_PROCUREMENT",
+                        )
+                    }
+                    "BINDER_MEETINGS" -> {
+                        V900SheetsAndBackupVaultCard(
+                            state = state,
+                            snapshots = snapshots,
+                            onExportBackup = onExportBackup,
+                            onImportBackup = onImportBackup,
+                            onSaveSnapshot = onSaveSnapshot,
+                            onRestoreSnapshot = onRestoreSnapshot,
+                            onShowToast = onShowToast,
+                        )
+                        MeetingsAndReportsTab(
+                            state = state,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                            organizationScope = "COUNCIL_REPORTS",
+                        )
+                    }
                     else -> {
                         V800QuickCommsDispatchCard(
                             state = state,

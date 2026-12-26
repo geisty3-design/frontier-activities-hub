@@ -1918,6 +1918,55 @@ function render() {
               <span style="color:var(--emerald);">${st.totalPoints}/${st.maxPossiblePoints} pts (${escapeHtml(st.breakdownSummary)})</span>
             </div>`).join('')
         : `<div class="tv-row"><span>${activeCustomComp ? 'Awaiting first team/patrol scores...' : 'Create a Custom Competition Scorecard in Cubs, Scouts BSA, or Day Camp to project live here!'}</span><span>0 pts</span></div>`;
+    } else if (gymTvMode === 'ROUNDTABLE') {
+      const rtNow = computeSecondWednesdaySchedule();
+      const todayIsoTv = new Date().toISOString().slice(0, 10);
+      const tvOrigin = window.location.origin;
+      const tvBoard = appState.publicEventBoard || {};
+      const upcomingRtActs = [...(appState.activities || [])]
+        .filter((a) => !a.targetDate || a.targetDate >= todayIsoTv)
+        .sort((a, b) => String(a.targetDate || '9999-99-99').localeCompare(String(b.targetDate || '9999-99-99')));
+      tvTitle = `📽️ Tonight at Frontier Roundtable • ${escapeHtml(rtNow.nextDate)}`;
+
+      const regTargetUrl =
+        upcomingRtActs.find((a) => a.registrationUrl)?.registrationUrl ||
+        (tvBoard.isLive && tvBoard.boardCode ? `${tvOrigin}/?eventBoard=${encodeURIComponent(tvBoard.boardCode)}` : tvOrigin);
+      const volBoardTv = appState.volunteerShiftBoard || {};
+      const volTargetUrl = volBoardTv.boardCode
+        ? `${tvOrigin}/?volunteerBoard=${encodeURIComponent(volBoardTv.boardCode)}`
+        : `${tvOrigin}/?volunteerBoard=OPEN`;
+
+      const eventSlideRows = upcomingRtActs.length
+        ? upcomingRtActs.slice(0, 6).map((a) => {
+            const trkLbl = a.track === 'CUB_SCOUTS' ? '🏕️ Cub Scouts' : a.track === 'SCOUTS_BSA' ? '⚜️ Scouts BSA' : '☀️ Day Camp';
+            const feeTxt = Number(a.feePerYouth) > 0 ? ` • $${Number(a.feePerYouth).toFixed(2)}/Scout` : '';
+            return `
+              <div class="tv-row">
+                <span>${trkLbl} — <strong>${escapeHtml(a.title)}</strong>${a.venue ? ` @ ${escapeHtml(a.venue)}` : ''}</span>
+                <span style="color:var(--emerald);">${escapeHtml(a.targetDate || 'Date TBA')}${escapeHtml(feeTxt)}</span>
+              </div>`;
+          }).join('')
+        : `<div class="tv-row"><span>No upcoming events entered yet — add events or sync from your Google Calendar to project them tonight!</span><span>Add / Sync</span></div>`;
+
+      rowsHtml = `
+        ${eventSlideRows}
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;margin-top:14px;">
+          <div class="tv-row" style="display:flex;align-items:center;gap:14px;">
+            ${V700.renderWebQrSvg(regTargetUrl, 132)}
+            <div>
+              <div style="font-size:18px;font-weight:800;color:var(--emerald);">📲 Event Info &amp; Registration QR</div>
+              <div class="muted" style="font-size:14px;">Scan for dates, venues, schedules &amp; unit check-in</div>
+            </div>
+          </div>
+          <div class="tv-row" style="display:flex;align-items:center;gap:14px;">
+            ${V700.renderWebQrSvg(volTargetUrl, 132)}
+            <div>
+              <div style="font-size:18px;font-weight:800;color:var(--copper);">🙋 2-Hr Support Team Shift QR</div>
+              <div class="muted" style="font-size:14px;">Pick one easy 2-hour event-day volunteer shift</div>
+            </div>
+          </div>
+        </div>
+      `;
     } else if (heats.length > 0) {
       tvTitle = 'District Pinewood Derby Perfect-N Race Board';
       const trackBanner = onTrackHeat
@@ -1941,7 +1990,7 @@ function render() {
         </div>`).join('');
     }
 
-    const tvModes = ['FIRST_AID', 'DERBY', 'KLONDIKE', 'SPRING', 'CUSTOM_COMP'];
+    const tvModes = ['FIRST_AID', 'DERBY', 'KLONDIKE', 'SPRING', 'CUSTOM_COMP', 'ROUNDTABLE'];
     canvas.innerHTML = `
       <div class="tv-board" style="margin-top:20px;">
         <div class="row-between">
@@ -1951,6 +2000,7 @@ function render() {
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             ${gymTvMode === 'CUSTOM_COMP' && customComps.length > 1 ? `<button type="button" id="tvNextCustomCompBtn">Switch Scorecard (${(gymTvCustomCompIdx % customComps.length) + 1}/${customComps.length})</button>` : ''}
+            <button type="button" id="tvRoundtableQuickBtn" class="${gymTvMode === 'ROUNDTABLE' ? 'emerald' : ''}">📽️ RT Slide (Mode 6)</button>
             <button type="button" id="tvSwitchModeBtn" class="primary">Next Board (${gymTvMode}) ↻</button>
             <button type="button" id="tvExitBtn">Exit Gym-TV</button>
           </div>
@@ -1965,6 +2015,10 @@ function render() {
         render();
       };
     }
+    document.getElementById('tvRoundtableQuickBtn').onclick = () => {
+      gymTvMode = 'ROUNDTABLE';
+      render();
+    };
     document.getElementById('tvSwitchModeBtn').onclick = () => {
       gymTvMode = tvModes[(tvModes.indexOf(gymTvMode) + 1) % tvModes.length];
       render();
@@ -2013,6 +2067,49 @@ function render() {
     </div>
   `;
 
+  const renderNwsWeatherBannerHtml = (trackKey, scopedActsList = []) => {
+    const selKey = `__fahNwsAct_${trackKey}`;
+    const chosenId = window[selKey] && scopedActsList.some((a) => a.id === window[selKey])
+      ? window[selKey]
+      : (scopedActsList[0]?.id || '');
+    const focusAct = scopedActsList.find((a) => a.id === chosenId) || scopedActsList[0] || null;
+    const loc = V700.resolveWebEventVenueLocation(focusAct, appState.venueDirectory || DEFAULT_VENUES);
+    const cached = V700.getCachedWebNwsVenueWeather(loc.lat, loc.lon, loc.shortName);
+    const pillCls = cached
+      ? (cached.severity === 'HOLD_RECOMMENDED' ? 'urgent' : cached.severity === 'CAUTION' ? 'warn' : 'good')
+      : '';
+    return `
+      <div class="card" style="padding:14px 16px;">
+        <div class="row-between" style="flex-wrap:wrap;gap:8px;">
+          <div>
+            <div class="eyebrow">Wave 1 • Live NWS (api.weather.gov) GTSS Venue Weather Radar</div>
+            <strong>📍 ${focusAct ? `${escapeHtml(focusAct.title)} • ` : ''}${escapeHtml(loc.shortName)}</strong>
+            <span class="muted" style="margin-left:8px;font-family:monospace;">(${loc.lat.toFixed(4)}, ${loc.lon.toFixed(4)})</span>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            ${scopedActsList.length > 1 ? `
+              <select data-nws-act-sel="${escapeHtml(trackKey)}" style="max-width:210px;">
+                ${scopedActsList.map((a) => `<option value="${escapeHtml(a.id)}" ${a.id === focusAct?.id ? 'selected' : ''}>${escapeHtml(a.title)}</option>`).join('')}
+              </select>
+            ` : ''}
+            <button type="button" data-fetch-nws="${escapeHtml(trackKey)}" data-nws-lat="${loc.lat}" data-nws-lon="${loc.lon}" data-nws-label="${escapeHtml(loc.shortName)}">↻ ${cached ? 'Refresh NWS' : 'Load Live NWS Forecast'}</button>
+            <button type="button" class="${cached?.recommendThirtyMinHold ? 'primary' : ''}" data-start-gtss-hold="1">⚡ Start 30m Weather Hold</button>
+          </div>
+        </div>
+        ${cached ? `
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+            <span class="pill ${pillCls}">${cached.temperatureF}°F • ${escapeHtml(cached.shortForecast)}</span>
+            <span class="pill">${cached.temperatureF <= 50 ? `Wind Chill ${cached.windChillF}°F` : cached.temperatureF >= 80 ? `Heat Index ${cached.heatIndexF}°F` : `RH ${cached.relativeHumidityPct}%`}</span>
+            <span class="pill">Wind ${escapeHtml(cached.windLabel)}</span>
+            ${cached.precipChancePct > 0 ? `<span class="pill warn">Precip ${cached.precipChancePct}%</span>` : ''}
+            ${cached.activeAlert ? `<span class="pill urgent">🚨 ${escapeHtml(cached.activeAlert)}</span>` : ''}
+          </div>
+          <div class="muted" style="margin-top:6px;">${escapeHtml(cached.gtssGuidance)}</div>
+        ` : `<div class="muted" style="margin-top:6px;">Click <strong>Load Live NWS Forecast</strong> to check real hourly temperature, wind-chill, heat-index &amp; active severe-weather alerts for this venue's GPS coordinates.</div>`}
+      </div>
+    `;
+  };
+
   const renderEmptyEventsCardHtml = (orgLabel) => `
     <div class="card">
       <div class="eyebrow">User-Only Events • Zero Pre-Filled Dummy Data</div>
@@ -2030,14 +2127,28 @@ function render() {
     const regUnits = Object.values(a.unitParticipation || {}).filter((v) => v === 'REGISTERED' || v === 'CHECKED_IN').length;
     const tasksDone = (a.checklist || []).filter((c) => c.done).length;
     const tasksTotal = (a.checklist || []).length;
-    const rosTotal = (a.runOfShow || []).length;
+    const ros = Array.isArray(a.runOfShow) ? a.runOfShow : [];
+    const rosDone = ros.filter((r) => r.done).length;
+
+    const simState = (window.__fahSimState && window.__fahSimState[a.id]) || {};
+    const simYouth = simState.youth ?? Math.min(250, Math.max(20, Number(a.expectedYouthForBudget) || 40));
+    const simRainPct = simState.rainPct ?? 70;
+    const defaultSim = V700.simulateWebWhatIfTurnout({
+      fixedCost: a.fixedCostEstimate,
+      variablePerScout: a.perScoutVariableCost,
+      simulatedYouth: simYouth,
+      rainTurnoutPct: simRainPct,
+      candidateFeePerYouth: simState.fee !== undefined ? simState.fee : (Number(a.feePerYouth) > 0 ? Number(a.feePerYouth) : null),
+    });
+
     return `
       <div class="card">
         <div class="row-between">
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
             <span class="pill">${escapeHtml(a.seasonLabel)} • ${yr}</span>
             ${a.googleCalendarEventId || a.webGoogleCalendarEventId ? `<span class="pill good">📅 Google Cal Linked</span>` : ''}
-            ${tasksTotal > 0 ? `<span class="pill">${tasksDone}/${tasksTotal} Tasks${rosTotal ? ` • ${rosTotal} ROS` : ''}</span>` : ''}
+            ${tasksTotal > 0 ? `<span class="pill">${tasksDone}/${tasksTotal} Tasks${ros.length ? ` • ${rosDone}/${ros.length} ROS` : ''}</span>` : ''}
+            ${Number(a.feePerYouth) > 0 ? `<span class="pill good">$${Number(a.feePerYouth).toFixed(2)}/Scout</span>` : ''}
           </div>
           <button type="button" class="pill ${pillCls}" data-cycle-lock="${escapeHtml(a.id)}">${escapeHtml(a.dateLockStatus)} ↻</button>
         </div>
@@ -2057,6 +2168,50 @@ function render() {
           Registered Units: <strong>${regUnits}</strong> • Youth: <strong>${a.checkedInYouth || 0}</strong> • Adults: <strong>${a.checkedInAdults || 0}</strong>
           ${a.budgetNotes ? `<br/>Notes: ${escapeHtml(a.budgetNotes)}` : ''}
         </div>
+
+        <details class="subtile" ${openDrawers.has(`sim-${a.id}`) ? 'open' : ''} data-drawer-id="sim-${escapeHtml(a.id)}">
+          <summary style="cursor:pointer;font-weight:700;">🎛️ Break-Even &amp; "What-If" Rain-Turnout Simulator${ros.length ? ` + Run-of-Show (${rosDone}/${ros.length})` : ''}</summary>
+          <div style="display:grid;gap:8px;margin-top:8px;">
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">
+              <label class="muted">Fixed Costs ($)
+                <input type="number" min="0" step="1" value="${Number(a.fixedCostEstimate) || 0}" data-fixed-act="${escapeHtml(a.id)}" />
+              </label>
+              <label class="muted">Per-Scout Cost ($)
+                <input type="number" min="0" step="0.5" value="${Number(a.perScoutVariableCost) || 0}" data-var-act="${escapeHtml(a.id)}" />
+              </label>
+              <label class="muted">Registration URL
+                <input type="url" value="${escapeHtml(a.registrationUrl || '')}" placeholder="https://..." data-regurl-act="${escapeHtml(a.id)}" />
+              </label>
+            </div>
+            <label class="muted">Expected Youth Turnout: <strong>${defaultSim.simulatedYouth} Scouts</strong>
+              <input type="range" min="20" max="250" step="1" value="${defaultSim.simulatedYouth}" data-sim-youth="${escapeHtml(a.id)}" />
+            </label>
+            <label class="muted">Rain / Weather Turnout Stress Test: <strong>${defaultSim.rainTurnoutPct}% (${defaultSim.rainYouth} Scouts)</strong>
+              <input type="range" min="50" max="100" step="5" value="${defaultSim.rainTurnoutPct}" data-sim-rain="${escapeHtml(a.id)}" />
+            </label>
+            <label class="muted">Candidate Fee per Scout: <strong>$${defaultSim.candidateFeePerYouth.toFixed(2)}</strong> (Exact Break-Even: $${defaultSim.exactBreakEvenAtSimulated.toFixed(2)} • Rain-Safe: $${defaultSim.rainSafeRecommendedFee.toFixed(2)})
+              <input type="range" min="0" max="65" step="1" value="${Math.round(defaultSim.candidateFeePerYouth)}" data-sim-fee="${escapeHtml(a.id)}" />
+            </label>
+            <div class="muted" style="font-family:monospace;">
+              • Clear-Day (${defaultSim.simulatedYouth} Scouts): <strong style="color:${defaultSim.netAtSimulated >= 0 ? 'var(--emerald)' : '#f87171'};">${defaultSim.netAtSimulated >= 0 ? '+' : '-'}$${Math.abs(defaultSim.netAtSimulated).toFixed(2)}</strong>
+              • Rain-Day (${defaultSim.rainYouth} Scouts): <strong style="color:${defaultSim.netAtRain >= 0 ? 'var(--emerald)' : '#f87171'};">${defaultSim.netAtRain >= 0 ? '+' : '-'}$${Math.abs(defaultSim.netAtRain).toFixed(2)}</strong>
+              ${defaultSim.minYouthToBreakEvenAtFee ? ` • Min Break-Even: ${defaultSim.minYouthToBreakEvenAtFee} Scouts` : ''}
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="primary" data-lock-sim-fee="${escapeHtml(a.id)}" data-fee-val="${defaultSim.candidateFeePerYouth}" data-youth-val="${defaultSim.simulatedYouth}">Lock $${defaultSim.candidateFeePerYouth.toFixed(0)} Fee &amp; ${defaultSim.simulatedYouth} Basis</button>
+              <button type="button" class="emerald" data-lock-sim-fee="${escapeHtml(a.id)}" data-fee-val="${defaultSim.rainSafeRecommendedFee}" data-youth-val="${defaultSim.simulatedYouth}">Apply Rain-Safe ($${defaultSim.rainSafeRecommendedFee.toFixed(0)})</button>
+            </div>
+            ${ros.length ? `
+              <div style="border-top:1px solid rgba(255,255,255,0.08);padding-top:8px;display:grid;gap:4px;">
+                <strong>📋 Run-of-Show Checkoff (Synced w/ Pixel Watch 4)</strong>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  ${ros.map((r) => `<button type="button" class="pill ${r.done ? 'good' : ''}" data-toggle-ros="${escapeHtml(r.id)}" data-ros-act="${escapeHtml(a.id)}">${r.done ? '✓' : '○'} ${escapeHtml(r.timeLabel)} ${escapeHtml(r.title)}</button>`).join('')}
+                </div>
+              </div>
+            ` : ''}
+          </div>
+        </details>
+
         <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
           <select data-tpl-sel="${escapeHtml(a.id)}" style="max-width:205px;">
             <option value="">⚡ Load Playbook Template...</option>
@@ -2217,9 +2372,9 @@ function render() {
     const openSpringMatches = (cubSpring.matches || []).filter((m) => !m.winnerCraft && m.craftB !== 'BYE');
     const activeCubPacks = packsOnly.filter((p) => cubActs.some((a) => ['REGISTERED', 'CHECKED_IN'].includes((a.unitParticipation || {})[p.id]))).length;
 
-    document.getElementById('heroEyebrow').textContent = `🏕️ Organization 1 of 5 • Cub Scouts & Frontier Packs • v8.0.0`;
+    document.getElementById('heroEyebrow').textContent = `🏕️ Organization 1 of 5 • Cub Scouts & Frontier Packs • v9.0.0`;
     document.getElementById('heroTitle').textContent = `Cub Scout Yearly Events, Frontier Packs & Derby / Regatta HQ`;
-    document.getElementById('heroSub').textContent = `Two-Way Google Calendar Sync • Playbook Templates • Pinewood Derby • Spring Regatta • Custom Scorecards`;
+    document.getElementById('heroSub').textContent = `Live NWS GTSS Venue Weather • What-If Break-Even Slider • Pinewood Derby • Spring Regatta • Custom Scorecards`;
     document.getElementById('kpiStrip').innerHTML = `
       <div class="kpi"><div class="kpi-label">Cycle Year</div><div class="kpi-val">${yr}</div></div>
       <div class="kpi"><div class="kpi-label">Cub Events Locked</div><div class="kpi-val">${cubActs.filter((a) => a.dateLockStatus === 'COUNCIL_LOCKED').length}/${cubActs.length}</div></div>
@@ -2316,6 +2471,7 @@ function render() {
           </div>
           ${cycleSwitcherHtml()}
         </div>
+        ${renderNwsWeatherBannerHtml('CUB_SCOUTS', cubActs)}
         <div class="grid-2">
           ${cubActs.length ? cubActs.map(renderActivityCardHtml).join('') : renderEmptyEventsCardHtml('Cub Scout')}
           ${renderUnitRosterCardHtml('PACK', packsOnly, cubActs, 'Frontier Cub Scout Packs Roster', 'Add Frontier Pack (e.g. Pack 412)')}
@@ -2336,9 +2492,9 @@ function render() {
     const activeTroops = troopsOnly.filter((t) => bsaActs.some((a) => ['REGISTERED', 'CHECKED_IN'].includes((a.unitParticipation || {})[t.id]))).length;
     const scenarios = appState.medicalScenarios?.length ? appState.medicalScenarios : DEFAULT_SCENARIOS;
 
-    document.getElementById('heroEyebrow').textContent = `⚜️ Organization 2 of 5 • Scouts BSA & Frontier Troops • v8.0.0`;
+    document.getElementById('heroEyebrow').textContent = `⚜️ Organization 2 of 5 • Scouts BSA & Frontier Troops • v9.0.0`;
     document.getElementById('heroTitle').textContent = `Scouts BSA First Aid Meet, Klondike Derby & Frontier Troops HQ`;
-    document.getElementById('heroSub').textContent = `Your Scouts BSA events & Google Calendar syncs • Multi-Judge Live Room • Klondike 14-Pt Sled & 6 Yukon Towns`;
+    document.getElementById('heroSub').textContent = `Live NWS Wind-Chill & GTSS Radar • What-If Break-Even Slider • Multi-Judge Live Room • Klondike Sled & 6 Yukon Towns`;
     document.getElementById('kpiStrip').innerHTML = `
       <div class="kpi"><div class="kpi-label">Cycle Year</div><div class="kpi-val">${yr}</div></div>
       <div class="kpi"><div class="kpi-label">Frontier Troops</div><div class="kpi-val">${activeTroops}/${troopsOnly.length} Active</div></div>
@@ -2441,6 +2597,7 @@ function render() {
           </div>
           ${cycleSwitcherHtml()}
         </div>
+        ${renderNwsWeatherBannerHtml('SCOUTS_BSA', bsaActs)}
         <div class="grid-2">
           ${bsaActs.length ? bsaActs.map(renderActivityCardHtml).join('') : renderEmptyEventsCardHtml('Scouts BSA')}
           ${renderUnitRosterCardHtml('TROOP', troopsOnly, bsaActs, 'Frontier Scouts BSA Troops Roster', 'Add Frontier Troop (e.g. Troop 415)')}
@@ -2469,9 +2626,9 @@ function render() {
     const hospPlan = computeHospitalityPlan(hospYouth, hospAdults, hospAct.budgetNotes || '');
     const allergyText = Object.entries(hospPlan.allergyBreakdown).map(([k, v]) => `${v} ${k}`).join(' • ') || 'None flagged in CSV notes yet';
 
-    document.getElementById('heroEyebrow').textContent = `☀️ Organization 3 of 5 • District Day Camp Operations • v8.0.0`;
+    document.getElementById('heroEyebrow').textContent = `☀️ Organization 3 of 5 • District Day Camp Operations • v9.0.0`;
     document.getElementById('heroTitle').textContent = `District Day Camp Supplemental Stations, Volunteers & Hydration HQ`;
-    document.getElementById('heroSub').textContent = `Partnering with District Day Camp Lead & HMSR Summer Camp Director David McKeown (ext. 1217) on supplemental stations, hydration & rotations`;
+    document.getElementById('heroSub').textContent = `Live NWS Heat-Index & GTSS Radar • Supplemental Stations (David McKeown ext. 1217) • Hydration & Bell Rotations`;
     document.getElementById('kpiStrip').innerHTML = `
       <div class="kpi"><div class="kpi-label">Cycle Year</div><div class="kpi-val">${yr}</div></div>
       <div class="kpi"><div class="kpi-label">Camp Date</div><div class="kpi-val">${escapeHtml(dcAct.targetDate || 'Not Set')}</div></div>
@@ -2504,6 +2661,7 @@ function render() {
           </div>
           ${cycleSwitcherHtml()}
         </div>
+        ${renderNwsWeatherBannerHtml('DAY_CAMP', dayCampActs)}
         <div class="grid-2">
           ${dayCampActs.length ? dayCampActs.map(renderActivityCardHtml).join('') : renderEmptyEventsCardHtml('District Day Camp')}
           <div class="card">
@@ -2567,9 +2725,9 @@ function render() {
     const lostFound = Array.isArray(appState.lostAndFoundItems) ? appState.lostAndFoundItems : [];
     const briefingPreview = V700.buildWebChairAudioBriefing(appState, rt);
 
-    document.getElementById('heroEyebrow').textContent = `🧭 Organization 4 of 5 • Frontier District Committee & Support Team • v8.0.0`;
+    document.getElementById('heroEyebrow').textContent = `🧭 Organization 4 of 5 • Frontier District Committee & Support Team • v9.0.0`;
     document.getElementById('heroTitle').textContent = `Frontier District Key 3, Committee Chairs, Support Team & Live Ops`;
-    document.getElementById('heroSub').textContent = `Frontier Key 3 & Committee Chairs • Voice Field Notes & 20s Audio Briefing • Track & Gear Loans • Photo Lost & Found • Live Unit Board`;
+    document.getElementById('heroSub').textContent = `Roundtable 1-Slide Projector Mode 6 • Proactive Gate & Overdue Gear Radar • Voice Notes & 20s Audio Briefing • Photo Lost & Found`;
     document.getElementById('kpiStrip').innerHTML = `
       <div class="kpi"><div class="kpi-label">Frontier Chairs</div><div class="kpi-val">${frontierCommitteeContacts.length} Leaders</div></div>
       <div class="kpi"><div class="kpi-label">Support Team</div><div class="kpi-val">${confirmedTeam} Confirmed</div></div>
@@ -2873,8 +3031,9 @@ function render() {
                 </div>
                 <span class="pill ${rt.daysUntil <= 7 ? 'warn' : 'good'}">${rt.daysUntil === 0 ? 'TONIGHT!' : `In ${rt.daysUntil}d • ${rt.nextDate}`}</span>
               </div>
-              <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                ${rt.upcomingSix.map((d, i) => `<span class="pill ${i === 0 ? 'good' : ''}">${i === 0 ? `Next RT: ${escapeHtml(d)}` : escapeHtml(d)}</span>`).join('')}
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                <button type="button" class="emerald" data-open-rt-slide="1">📽️ Project Tonight's Roundtable Slide (Mode 6)</button>
+                ${rt.upcomingSix.slice(0, 4).map((d, i) => `<span class="pill ${i === 0 ? 'good' : ''}">${i === 0 ? `Next RT: ${escapeHtml(d)}` : escapeHtml(d)}</span>`).join('')}
               </div>
               <div class="subtile">
                 <strong>🏕️ Cub Packs to Nudge (${inactivePacks.length}):</strong>
@@ -2903,6 +3062,27 @@ function render() {
         </div>
 
         <div class="org-section-label">Frontier District Operations Drawers</div>
+        ${(() => {
+          const alerts = V700.evaluateWebProactiveAlerts(appState);
+          const alertsBody = `
+            <div class="row-between" style="flex-wrap:wrap;gap:8px;">
+              <div class="muted">Scans ONLY your real events (-18m Date Lock, -90d COI, -60d Reg, -45d Victoria Patch Cutoff, -14d RT) and signed-out District Gear Loans (on Pixel phone, runs automatically in the background via WorkManager).</div>
+              <button type="button" id="webBrowserAlertSweepBtn">🔔 Run Browser Alert Check</button>
+            </div>
+            ${alerts.length === 0
+              ? `<div class="subtile"><strong style="color:var(--emerald);">✅ All Clear — Zero overdue gear loans and zero urgent milestone gates in the next 21 days.</strong></div>`
+              : `<div style="display:grid;gap:6px;">${alerts.map((al) => `
+                  <div class="subtile row-between">
+                    <div>
+                      <strong>${escapeHtml(al.title)}</strong>
+                      <div class="muted">${escapeHtml(al.detail)}</div>
+                    </div>
+                    <span class="pill ${al.daysDelta < 0 ? 'urgent' : 'warn'}">${al.daysDelta < 0 ? `Late ${-al.daysDelta}d` : al.daysDelta === 0 ? 'TODAY' : `${al.daysDelta}d`}</span>
+                  </div>
+                `).join('')}</div>`}
+          `;
+          return drawerHtml('dist-alerts', '⏰ Proactive Milestone Cutoffs &amp; Overdue Gear Alerts Radar', `<span class="pill ${alerts.some((x) => x.daysDelta < 0) ? 'urgent' : alerts.length ? 'warn' : 'good'}">${alerts.length} Active Alert(s)</span>`, alertsBody);
+        })()}
         ${drawerHtml('dist-voice', '🎙️ Hands-Free Voice Field Notes &amp; 🔊 20-Second Chair Audio Briefing', `<span class="pill good">${memos.length} Voice Note(s)</span>`, voiceAndBriefingBody)}
         ${drawerHtml('dist-vol', '🙋 Volunteer Self-Signup QR &amp; Ad-Hoc Activities Support Team', `<span class="pill good">${confirmedTeam} Confirmed • ${volClaims.filter((c) => !c.approvedIntoTeam).length} Pending Claims</span>`, volTeamBody)}
         ${drawerHtml('dist-loans', '🧰 District Track &amp; Gear Loan Sign-Out Tracker (Track, Timer, Scale &amp; Totes)', `<span class="pill ${activeLoansCount ? 'warn' : 'good'}">${activeLoansCount} Out on Loan</span>`, gearLoansBody)}
@@ -3021,9 +3201,9 @@ function render() {
     const shopContact = contacts.find((c) => c.id === 'hmc-scout-shop-reg') || {};
     const commishContact = contacts.find((c) => c.id === 'district-commissioner') || {};
 
-    document.getElementById('heroEyebrow').textContent = `🦅 Organization 5 of 5 • Hawk Mountain Council & Beaver Family Service Center • v8.0.0`;
-    document.getElementById('heroTitle').textContent = `Beaver Service Center Staff, 18-Month Date Locks, Facility/COI & Council Closeout`;
-    document.getElementById('heroSub').textContent = `5027 Pottsville Pike, Reading, PA 19605 • (610) 926-3406 • Facility/Range/COI Requests (ext. 1218 & 1233) • Scout Shop (ext. 1210) • Accounting (ext. 1212)`;
+    document.getElementById('heroEyebrow').textContent = `🦅 Organization 5 of 5 • Hawk Mountain Council & Beaver Family Service Center • v9.0.0`;
+    document.getElementById('heroTitle').textContent = `Beaver Service Center Staff, 18-Month Date Locks, Google Sheets Closeout & .fahbackup Vault`;
+    document.getElementById('heroSub').textContent = `5027 Pottsville Pike, Reading, PA 19605 • (610) 926-3406 • Google Sheets 2-Way Accounting (ext. 1212) • .fahbackup Drive & Local Restore • COI (ext. 1218)`;
     document.getElementById('kpiStrip').innerHTML = `
       <div class="kpi"><div class="kpi-label">Service Center</div><div class="kpi-val">(610) 926-3406</div></div>
       <div class="kpi"><div class="kpi-label">18m Council Locks</div><div class="kpi-val">${locked}/${distActs.length} Locked</div></div>
@@ -3319,6 +3499,65 @@ function render() {
         </div>
 
         <div class="org-section-label">Hawk Mountain Council Reservations, Closeout &amp; Binder Drawers</div>
+        ${(() => {
+          const gSvg = V700.getGoogleGButtonSvg();
+          const lastSheetUrl = appState.lastCloseoutSpreadsheetUrl || '';
+          const driveBackups = Array.isArray(window.__fahDriveBackupFiles) ? window.__fahDriveBackupFiles : [];
+          const sheetsAndBackupBody = `
+            <div class="grid-2">
+              <div class="subtile" style="display:grid;gap:10px;align-content:start;">
+                <div>
+                  <strong>📊 Google Sheets 2-Way Financial, Receipt &amp; Turnout Workbook (Linda Preston ext. 1212)</strong>
+                  <div class="muted">Creates a 3-tab Google Sheet (<code>Event Budgets &amp; Turnout</code> with live <code>=I2-J2</code> &amp; <code>=SUM(...)</code> net-surplus formulas, <code>Receipts &amp; Scout Shop</code>, and <code>Unit Turnout Summary</code>) or pulls updated actuals back into your workspace.</div>
+                </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                  <button type="button" id="publishCloseoutSheetBtn" class="gsi-material-button" style="display:inline-flex;align-items:center;gap:8px;padding:8px 14px;border-radius:10px;border:1px solid #3c5a67;background:#0c222b;color:#f1f8fa;font-weight:700;cursor:pointer;">
+                    ${gSvg}<span>Publish 3-Tab Google Sheet</span>
+                  </button>
+                  <button type="button" id="downloadCloseoutCsvBtn">⬇ Download Closeout CSV</button>
+                  ${lastSheetUrl ? `<a class="btn-link primary" href="${escapeHtml(lastSheetUrl)}" target="_blank" rel="noopener noreferrer">Open Last Sheet</a>` : ''}
+                </div>
+                <div style="display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;">
+                  <input id="pullSheetUrlInput" value="${escapeHtml(lastSheetUrl || appState.lastCloseoutSpreadsheetId || '')}" placeholder="Paste Google Sheet URL or ID to pull actuals back..." />
+                  <button type="button" id="pullCloseoutSheetBtn" class="gsi-material-button" style="display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border-radius:10px;border:1px solid #3c5a67;background:#0c222b;color:#f1f8fa;font-weight:700;cursor:pointer;">
+                    ${gSvg}<span>Pull Actuals</span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="subtile" style="display:grid;gap:10px;align-content:start;">
+                <div>
+                  <strong>💾 Offline Full-Workspace <code>.fahbackup</code> Snapshot &amp; 1-Tap Restore (Google Drive &amp; Disk)</strong>
+                  <div class="muted">Save timestamped <code>.fahbackup</code> bundles (${(appState.activities || []).length} events, ${ledger.length} receipts, ${(appState.customCompetitions || []).length} scorecards, ${(appState.gearLoans || []).length} gear loans) to disk or Google Drive — 100% cross-compatible with your Pixel phone!</div>
+                </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                  <button type="button" class="primary" id="downloadFahBackupBtn">💾 Download .fahbackup</button>
+                  <button type="button" id="uploadFahBackupDriveBtn" class="gsi-material-button" style="display:inline-flex;align-items:center;gap:8px;padding:8px 14px;border-radius:10px;border:1px solid #3c5a67;background:#0c222b;color:#f1f8fa;font-weight:700;cursor:pointer;">
+                    ${gSvg}<span>Save .fahbackup to Drive</span>
+                  </button>
+                  <button type="button" id="listFahBackupsDriveBtn" class="gsi-material-button" style="display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border-radius:10px;border:1px solid #3c5a67;background:#0c222b;color:#f1f8fa;font-weight:700;cursor:pointer;">
+                    ${gSvg}<span>List Drive Backups</span>
+                  </button>
+                </div>
+                <label class="muted">♻️ 1-Tap Restore from Local <code>.fahbackup</code> or <code>.json</code> File:
+                  <input type="file" id="restoreLocalFahBackupInput" accept=".fahbackup,.json,application/json" />
+                </label>
+                ${driveBackups.length ? `
+                  <div style="display:grid;gap:6px;">
+                    ${driveBackups.map((f) => `
+                      <div class="row-between" style="padding:6px 8px;border-radius:8px;background:rgba(255,255,255,0.03);">
+                        <span style="font-size:12.5px;"><strong>${escapeHtml(f.name)}</strong> <span class="muted">(${escapeHtml(String(f.modifiedTime || '').slice(0, 16).replace('T', ' '))})</span></span>
+                        <button type="button" class="emerald" data-restore-drive-id="${escapeHtml(f.id)}" data-restore-drive-name="${escapeHtml(f.name)}">1-Tap Restore</button>
+                      </div>
+                    `).join('')}
+                  </div>
+                ` : ''}
+              </div>
+            </div>
+            <div id="sheetsBackupNotice" class="alert-banner" role="alert" style="display:none;"></div>
+          `;
+          return drawerHtml('hmc-sheets-backup', '📊 Google Sheets 2-Way Closeout Workbook (ext. 1212) &amp; 💾 .fahbackup Drive / Local Restore', `<span class="pill good">Sheets + .fahbackup</span>`, sheetsAndBackupBody);
+        })()}
         ${drawerHtml('hmc-facility', '🏛️ Facility, Range &amp; Non-Council COI Reservation Packet (Cole ext. 1218 &amp; Abby ext. 1233)', `<span class="pill good">${facilityRequests.length} Packet(s)</span>`, facilityCoiBody)}
         ${drawerHtml('hmc-gmail', '✉️ 1-Click Pre-Addressed Gmail &amp; Printable PDF Briefs (Abby, Cole, Victoria, Rimby)', `<span class="pill">4 Key Partners</span>`, gmailCommsBody)}
         ${drawerHtml('hmc-proc', '🏅 Scout Shop Procurement (ext. 1210) &amp; Accounting Closeout Ledger (ext. 1212)', `<span class="pill good">$${totalReceipts.toFixed(2)} Receipts</span>`, procLedgerBody)}
@@ -3327,36 +3566,262 @@ function render() {
       </div>
     `;
 
+    const openWorkspaceConfirm = ({ title, summary, confirmLabel, onConfirm }) => {
+      const wsDialog = document.getElementById('workspaceConfirmDialog');
+      document.getElementById('wsConfirmTitle').textContent = title;
+      document.getElementById('wsConfirmSummary').textContent = summary;
+      document.getElementById('wsConfirmBtn').textContent = confirmLabel;
+      document.getElementById('wsCancelTopBtn').onclick = () => wsDialog.close();
+      document.getElementById('wsCancelBtn').onclick = () => wsDialog.close();
+      document.getElementById('wsConfirmBtn').onclick = async () => {
+        wsDialog.close();
+        await onConfirm();
+      };
+      wsDialog.showModal();
+    };
+
+    const setSheetsBackupNotice = (htmlOrText, isHtml = false) => {
+      const el = document.getElementById('sheetsBackupNotice');
+      if (!el) return;
+      el.style.display = 'flex';
+      if (isHtml) el.innerHTML = htmlOrText;
+      else el.textContent = htmlOrText;
+    };
+
+    const dlCsvBtn = document.getElementById('downloadCloseoutCsvBtn');
+    if (dlCsvBtn) {
+      dlCsvBtn.onclick = () => {
+        const csv = V700.buildWebCloseoutCsvBundle(appState);
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `frontier-financial-closeout-${new Date().toISOString().slice(0, 10)}.csv`;
+        a.click();
+        URL.revokeObjectURL(url);
+        showBanner('Downloaded financial & turnout closeout CSV workbook ✓');
+      };
+    }
+
+    const pubSheetBtn = document.getElementById('publishCloseoutSheetBtn');
+    if (pubSheetBtn) {
+      pubSheetBtn.onclick = () => {
+        const sheetTitle = `Frontier District Financial & Turnout Closeout (${yr})`;
+        const evCnt = (appState.activities || []).length;
+        const recCnt = ledger.length;
+        const procCnt = procItems.length;
+        openWorkspaceConfirm({
+          title: '📊 Confirm Google Sheets Workbook Creation',
+          summary: `Create a new 3-tab Google Sheet titled "${sheetTitle}" in your Google Drive writing ${evCnt} event budget row(s), ${recCnt} itemized receipt(s), and ${procCnt} Scout Shop procurement item(s) with live net-surplus formulas for Linda Preston (ext. 1212).`,
+          confirmLabel: `Confirm & Create Google Sheet`,
+          onConfirm: async () => {
+            setSheetsBackupNotice('Authorizing Google Sheets & creating 3-tab closeout workbook...');
+            try {
+              const res = await V700.publishFinancialCloseoutGoogleSheet(mapsServerConfig?.googleClientId || '', sheetTitle, appState);
+              ensureSignedInAndSave((st) => {
+                st.lastCloseoutSpreadsheetId = res.spreadsheetId;
+                st.lastCloseoutSpreadsheetUrl = res.spreadsheetUrl;
+              });
+              setSheetsBackupNotice(`<span><strong>3-Tab Financial Workbook Created in Google Sheets ✓</strong></span><a class="btn-link primary" href="${escapeHtml(res.spreadsheetUrl)}" target="_blank" rel="noopener noreferrer">Open Google Sheet</a>`, true);
+            } catch (err) {
+              const msg = String(err?.message || err);
+              if (msg.includes('GOOGLE_CLIENT_ID_MISSING')) {
+                const csv = V700.buildWebCloseoutCsvBundle(appState);
+                await navigator.clipboard.writeText(csv).catch(() => {});
+                setSheetsBackupNotice(`<span><strong>Closeout CSV copied to clipboard!</strong> Direct Google Sheets API creation requires an OAuth Web Client ID (<code>GOOGLE_CLIENT_ID</code>); click <strong>Download Closeout CSV</strong> or open a fresh Sheet:</span><a class="btn-link primary" href="https://sheets.new" target="_blank" rel="noopener noreferrer">Open sheets.new</a>`, true);
+              } else {
+                setSheetsBackupNotice(`Google Sheets API error: ${msg}`);
+              }
+            }
+          },
+        });
+      };
+    }
+
+    const pullSheetBtn = document.getElementById('pullCloseoutSheetBtn');
+    if (pullSheetBtn) {
+      pullSheetBtn.onclick = () => {
+        const rawTarget = document.getElementById('pullSheetUrlInput')?.value.trim() || '';
+        if (!rawTarget) {
+          setSheetsBackupNotice('Paste a Google Sheet URL or Spreadsheet ID first.');
+          return;
+        }
+        openWorkspaceConfirm({
+          title: '📊 Confirm Two-Way Pull from Google Sheet',
+          summary: `Read actual Fee/Scout, Checked-In Youth/Adults, Income, and Expenses from "${rawTarget}" and update matching events in your Frontier Activities Hub workspace?`,
+          confirmLabel: 'Confirm & Pull Actuals',
+          onConfirm: async () => {
+            setSheetsBackupNotice('Reading first tab from Google Sheets...');
+            try {
+              const patches = await V700.pullFinancialActualsFromGoogleSheet(mapsServerConfig?.googleClientId || '', rawTarget);
+              let applied = 0;
+              ensureSignedInAndSave((st) => {
+                (st.activities || []).forEach((act) => {
+                  const p = patches.find((x) => (x.id && x.id === act.id) || (x.title && x.title.toLowerCase() === String(act.title || '').toLowerCase()));
+                  if (!p) return;
+                  if (p.feePerYouth !== null) act.feePerYouth = p.feePerYouth;
+                  if (p.checkedInYouth !== null) act.checkedInYouth = Math.max(0, Math.round(p.checkedInYouth));
+                  if (p.checkedInAdults !== null) act.checkedInAdults = Math.max(0, Math.round(p.checkedInAdults));
+                  if (p.budgetIncome !== null) act.budgetIncome = p.budgetIncome;
+                  if (p.budgetExpenses !== null) act.budgetExpenses = p.budgetExpenses;
+                  applied += 1;
+                });
+              });
+              setSheetsBackupNotice(`Reconciled ${applied} event(s) from Google Sheets ✓`);
+            } catch (err) {
+              setSheetsBackupNotice(`Google Sheets read notice: ${String(err?.message || err)}`);
+            }
+          },
+        });
+      };
+    }
+
+    const dlFahBtn = document.getElementById('downloadFahBackupBtn');
+    if (dlFahBtn) {
+      dlFahBtn.onclick = () => {
+        const json = V700.encodeWebFahBackupBundle(appState, '9.0.0');
+        const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `frontier-activities-${new Date().toISOString().slice(0, 10)}.fahbackup`;
+        a.click();
+        URL.revokeObjectURL(url);
+        showBanner('Downloaded .fahbackup full-workspace snapshot ✓');
+      };
+    }
+
+    const upFahDriveBtn = document.getElementById('uploadFahBackupDriveBtn');
+    if (upFahDriveBtn) {
+      upFahDriveBtn.onclick = () => {
+        const fileName = `frontier-activities-${new Date().toISOString().slice(0, 10)}.fahbackup`;
+        openWorkspaceConfirm({
+          title: '☁️ Confirm Google Drive .fahbackup Upload',
+          summary: `Upload full-workspace snapshot "${fileName}" (${(appState.activities || []).length} event(s), ${ledger.length} receipt(s), ${(appState.customCompetitions || []).length} scorecard(s)) to your Google Drive?`,
+          confirmLabel: 'Confirm & Save to Google Drive',
+          onConfirm: async () => {
+            setSheetsBackupNotice('Uploading .fahbackup snapshot to Google Drive...');
+            try {
+              const bundle = V700.encodeWebFahBackupBundle(appState, '9.0.0');
+              const uploaded = await V700.uploadFahBackupToGoogleDrive(mapsServerConfig?.googleClientId || '', fileName, bundle);
+              setSheetsBackupNotice(
+                uploaded?.webViewLink
+                  ? `<span><strong>Saved ${escapeHtml(fileName)} to Google Drive ✓</strong></span><a class="btn-link primary" href="${escapeHtml(uploaded.webViewLink)}" target="_blank" rel="noopener noreferrer">View in Drive</a>`
+                  : `Saved ${fileName} to Google Drive ✓`,
+                Boolean(uploaded?.webViewLink)
+              );
+            } catch (err) {
+              setSheetsBackupNotice(`Google Drive backup notice: ${String(err?.message || err)}`);
+            }
+          },
+        });
+      };
+    }
+
+    const listFahDriveBtn = document.getElementById('listFahBackupsDriveBtn');
+    if (listFahDriveBtn) {
+      listFahDriveBtn.onclick = async () => {
+        setSheetsBackupNotice('Listing app-created .fahbackup snapshots from Google Drive...');
+        try {
+          window.__fahDriveBackupFiles = await V700.listFahBackupsInGoogleDrive(mapsServerConfig?.googleClientId || '');
+          openDrawers.add('hmc-sheets-backup');
+          render();
+          setSheetsBackupNotice(
+            window.__fahDriveBackupFiles.length
+              ? `Found ${window.__fahDriveBackupFiles.length} .fahbackup snapshot(s) in Google Drive.`
+              : 'No app-created .fahbackup snapshots found in Google Drive yet — click Save .fahbackup to Drive first.'
+          );
+        } catch (err) {
+          setSheetsBackupNotice(`Google Drive list notice: ${String(err?.message || err)}`);
+        }
+      };
+    }
+
+    canvas.querySelectorAll('[data-restore-drive-id]').forEach((btn) => {
+      btn.onclick = () => {
+        const fid = btn.dataset.restoreDriveId;
+        const fname = btn.dataset.restoreDriveName || 'Drive .fahbackup';
+        openWorkspaceConfirm({
+          title: '♻️ Confirm 1-Tap Restore from Google Drive',
+          summary: `Download "${fname}" from Google Drive and overwrite your current workspace state?`,
+          confirmLabel: 'Confirm & Restore Workspace',
+          onConfirm: async () => {
+            setSheetsBackupNotice(`Downloading ${fname} from Google Drive...`);
+            try {
+              const raw = await V700.downloadFahBackupFromGoogleDrive(mapsServerConfig?.googleClientId || '', fid);
+              const summary = V700.inspectAndDecodeWebFahBackup(raw);
+              if (!summary.isValid || !summary.restoredState) {
+                setSheetsBackupNotice('Selected Drive file is not a valid .fahbackup snapshot.');
+                return;
+              }
+              ensureSignedInAndSave((st) => {
+                Object.keys(st).forEach((k) => delete st[k]);
+                Object.assign(st, summary.restoredState);
+              });
+              showBanner(`Restored ${fname} (${summary.activityCount} events, ${summary.receiptCount} receipts) ✓`);
+            } catch (err) {
+              setSheetsBackupNotice(`Google Drive restore notice: ${String(err?.message || err)}`);
+            }
+          },
+        });
+      };
+    });
+
+    const localRestoreInp = document.getElementById('restoreLocalFahBackupInput');
+    if (localRestoreInp) {
+      localRestoreInp.onchange = async (ev) => {
+        const file = ev.target?.files?.[0];
+        if (!file) return;
+        const raw = await file.text();
+        ev.target.value = '';
+        const summary = V700.inspectAndDecodeWebFahBackup(raw);
+        if (!summary.isValid || !summary.restoredState) {
+          setSheetsBackupNotice('Invalid .fahbackup or JSON snapshot file.');
+          return;
+        }
+        openWorkspaceConfirm({
+          title: '♻️ Confirm 1-Tap Local .fahbackup Restore',
+          summary: `Restore "${file.name}" (${summary.activityCount} event(s), ${summary.unitCount} unit(s), ${summary.receiptCount} receipt(s), ${summary.customCompCount} custom scorecard(s)) into your workspace?`,
+          confirmLabel: `Confirm & Restore ${summary.activityCount} Event(s)`,
+          onConfirm: async () => {
+            ensureSignedInAndSave((st) => {
+              Object.keys(st).forEach((k) => delete st[k]);
+              Object.assign(st, summary.restoredState);
+            });
+            showBanner(`Restored ${file.name} (${summary.activityCount} events) ✓`);
+          },
+        });
+      };
+    }
+
     const wsPubBtn = document.getElementById('publishWorkspaceDocBtn');
     if (wsPubBtn) {
       wsPubBtn.onclick = () => {
-        const wsDialog = document.getElementById('workspaceConfirmDialog');
         const docTitle = `Frontier District Master Council & Roundtable Binder (${yr})`;
         const binderPayload = buildMasterBinderText();
-        document.getElementById('wsConfirmSummary').textContent =
-          `Create a new Google Doc titled "${docTitle}" in your Google Drive containing all 5 sections: (1) Abby Rose Wertman's DE Setup Sheet, (2) Station Rotation & Scoring Summary, (3) Andrew Clifford Heizmann's SAFE & YPT Readiness, (4) Andrew Rimby's 2nd-Wed Roundtable Packet, and (5) Linda Preston's Accounting Closeout Ledger ($${totalReceipts.toFixed(2)}).`;
-        document.getElementById('wsCancelTopBtn').onclick = () => wsDialog.close();
-        document.getElementById('wsCancelBtn').onclick = () => wsDialog.close();
-        document.getElementById('wsConfirmBtn').onclick = async () => {
-          wsDialog.close();
-          const noticeEl = document.getElementById('wsResultNotice');
-          if (!noticeEl) return;
-          noticeEl.style.display = 'flex';
-          noticeEl.textContent = 'Authorizing with Google Identity Services & publishing Google Doc...';
-          try {
-            const docUrl = await V700.createMasterBinderGoogleDoc(mapsServerConfig?.googleClientId || '', docTitle, binderPayload);
-            noticeEl.innerHTML = `<span><strong>Master Binder Created in Google Docs ✓</strong></span><a class="btn-link primary" href="${escapeHtml(docUrl)}" target="_blank" rel="noopener noreferrer">Open Google Doc</a>`;
-          } catch (err) {
-            const msg = String(err?.message || err);
-            if (msg.includes('GOOGLE_CLIENT_ID_MISSING')) {
-              await navigator.clipboard.writeText(binderPayload).catch(() => {});
-              noticeEl.innerHTML = `<span><strong>Master Binder copied to clipboard!</strong> Direct Google Docs API creation requires an OAuth Web Client ID (<code>GOOGLE_CLIENT_ID</code>); click to paste straight into a fresh Google Doc:</span><a class="btn-link primary" href="https://docs.new" target="_blank" rel="noopener noreferrer">Open docs.new</a>`;
-            } else {
-              noticeEl.textContent = `Google Workspace API notice: ${msg}`;
+        openWorkspaceConfirm({
+          title: 'Confirm Google Workspace Binder Publication',
+          summary: `Create a new Google Doc titled "${docTitle}" in your Google Drive containing all 5 sections: (1) Abby Rose Wertman's DE Setup Sheet, (2) Station Rotation & Scoring Summary, (3) Andrew Clifford Heizmann's SAFE & YPT Readiness, (4) Andrew Rimby's 2nd-Wed Roundtable Packet, and (5) Linda Preston's Accounting Closeout Ledger ($${totalReceipts.toFixed(2)}).`,
+          confirmLabel: 'Confirm & Create in Google Docs / Drive',
+          onConfirm: async () => {
+            const noticeEl = document.getElementById('wsResultNotice');
+            if (!noticeEl) return;
+            noticeEl.style.display = 'flex';
+            noticeEl.textContent = 'Authorizing with Google Identity Services & publishing Google Doc...';
+            try {
+              const docUrl = await V700.createMasterBinderGoogleDoc(mapsServerConfig?.googleClientId || '', docTitle, binderPayload);
+              noticeEl.innerHTML = `<span><strong>Master Binder Created in Google Docs ✓</strong></span><a class="btn-link primary" href="${escapeHtml(docUrl)}" target="_blank" rel="noopener noreferrer">Open Google Doc</a>`;
+            } catch (err) {
+              const msg = String(err?.message || err);
+              if (msg.includes('GOOGLE_CLIENT_ID_MISSING')) {
+                await navigator.clipboard.writeText(binderPayload).catch(() => {});
+                noticeEl.innerHTML = `<span><strong>Master Binder copied to clipboard!</strong> Direct Google Docs API creation requires an OAuth Web Client ID (<code>GOOGLE_CLIENT_ID</code>); click to paste straight into a fresh Google Doc:</span><a class="btn-link primary" href="https://docs.new" target="_blank" rel="noopener noreferrer">Open docs.new</a>`;
+              } else {
+                noticeEl.textContent = `Google Workspace API notice: ${msg}`;
+              }
             }
-          }
-        };
-        wsDialog.showModal();
+          },
+        });
       };
     }
 
@@ -4498,6 +4963,156 @@ function render() {
       });
     };
   });
+
+  // v9.0.0 Wave 1: Live NWS Venue Weather, What-If Sliders, Run-of-Show & Roundtable Mode 6
+  canvas.querySelectorAll('[data-nws-act-sel]').forEach((sel) => {
+    sel.onchange = () => {
+      window[`__fahNwsAct_${sel.dataset.nwsActSel}`] = sel.value;
+      render();
+    };
+  });
+
+  canvas.querySelectorAll('[data-fetch-nws]').forEach((btn) => {
+    btn.onclick = async () => {
+      const lat = Number(btn.dataset.nwsLat);
+      const lon = Number(btn.dataset.nwsLon);
+      const lbl = btn.dataset.nwsLabel || 'Frontier Venue';
+      btn.disabled = true;
+      btn.textContent = 'Syncing NWS...';
+      try {
+        const wx = await V700.fetchWebNwsVenueWeather(lat, lon, lbl, { forceRefresh: true });
+        render();
+        if (wx.recommendThirtyMinHold) {
+          showBanner(`⚡ NWS Severe Weather Alert at ${lbl}: ${wx.activeAlert || wx.shortForecast} — 30m GTSS Hold Recommended!`, true);
+        } else {
+          showBanner(`Live NWS ${lbl}: ${wx.temperatureF}°F • ${wx.shortForecast}`);
+        }
+      } catch (err) {
+        btn.disabled = false;
+        btn.textContent = '↻ Retry NWS';
+        showBanner(`NWS api.weather.gov unavailable right now (${String(err?.message || err)})`, true);
+      }
+    };
+  });
+
+  canvas.querySelectorAll('[data-start-gtss-hold]').forEach((btn) => {
+    btn.onclick = () => {
+      ensureSignedInAndSave((st) => {
+        st.derbyAndCheckIn = st.derbyAndCheckIn || {};
+        st.derbyAndCheckIn.lastWeatherHoldEpochMs = Date.now();
+      });
+      speakBrowserPa('Attention all Frontier District stations: Thirty-minute Guide to Safe Scouting severe weather hold is now active. Move all youth and staff to designated storm shelters immediately.');
+      showBanner('⚡ Started 30m GTSS Severe Weather Hold');
+    };
+  });
+
+  const updateSimCache = (actId, field, val) => {
+    window.__fahSimState = window.__fahSimState || {};
+    window.__fahSimState[actId] = { ...(window.__fahSimState[actId] || {}), [field]: val };
+    openDrawers.add(`sim-${actId}`);
+    render();
+  };
+
+  canvas.querySelectorAll('[data-sim-youth]').forEach((inp) => {
+    inp.onchange = () => updateSimCache(inp.dataset.simYouth, 'youth', Number(inp.value) || 40);
+  });
+  canvas.querySelectorAll('[data-sim-rain]').forEach((inp) => {
+    inp.onchange = () => updateSimCache(inp.dataset.simRain, 'rainPct', Number(inp.value) || 70);
+  });
+  canvas.querySelectorAll('[data-sim-fee]').forEach((inp) => {
+    inp.onchange = () => updateSimCache(inp.dataset.simFee, 'fee', Number(inp.value) || 0);
+  });
+
+  canvas.querySelectorAll('[data-fixed-act]').forEach((inp) => {
+    inp.onchange = () => {
+      const id = inp.dataset.fixedAct;
+      openDrawers.add(`sim-${id}`);
+      ensureSignedInAndSave((st) => {
+        const act = (st.activities || []).find((a) => a.id === id);
+        if (act) act.fixedCostEstimate = Math.max(0, Number(inp.value) || 0);
+      });
+    };
+  });
+  canvas.querySelectorAll('[data-var-act]').forEach((inp) => {
+    inp.onchange = () => {
+      const id = inp.dataset.varAct;
+      openDrawers.add(`sim-${id}`);
+      ensureSignedInAndSave((st) => {
+        const act = (st.activities || []).find((a) => a.id === id);
+        if (act) act.perScoutVariableCost = Math.max(0, Number(inp.value) || 0);
+      });
+    };
+  });
+  canvas.querySelectorAll('[data-regurl-act]').forEach((inp) => {
+    inp.onchange = () => {
+      const id = inp.dataset.regurlAct;
+      openDrawers.add(`sim-${id}`);
+      ensureSignedInAndSave((st) => {
+        const act = (st.activities || []).find((a) => a.id === id);
+        if (act) act.registrationUrl = inp.value.trim();
+      });
+    };
+  });
+
+  canvas.querySelectorAll('[data-lock-sim-fee]').forEach((btn) => {
+    btn.onclick = () => {
+      const id = btn.dataset.lockSimFee;
+      const feeVal = Math.max(0, Number(btn.dataset.feeVal) || 0);
+      const youthVal = Math.max(5, Math.round(Number(btn.dataset.youthVal) || 40));
+      openDrawers.add(`sim-${id}`);
+      if (window.__fahSimState?.[id]) {
+        window.__fahSimState[id].fee = feeVal;
+        window.__fahSimState[id].youth = youthVal;
+      }
+      ensureSignedInAndSave((st) => {
+        const act = (st.activities || []).find((a) => a.id === id);
+        if (act) {
+          act.feePerYouth = feeVal;
+          act.expectedYouthForBudget = youthVal;
+        }
+      });
+      showBanner(`Locked $${feeVal.toFixed(2)}/Scout @ ${youthVal} youth basis ✓`);
+    };
+  });
+
+  canvas.querySelectorAll('[data-toggle-ros]').forEach((btn) => {
+    btn.onclick = () => {
+      const blockId = btn.dataset.toggleRos;
+      const actId = btn.dataset.rosAct;
+      openDrawers.add(`sim-${actId}`);
+      ensureSignedInAndSave((st) => {
+        const act = (st.activities || []).find((a) => a.id === actId);
+        if (!act || !Array.isArray(act.runOfShow)) return;
+        act.runOfShow = act.runOfShow.map((r) => (r.id === blockId ? { ...r, done: !r.done } : r));
+      });
+    };
+  });
+
+  canvas.querySelectorAll('[data-open-rt-slide]').forEach((btn) => {
+    btn.onclick = () => {
+      gymTvMode = 'ROUNDTABLE';
+      gymTvActive = true;
+      render();
+    };
+  });
+
+  onId('webBrowserAlertSweepBtn', async () => {
+    const alerts = V700.evaluateWebProactiveAlerts(appState);
+    if (!alerts.length) {
+      showBanner('✅ Zero overdue gear loans and zero urgent milestone gates in the next 21 days!');
+      return;
+    }
+    const top = alerts[0];
+    if ('Notification' in window) {
+      const perm = Notification.permission === 'granted'
+        ? 'granted'
+        : await Notification.requestPermission().catch(() => 'denied');
+      if (perm === 'granted') {
+        new Notification(top.title, { body: `${top.detail} (${alerts.length} total active alert(s))` });
+      }
+    }
+    showBanner(`${top.title} — ${top.detail} (${alerts.length} active alert(s))`);
+  });
 }
 
 // Wire top navigation and CSV dialog
@@ -4512,6 +5127,15 @@ document.getElementById('gymTvBtn').onclick = () => {
   gymTvActive = !gymTvActive;
   render();
 };
+
+const rtSlideTopBtn = document.getElementById('rtSlideTopBtn');
+if (rtSlideTopBtn) {
+  rtSlideTopBtn.onclick = () => {
+    gymTvMode = 'ROUNDTABLE';
+    gymTvActive = true;
+    render();
+  };
+}
 
 document.getElementById('authBtn').onclick = async () => {
   if (!auth) return;

@@ -325,6 +325,7 @@ export function applyUnitSubmissionToState(st, sub, targetActivityId) {
 
 export const WORKSPACE_SCOPES = [
   'https://www.googleapis.com/auth/documents',
+  'https://www.googleapis.com/auth/spreadsheets',
   'https://www.googleapis.com/auth/drive.file',
   'https://www.googleapis.com/auth/calendar.events',
   'https://www.googleapis.com/auth/calendar.calendarlist.readonly',
@@ -1399,4 +1400,832 @@ export function buildWebChairAudioBriefing(st = {}, rt = { nextDate: '', daysUnt
   }
   return parts.join(' ');
 }
+
+// =========================================================================
+// 7. v9.0.0 WAVE 1 WEB HQ ENGINE
+//    (Live NWS Weather • What-If Break-Even • Proactive Alerts •
+//     Google Sheets 2-Way Closeout • .fahbackup Drive & Local Snapshot)
+// =========================================================================
+
+export const FAH_BACKUP_FORMAT_V9 = 'FRONTIER_ACTIVITIES_HUB_BACKUP_V9';
+const nwsMemoryCache = new Map();
+
+export function computeWebWindChillF(tempF, windMph) {
+  const t = Number(tempF) || 0;
+  const w = Number(windMph) || 0;
+  if (t > 50 || w <= 3) return Math.round(t);
+  const p = Math.pow(w, 0.16);
+  return Math.round(35.74 + 0.6215 * t - 35.75 * p + 0.4275 * t * p);
+}
+
+export function computeWebHeatIndexF(tempF, rhPct = 50) {
+  const t = Number(tempF) || 0;
+  const r = Math.min(100, Math.max(0, Number(rhPct) || 50));
+  if (t < 80) return Math.round(t);
+  const simple = 0.5 * (t + 61 + (t - 68) * 1.2 + r * 0.094);
+  const avg = (simple + t) / 2;
+  if (avg < 80) return Math.round(avg);
+  let hi = -42.379 +
+    2.04901523 * t +
+    10.14333127 * r -
+    0.22475541 * t * r -
+    0.00683783 * t * t -
+    0.05481717 * r * r +
+    0.00122874 * t * t * r +
+    0.00085282 * t * r * r -
+    0.00000199 * t * t * r * r;
+  if (r < 13 && t >= 80 && t <= 112) {
+    hi -= ((13 - r) / 4) * Math.sqrt((17 - Math.abs(t - 95)) / 17);
+  } else if (r > 85 && t >= 80 && t <= 87) {
+    hi += ((r - 85) / 10) * ((87 - t) / 5);
+  }
+  return Math.max(Math.round(t), Math.round(hi));
+}
+
+export function resolveWebEventVenueLocation(activity = null, venueDirectory = []) {
+  const venues = Array.isArray(venueDirectory) ? venueDirectory : [];
+  if (activity) {
+    const vText = String(activity.venue || '').trim();
+    const matchedPin = venues.find((v) => {
+      const vn = String(v.name || v.venueName || '').trim();
+      return vn && vText && (vText.toLowerCase().includes(vn.toLowerCase()) || vn.toLowerCase().includes(vText.toLowerCase()));
+    });
+    const pLat = Number(matchedPin?.lat ?? matchedPin?.latitude);
+    const pLon = Number(matchedPin?.lon ?? matchedPin?.lng ?? matchedPin?.longitude);
+    if (matchedPin && Number.isFinite(pLat) && Number.isFinite(pLon) && pLat !== 0 && pLon !== 0) {
+      return {
+        shortName: String(matchedPin.name || matchedPin.venueName || vText || activity.title).slice(0, 32),
+        lat: pLat,
+        lon: pLon,
+      };
+    }
+    const coordMatch = vText.match(/(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})/);
+    if (coordMatch) {
+      return {
+        shortName: (vText.split('(')[0].trim() || activity.title).slice(0, 32),
+        lat: Number(coordMatch[1]),
+        lon: Number(coordMatch[2]),
+      };
+    }
+    const hay = `${vText} ${activity.title || ''}`.toLowerCase();
+    if (hay.includes('hmsr') || hay.includes('hawk mountain scout') || hay.includes('camporee') || hay.includes('schuylkill')) {
+      return { shortName: (vText || 'HMSR Camp').slice(0, 32), lat: 40.6350, lon: -76.0280 };
+    }
+    if (hay.includes('beaver') || hay.includes('5027') || hay.includes('service center') || hay.includes('reading')) {
+      return { shortName: (vText || 'Beaver Service Center').slice(0, 32), lat: 40.4085, lon: -75.9515 };
+    }
+    if (vText) {
+      return { shortName: vText.slice(0, 32), lat: 40.3621, lon: -75.7457 };
+    }
+  }
+  return { shortName: 'Frontier · Oley', lat: 40.3621, lon: -75.7457 };
+}
+
+export function evaluateWebGtssWeatherSafety({
+  venueLabel = 'Frontier Venue',
+  lat = 40.3621,
+  lon = -75.7457,
+  temperatureF = 62,
+  relativeHumidityPct = 50,
+  windSpeedMph = 5,
+  windLabel = '5 mph',
+  precipChancePct = 0,
+  shortForecast = 'Clear',
+  activeAlert = '',
+} = {}) {
+  const wc = computeWebWindChillF(temperatureF, windSpeedMph);
+  const hi = computeWebHeatIndexF(temperatureF, relativeHumidityPct);
+  const combined = `${activeAlert || ''} ${shortForecast || ''}`.toLowerCase();
+  const hasLightning = ['thunder', 'lightning', 'tornado', 'severe thunderstorm', 'squall', 'flash flood warning']
+    .some((k) => combined.includes(k));
+
+  let severity = 'ALL_CLEAR';
+  let gtssGuidance = '✅ GTSS Weather Clear: Normal outdoor station operations.';
+  let recommendThirtyMinHold = false;
+
+  if (hasLightning) {
+    severity = 'HOLD_RECOMMENDED';
+    recommendThirtyMinHold = true;
+    gtssGuidance = '⚡ GTSS Lightning / Severe Storm Rule: Suspend outdoor ranges & fields immediately and start a 30-minute Weather Hold until 30 min after last thunder/lightning.';
+  } else if (activeAlert) {
+    severity = 'CAUTION';
+    gtssGuidance = `⚠️ Active NWS Alert (${activeAlert}): Brief station leads on Ch 1 HQ and verify shelter readiness.`;
+  } else if (wc <= 15) {
+    severity = 'CAUTION';
+    gtssGuidance = `🥶 GTSS Cold-Weather Advisory (Wind Chill ${wc}°F): Enforce warming-station cycles, dry-layer checks & hot hydration.`;
+  } else if (hi >= 95) {
+    severity = 'CAUTION';
+    gtssGuidance = `🌡️ GTSS Heat-Index Advisory (Feels ${hi}°F): Mandate 20-min shaded water breaks & alert Ch 3 Medical.`;
+  } else if (windSpeedMph >= 25) {
+    severity = 'CAUTION';
+    gtssGuidance = `💨 High-Wind Caution (${windSpeedMph} mph): Secure EZ-Up canopies, rocket zones & range target frames.`;
+  }
+
+  return {
+    venueLabel,
+    lat,
+    lon,
+    temperatureF,
+    relativeHumidityPct,
+    windSpeedMph,
+    windLabel,
+    windChillF: wc,
+    heatIndexF: hi,
+    precipChancePct,
+    shortForecast,
+    activeAlert: activeAlert || '',
+    severity,
+    gtssGuidance,
+    recommendThirtyMinHold,
+  };
+}
+
+export async function fetchWebNwsVenueWeather(lat, lon, venueLabel = 'Frontier Venue', { forceRefresh = false } = {}) {
+  const key = `${Number(lat).toFixed(3)},${Number(lon).toFixed(3)}`;
+  if (!forceRefresh && nwsMemoryCache.has(key)) {
+    return { ...nwsMemoryCache.get(key), venueLabel };
+  }
+  const coord = `${Number(lat).toFixed(4)},${Number(lon).toFixed(4)}`;
+  const headers = { Accept: 'application/geo+json' };
+  const ptRes = await fetch(`https://api.weather.gov/points/${coord}`, { headers });
+  if (!ptRes.ok) throw new Error(`NWS points lookup HTTP ${ptRes.status}`);
+  const pt = await ptRes.json();
+  const fcUrl = pt?.properties?.forecastHourly || pt?.properties?.forecast;
+  if (!fcUrl) throw new Error('NWS forecast URL unavailable');
+  const fcRes = await fetch(fcUrl, { headers });
+  if (!fcRes.ok) throw new Error(`NWS forecast HTTP ${fcRes.status}`);
+  const fc = await fcRes.json();
+  const first = fc?.properties?.periods?.[0] || {};
+  const tempF = Number(first.temperature ?? 62);
+  const rhPct = Number(first.relativeHumidity?.value ?? 50);
+  const precipPct = Number(first.probabilityOfPrecipitation?.value ?? 0);
+  const windStr = String(first.windSpeed || '5 mph');
+  const windDir = String(first.windDirection || '');
+  const windNums = Array.from(windStr.matchAll(/\d+/g)).map((m) => Number(m[0]));
+  const windMph = windNums.length ? Math.max(...windNums) : 5;
+  let activeAlert = '';
+  try {
+    const alRes = await fetch(`https://api.weather.gov/alerts/active?point=${coord}`, { headers });
+    if (alRes.ok) {
+      const al = await alRes.json();
+      activeAlert = String(al?.features?.[0]?.properties?.event || '').trim();
+    }
+  } catch {
+    activeAlert = '';
+  }
+  const assessed = evaluateWebGtssWeatherSafety({
+    venueLabel,
+    lat: Number(lat),
+    lon: Number(lon),
+    temperatureF: tempF,
+    relativeHumidityPct: rhPct,
+    windSpeedMph: windMph,
+    windLabel: `${windStr} ${windDir}`.trim(),
+    precipChancePct: precipPct,
+    shortForecast: String(first.shortForecast || 'Clear'),
+    activeAlert,
+  });
+  nwsMemoryCache.set(key, assessed);
+  return assessed;
+}
+
+export function getCachedWebNwsVenueWeather(lat, lon, venueLabel = 'Frontier Venue') {
+  const key = `${Number(lat).toFixed(3)},${Number(lon).toFixed(3)}`;
+  return nwsMemoryCache.has(key) ? { ...nwsMemoryCache.get(key), venueLabel } : null;
+}
+
+export function simulateWebWhatIfTurnout({
+  fixedCost = 0,
+  variablePerScout = 0,
+  simulatedYouth = 45,
+  rainTurnoutPct = 70,
+  candidateFeePerYouth = null,
+} = {}) {
+  const safeFixed = Math.max(0, Number(fixedCost) || 0);
+  const safeVar = Math.max(0, Number(variablePerScout) || 0);
+  const youth = Math.min(1000, Math.max(1, Math.round(Number(simulatedYouth) || 45)));
+  const rainPct = Math.min(100, Math.max(25, Math.round(Number(rainTurnoutPct) || 70)));
+  const rainYouth = Math.max(1, Math.round((youth * rainPct) / 100));
+
+  const totalCostAtSimulated = safeFixed + safeVar * youth;
+  const exactBreakEvenAtSimulated = totalCostAtSimulated / youth;
+  const totalCostAtRain = safeFixed + safeVar * rainYouth;
+  const rainSafeRecommendedFee = Math.ceil((totalCostAtRain / rainYouth) * 1.05);
+
+  const fee = candidateFeePerYouth !== null && candidateFeePerYouth !== undefined
+    ? Math.max(0, Number(candidateFeePerYouth) || 0)
+    : Math.ceil(exactBreakEvenAtSimulated * 1.10);
+
+  const revenueAtSimulated = fee * youth;
+  const netAtSimulated = revenueAtSimulated - totalCostAtSimulated;
+  const revenueAtRain = fee * rainYouth;
+  const netAtRain = revenueAtRain - totalCostAtRain;
+  const margin = fee - safeVar;
+  const minYouthToBreakEvenAtFee = safeFixed <= 0
+    ? (fee >= safeVar ? 1 : null)
+    : (margin <= 0 ? null : Math.max(1, Math.ceil(safeFixed / margin)));
+
+  return {
+    simulatedYouth: youth,
+    rainTurnoutPct: rainPct,
+    rainYouth,
+    candidateFeePerYouth: fee,
+    fixedCost: safeFixed,
+    variablePerScout: safeVar,
+    exactBreakEvenAtSimulated,
+    rainSafeRecommendedFee,
+    totalCostAtSimulated,
+    revenueAtSimulated,
+    netAtSimulated,
+    totalCostAtRain,
+    revenueAtRain,
+    netAtRain,
+    minYouthToBreakEvenAtFee,
+  };
+}
+
+export function evaluateWebProactiveAlerts(st = {}, todayIso = new Date().toISOString().slice(0, 10)) {
+  const todayMs = new Date(`${todayIso}T12:00:00`).getTime();
+  const alerts = [];
+
+  (st.gearLoans || []).filter((g) => !g.returnedDate && /^\d{4}-\d{2}-\d{2}$/.test(g.dueBackDate || '')).forEach((loan) => {
+    const dueMs = new Date(`${loan.dueBackDate}T12:00:00`).getTime();
+    const delta = Math.round((dueMs - todayMs) / 86400000);
+    if (delta <= 2) {
+      const lbl = delta < 0 ? `OVERDUE by ${-delta}d` : delta === 0 ? 'DUE BACK TODAY' : `Due in ${delta}d`;
+      alerts.push({
+        category: 'GEAR_OVERDUE',
+        daysDelta: delta,
+        title: `🧰 Gear Loan ${lbl}: ${loan.gearName}`,
+        detail: `Signed out to ${loan.borrowerUnit}${loan.borrowerContactName ? ` (${loan.borrowerContactName})` : ''} • Due ${loan.dueBackDate}`,
+      });
+    }
+  });
+
+  (st.activities || []).forEach((act) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(act.targetDate || '')) return;
+    const evMs = new Date(`${act.targetDate}T12:00:00`).getTime();
+    if (evMs < todayMs - 86400000) return;
+    const checklist = Array.isArray(act.checklist) ? act.checklist : [];
+    const pct = checklist.length ? checklist.filter((c) => c.done).length / checklist.length : 0;
+    const specs = [
+      [540, '-18m Date Lock', act.dateLockStatus === 'COUNCIL_LOCKED' || act.track === 'DAY_CAMP'],
+      [90, '-90d Venue & COI Request', Boolean(act.venue)],
+      [60, '-60d DE Registration Link Live', Boolean(act.registrationUrl)],
+      [45, '-45d Victoria Patch & RT Push', Boolean(act.promoStage && act.promoStage !== 'NOT_STARTED')],
+      [30, '-30d Trophy & Ribbon Cutoff', pct >= 0.5],
+      [14, '-14d Unit Headcount & Tote Check', pct >= 0.75],
+    ];
+    specs.forEach(([offsetDays, label, satisfied]) => {
+      if (satisfied) return;
+      const gateMs = evMs - offsetDays * 86400000;
+      const delta = Math.round((gateMs - todayMs) / 86400000);
+      if (delta >= -14 && delta <= 21) {
+        const dueIso = new Date(gateMs).toISOString().slice(0, 10);
+        const timing = delta < 0 ? `Past target by ${-delta}d` : delta === 0 ? 'Target TODAY' : `In ${delta}d (${dueIso})`;
+        alerts.push({
+          category: 'MILESTONE',
+          daysDelta: delta,
+          title: `📅 ${act.title} • ${label}`,
+          detail: timing,
+        });
+      }
+    });
+  });
+
+  return alerts.sort((a, b) => a.daysDelta - b.daysDelta);
+}
+
+export function encodeWebFahBackupBundle(st = {}, appVersion = '9.0.0') {
+  const nowMs = Date.now();
+  return JSON.stringify({
+    format: FAH_BACKUP_FORMAT_V9,
+    appVersion,
+    exportedAtIso: new Date(nowMs).toISOString(),
+    exportedAtEpochMs: nowMs,
+    counts: {
+      activities: (st.activities || []).length,
+      frontierUnits: (st.frontierUnits || []).length,
+      expenseLedger: (st.expenseLedger || []).length,
+      customCompetitions: (st.customCompetitions || []).length,
+      gearLoans: (st.gearLoans || []).length,
+    },
+    workspace: st,
+  }, null, 2);
+}
+
+export function inspectAndDecodeWebFahBackup(rawText = '') {
+  try {
+    const obj = JSON.parse(String(rawText || '').trim());
+    const isEnv = obj?.format === FAH_BACKUP_FORMAT_V9 && obj?.workspace && typeof obj.workspace === 'object';
+    const ws = isEnv ? obj.workspace : obj;
+    if (!ws || typeof ws !== 'object' || (!Array.isArray(ws.activities) && !ws.profile && !ws.selectedCycleYear)) {
+      return { isValid: false };
+    }
+    const { state: cleanWs } = migrateToUserOnlyV6(ws);
+    return {
+      isValid: true,
+      formatVersion: isEnv ? FAH_BACKUP_FORMAT_V9 : 'WORKSPACE_JSON_LEGACY',
+      exportedAtIso: obj.exportedAtIso || '',
+      appVersion: obj.appVersion || '8.x',
+      activityCount: (cleanWs.activities || []).length,
+      unitCount: (cleanWs.frontierUnits || []).length,
+      receiptCount: (cleanWs.expenseLedger || []).length,
+      customCompCount: (cleanWs.customCompetitions || []).length,
+      gearLoanCount: (cleanWs.gearLoans || []).length,
+      restoredState: cleanWs,
+    };
+  } catch {
+    return { isValid: false };
+  }
+}
+
+export async function uploadFahBackupToGoogleDrive(clientId, fileName, backupJsonStr) {
+  const token = await getWorkspaceAccessToken(clientId, { interactive: true });
+  const boundary = `fah_backup_${Date.now()}`;
+  const metadata = JSON.stringify({
+    name: fileName,
+    mimeType: 'application/json',
+    description: 'Frontier Activities Hub Full-Workspace Snapshot (.fahbackup)',
+  });
+  const body =
+    `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadata}\r\n` +
+    `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${backupJsonStr}\r\n` +
+    `--${boundary}--`;
+
+  const res = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,webViewLink', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': `multipart/related; boundary=${boundary}`,
+    },
+    body,
+  });
+  if (res.status === 401) {
+    clearWorkspaceAccessToken();
+    throw new Error('401 Unauthorized: Google Workspace session expired — please authorize again.');
+  }
+  if (!res.ok) {
+    throw new Error(`Google Drive upload (${res.status}): ${(await res.text()) || res.statusText}`);
+  }
+  return await res.json();
+}
+
+export async function listFahBackupsInGoogleDrive(clientId) {
+  const q = encodeURIComponent("name contains '.fahbackup' and trashed = false");
+  const data = await fetchWorkspaceApi(
+    `https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=modifiedTime%20desc&pageSize=10&fields=files(id,name,modifiedTime)`,
+    clientId
+  );
+  return Array.isArray(data?.files) ? data.files : [];
+}
+
+export async function downloadFahBackupFromGoogleDrive(clientId, fileId) {
+  const token = await getWorkspaceAccessToken(clientId, { interactive: true });
+  const res = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (res.status === 401) {
+    clearWorkspaceAccessToken();
+    throw new Error('401 Unauthorized: Google Workspace session expired — please authorize again.');
+  }
+  if (!res.ok) {
+    throw new Error(`Google Drive download (${res.status}): ${(await res.text()) || res.statusText}`);
+  }
+  return await res.text();
+}
+
+export function buildWebCloseoutCsvBundle(st = {}) {
+  const esc = (v) => {
+    const clean = String(v ?? '').replace(/[\r\n]+/g, ' ').trim();
+    return clean.includes(',') || clean.includes('"') ? `"${clean.replace(/"/g, '""')}"` : clean;
+  };
+  const lines = [
+    'SECTION,Event ID / Date,Event or Vendor,Track / Category,Youth Count,Adult Count,Fee Per Scout,Income,Expenses,Net Surplus,Status / Venue',
+  ];
+  (st.activities || []).forEach((a) => {
+    const sim = simulateWebWhatIfTurnout({
+      fixedCost: a.fixedCostEstimate,
+      variablePerScout: a.perScoutVariableCost,
+      simulatedYouth: (Number(a.checkedInYouth) || 0) > 0 ? a.checkedInYouth : (Number(a.expectedYouthForBudget) || 40),
+      candidateFeePerYouth: (Number(a.feePerYouth) || 0) > 0 ? a.feePerYouth : null,
+    });
+    const inc = (Number(a.budgetIncome) || 0) > 0 ? Number(a.budgetIncome) : sim.revenueAtSimulated;
+    const exp = (Number(a.budgetExpenses) || 0) > 0 ? Number(a.budgetExpenses) : sim.totalCostAtSimulated;
+    lines.push([
+      'EVENT_BUDGET',
+      esc(a.id),
+      esc(a.title),
+      esc(a.track),
+      Number(a.checkedInYouth) || 0,
+      Number(a.checkedInAdults) || 0,
+      (Number(a.feePerYouth) || 0).toFixed(2),
+      inc.toFixed(2),
+      exp.toFixed(2),
+      (inc - exp).toFixed(2),
+      esc(`${a.targetDate || a.cycleYear || ''} ${a.venue || ''}`.trim()),
+    ].join(','));
+  });
+  (st.expenseLedger || []).forEach((r) => {
+    const amt = Number(r.amount) || 0;
+    lines.push([
+      'ITEMIZED_RECEIPT',
+      esc(r.date || r.dateLabel || ''),
+      esc(r.description || r.vendorOrItem || ''),
+      esc(r.category || 'Supplies'),
+      '',
+      '',
+      '',
+      '0.00',
+      amt.toFixed(2),
+      (-amt).toFixed(2),
+      esc(r.reimbursed || r.submittedToCouncil ? 'Submitted / Reimbursed' : `Payee: ${r.payee || 'Pending'}`),
+    ].join(','));
+  });
+  return lines.join('\n');
+}
+
+export async function publishFinancialCloseoutGoogleSheet(clientId, sheetTitle, st = {}) {
+  const created = await fetchWorkspaceApi('https://sheets.googleapis.com/v4/spreadsheets', clientId, {
+    method: 'POST',
+    body: JSON.stringify({
+      properties: { title: sheetTitle },
+      sheets: [
+        { properties: { title: 'Event Budgets & Turnout' } },
+        { properties: { title: 'Receipts & Scout Shop' } },
+        { properties: { title: 'Unit Turnout Summary' } },
+      ],
+    }),
+  });
+  const spreadsheetId = created?.spreadsheetId;
+  if (!spreadsheetId) throw new Error('Google Sheets API did not return a spreadsheetId.');
+
+  const tabTitles = (created?.sheets || []).map((s) => s?.properties?.title).filter(Boolean);
+  const t1 = tabTitles[0] || 'Event Budgets & Turnout';
+  const t2 = tabTitles[1] || 'Receipts & Scout Shop';
+  const t3 = tabTitles[2] || 'Unit Turnout Summary';
+  const quoteTab = (t) => `'${String(t).replace(/'/g, "''")}'`;
+
+  const acts = [...(st.activities || [])].sort((a, b) =>
+    String(a.targetDate || '9999-99-99').localeCompare(String(b.targetDate || '9999-99-99'))
+  );
+  const budgetRows = [
+    ['Event ID', 'Event Title', 'Track', 'Target Date', 'Venue', 'Fee / Scout ($)', 'Youth Count', 'Adult Count', 'Income ($)', 'Expenses ($)', 'Net Surplus ($)', 'Date Lock Status'],
+  ];
+  acts.forEach((a, idx) => {
+    const rowNum = idx + 2;
+    const sim = simulateWebWhatIfTurnout({
+      fixedCost: a.fixedCostEstimate,
+      variablePerScout: a.perScoutVariableCost,
+      simulatedYouth: (Number(a.checkedInYouth) || 0) > 0 ? a.checkedInYouth : (Number(a.expectedYouthForBudget) || 40),
+      candidateFeePerYouth: (Number(a.feePerYouth) || 0) > 0 ? a.feePerYouth : null,
+    });
+    const inc = (Number(a.budgetIncome) || 0) > 0 ? Number(a.budgetIncome) : Number(sim.revenueAtSimulated.toFixed(2));
+    const exp = (Number(a.budgetExpenses) || 0) > 0 ? Number(a.budgetExpenses) : Number(sim.totalCostAtSimulated.toFixed(2));
+    budgetRows.push([
+      a.id || '',
+      a.title || '',
+      a.track || '',
+      a.targetDate || '',
+      a.venue || '',
+      Number(a.feePerYouth) || 0,
+      Number(a.checkedInYouth) || 0,
+      Number(a.checkedInAdults) || 0,
+      inc,
+      exp,
+      `=I${rowNum}-J${rowNum}`,
+      a.dateLockStatus || '',
+    ]);
+  });
+  if (acts.length > 0) {
+    const endRow = acts.length + 1;
+    budgetRows.push([
+      'TOTALS',
+      'Linda Preston Closeout Summary (ext. 1212)',
+      '',
+      '',
+      '',
+      '',
+      `=SUM(G2:G${endRow})`,
+      `=SUM(H2:H${endRow})`,
+      `=SUM(I2:I${endRow})`,
+      `=SUM(J2:J${endRow})`,
+      `=SUM(K2:K${endRow})`,
+      '',
+    ]);
+  }
+
+  const receiptRows = [
+    ['Type', 'Date', 'Category / Vendor', 'Item / Description', 'Qty', 'Amount ($)', 'Status / Payee'],
+  ];
+  (st.expenseLedger || []).forEach((r) => {
+    receiptRows.push([
+      'RECEIPT',
+      r.date || r.dateLabel || '',
+      r.category || 'Supplies',
+      r.description || r.vendorOrItem || '',
+      1,
+      Number(r.amount) || 0,
+      r.reimbursed || r.submittedToCouncil ? 'Reimbursed / Submitted ✓' : (r.payee || 'Pending'),
+    ]);
+  });
+  (st.procurementItems || []).forEach((p) => {
+    const qty = Math.max(0, (Number(p.neededQuantity ?? p.quantity) || 0) - (Number(p.onHandCarryover) || 0));
+    const unitCost = Number(p.unitCost ?? p.unitCostEstimate) || 0;
+    receiptRows.push([
+      'SCOUT_SHOP_EXT_1210',
+      p.targetOrderDate || '',
+      'Victoria Krott (ext. 1210)',
+      p.title || p.itemTitle || '',
+      qty,
+      Number((qty * unitCost).toFixed(2)),
+      p.status || 'PLANNED',
+    ]);
+  });
+  if (receiptRows.length > 1) {
+    const rEnd = receiptRows.length;
+    receiptRows.push(['TOTAL', '', '', 'Combined Itemized Receipts & Shop', '', `=SUM(F2:F${rEnd})`, '']);
+  }
+
+  const unitRows = [
+    ['Unit Label (Zero Youth PII)', 'Unit Type', 'Events Registered / Checked-In'],
+  ];
+  (st.frontierUnits || []).forEach((u) => {
+    const activeCount = (st.activities || []).filter((a) =>
+      ['REGISTERED', 'CHECKED_IN'].includes((a.unitParticipation || {})[u.id])
+    ).length;
+    unitRows.push([u.unitLabel || '', u.unitType || '', activeCount]);
+  });
+
+  await fetchWorkspaceApi(
+    `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}/values:batchUpdate`,
+    clientId,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        valueInputOption: 'USER_ENTERED',
+        data: [
+          { range: `${quoteTab(t1)}!A1`, values: budgetRows },
+          { range: `${quoteTab(t2)}!A1`, values: receiptRows },
+          { range: `${quoteTab(t3)}!A1`, values: unitRows },
+        ],
+      }),
+    }
+  );
+
+  return {
+    spreadsheetId,
+    spreadsheetUrl: created?.spreadsheetUrl || `https://docs.google.com/spreadsheets/d/${encodeURIComponent(spreadsheetId)}/edit`,
+  };
+}
+
+export function extractSpreadsheetId(rawInput = '') {
+  const s = String(rawInput || '').trim();
+  if (!s) return '';
+  const m = s.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
+  if (m) return m[1];
+  return /^[a-zA-Z0-9-_]{18,}$/.test(s) ? s : '';
+}
+
+export async function pullFinancialActualsFromGoogleSheet(clientId, rawSpreadsheetIdOrUrl) {
+  const spreadsheetId = extractSpreadsheetId(rawSpreadsheetIdOrUrl);
+  if (!spreadsheetId) throw new Error('Enter a valid Google Sheet URL or Spreadsheet ID.');
+  const idEnc = encodeURIComponent(spreadsheetId);
+  const meta = await fetchWorkspaceApi(
+    `https://sheets.googleapis.com/v4/spreadsheets/${idEnc}?fields=sheets.properties.title`,
+    clientId
+  );
+  const firstTabTitle = meta?.sheets?.[0]?.properties?.title;
+  const range = firstTabTitle ? `'${String(firstTabTitle).replace(/'/g, "''")}'!A1:L200` : 'A1:L200';
+  const valRes = await fetchWorkspaceApi(
+    `https://sheets.googleapis.com/v4/spreadsheets/${idEnc}/values/${encodeURIComponent(range)}`,
+    clientId
+  );
+  const rows = Array.isArray(valRes?.values) ? valRes.values : [];
+  if (rows.length < 2) return [];
+
+  const patches = [];
+  for (let i = 1; i < rows.length; i += 1) {
+    const r = rows[i] || [];
+    const evId = String(r[0] || '').trim();
+    const evTitle = String(r[1] || '').trim();
+    if (!evId && !evTitle) continue;
+    if (evId.toUpperCase() === 'TOTALS') continue;
+    const parseMoney = (v) => {
+      const cleaned = String(v ?? '').replace(/[$,\s]/g, '');
+      const n = Number(cleaned);
+      return Number.isFinite(n) ? n : null;
+    };
+    patches.push({
+      id: evId,
+      title: evTitle,
+      feePerYouth: parseMoney(r[5]),
+      checkedInYouth: parseMoney(r[6]),
+      checkedInAdults: parseMoney(r[7]),
+      budgetIncome: parseMoney(r[8]),
+      budgetExpenses: parseMoney(r[9]),
+    });
+  }
+  return patches;
+}
+
+const QR_SPECS_L = [
+  [1, 26, 7, 1, 19, 0, 0, []],
+  [2, 44, 10, 1, 34, 0, 0, [6, 18]],
+  [3, 70, 15, 1, 55, 0, 0, [6, 22]],
+  [4, 100, 20, 1, 80, 0, 0, [6, 26]],
+  [5, 134, 26, 1, 108, 0, 0, [6, 30]],
+  [6, 172, 18, 2, 68, 0, 0, [6, 34]],
+  [7, 196, 20, 2, 78, 0, 0, [6, 22, 38]],
+  [8, 242, 24, 2, 97, 0, 0, [6, 24, 42]],
+  [9, 292, 30, 2, 116, 0, 0, [6, 26, 46]],
+  [10, 346, 18, 2, 68, 2, 69, [6, 28, 50]],
+];
+
+function qrGfMul(x, y) {
+  let z = 0;
+  for (let i = 7; i >= 0; i -= 1) {
+    z = (z << 1) ^ ((z >>> 7) * 0x11d);
+    z ^= ((y >>> i) & 1) * x;
+  }
+  return z;
+}
+
+function qrRsDivisor(deg) {
+  const res = new Array(deg).fill(0);
+  res[deg - 1] = 1;
+  let root = 1;
+  for (let i = 0; i < deg; i += 1) {
+    for (let j = 0; j < deg; j += 1) {
+      res[j] = qrGfMul(res[j], root);
+      if (j + 1 < deg) res[j] ^= res[j + 1];
+    }
+    root = qrGfMul(root, 0x02);
+  }
+  return res;
+}
+
+function qrRsRemainder(data, div) {
+  const res = new Array(div.length).fill(0);
+  for (const b of data) {
+    const f = b ^ res[0];
+    for (let k = 0; k < res.length - 1; k += 1) res[k] = res[k + 1];
+    res[res.length - 1] = 0;
+    for (let i = 0; i < div.length; i += 1) res[i] ^= qrGfMul(div[i], f);
+  }
+  return res;
+}
+
+export function renderWebQrSvg(payload = '', sizePx = 148) {
+  const text = String(payload || 'https://hmc-bsa.org').slice(0, 240);
+  const utf8 = Array.from(new TextEncoder().encode(text));
+  const spec = QR_SPECS_L.find((s) => {
+    const capCw = s[3] * s[4] + s[5] * s[6];
+    const hdr = 4 + (s[0] <= 9 ? 8 : 16);
+    return Math.floor((capCw * 8 - hdr) / 8) >= utf8.length;
+  }) || QR_SPECS_L[QR_SPECS_L.length - 1];
+
+  const [ver, , ecCw, g1B, g1D, g2B, g2D, centers] = spec;
+  const capCw = g1B * g1D + g2B * g2D;
+  const bits = [];
+  const pushBits = (val, len) => {
+    for (let i = len - 1; i >= 0; i -= 1) bits.push((val >>> i) & 1);
+  };
+  pushBits(0b0100, 4);
+  pushBits(utf8.length, ver <= 9 ? 8 : 16);
+  utf8.forEach((b) => pushBits(b, 8));
+  pushBits(0, Math.min(4, capCw * 8 - bits.length));
+  while (bits.length % 8 !== 0) bits.push(0);
+
+  const dataBytes = [];
+  for (let i = 0; i < bits.length; i += 8) {
+    let v = 0;
+    for (let j = 0; j < 8; j += 1) v = (v << 1) | bits[i + j];
+    dataBytes.push(v);
+  }
+  let pad = true;
+  while (dataBytes.length < capCw) {
+    dataBytes.push(pad ? 0xec : 0x11);
+    pad = !pad;
+  }
+
+  const div = qrRsDivisor(ecCw);
+  const dBlocks = [];
+  const eBlocks = [];
+  let off = 0;
+  for (let i = 0; i < g1B; i += 1) {
+    const blk = dataBytes.slice(off, off + g1D);
+    off += g1D;
+    dBlocks.push(blk);
+    eBlocks.push(qrRsRemainder(blk, div));
+  }
+  for (let i = 0; i < g2B; i += 1) {
+    const blk = dataBytes.slice(off, off + g2D);
+    off += g2D;
+    dBlocks.push(blk);
+    eBlocks.push(qrRsRemainder(blk, div));
+  }
+
+  const allCw = [];
+  const maxD = Math.max(g1D, g2D);
+  for (let i = 0; i < maxD; i += 1) dBlocks.forEach((b) => { if (i < b.length) allCw.push(b[i]); });
+  for (let i = 0; i < ecCw; i += 1) eBlocks.forEach((b) => allCw.push(b[i]));
+
+  const sz = ver * 4 + 17;
+  const mod = Array.from({ length: sz }, () => new Array(sz).fill(false));
+  const fn = Array.from({ length: sz }, () => new Array(sz).fill(false));
+  const setF = (r, c, dark) => {
+    if (r >= 0 && r < sz && c >= 0 && c < sz) {
+      mod[r][c] = dark;
+      fn[r][c] = true;
+    }
+  };
+  const finder = (tr, lc) => {
+    for (let dr = -1; dr <= 7; dr += 1) {
+      for (let dc = -1; dc <= 7; dc += 1) {
+        const d = Math.max(Math.abs(dr - 3), Math.abs(dc - 3));
+        setF(tr + dr, lc + dc, d !== 2 && d !== 4);
+      }
+    }
+  };
+  finder(0, 0);
+  finder(0, sz - 7);
+  finder(sz - 7, 0);
+  for (let i = 8; i < sz - 8; i += 1) {
+    setF(6, i, i % 2 === 0);
+    setF(i, 6, i % 2 === 0);
+  }
+  for (let i = 0; i < centers.length; i += 1) {
+    for (let j = 0; j < centers.length; j += 1) {
+      if ((i === 0 && j === 0) || (i === 0 && j === centers.length - 1) || (i === centers.length - 1 && j === 0)) continue;
+      for (let dr = -2; dr <= 2; dr += 1) {
+        for (let dc = -2; dc <= 2; dc += 1) {
+          setF(centers[i] + dr, centers[j] + dc, Math.max(Math.abs(dr), Math.abs(dc)) !== 1);
+        }
+      }
+    }
+  }
+  setF(sz - 8, 8, true);
+  const drawFmt = () => {
+    const data = 0b01 << 3;
+    let rem = data;
+    for (let k = 0; k < 10; k += 1) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
+    const fmt = ((data << 10) | rem) ^ 0x5412;
+    const bit = (i) => ((fmt >>> i) & 1) !== 0;
+    for (let i = 0; i <= 5; i += 1) setF(i, 8, bit(i));
+    setF(7, 8, bit(6));
+    setF(8, 8, bit(7));
+    setF(8, 7, bit(8));
+    for (let i = 9; i <= 14; i += 1) setF(8, 14 - i, bit(i));
+    for (let i = 0; i <= 7; i += 1) setF(8, sz - 1 - i, bit(i));
+    for (let i = 8; i <= 14; i += 1) setF(sz - 15 + i, 8, bit(i));
+  };
+  drawFmt();
+  if (ver >= 7) {
+    let rem = ver;
+    for (let k = 0; k < 12; k += 1) rem = (rem << 1) ^ ((rem >>> 11) * 0x1f25);
+    const vb = (ver << 12) | rem;
+    for (let i = 0; i < 18; i += 1) {
+      const b = ((vb >>> i) & 1) !== 0;
+      const a = sz - 11 + (i % 3);
+      const c = Math.floor(i / 3);
+      setF(a, c, b);
+      setF(c, a, b);
+    }
+  }
+
+  let bIdx = 0;
+  const totalBits = allCw.length * 8;
+  for (let right = sz - 1; right >= 1; right -= 2) {
+    if (right === 6) right = 5;
+    for (let vert = 0; vert < sz; vert += 1) {
+      for (let j = 0; j < 2; j += 1) {
+        const c = right - j;
+        const r = ((right + 1) & 2) === 0 ? sz - 1 - vert : vert;
+        if (!fn[r][c] && bIdx < totalBits) {
+          mod[r][c] = ((allCw[bIdx >>> 3] >>> (7 - (bIdx & 7))) & 1) !== 0;
+          bIdx += 1;
+        }
+      }
+    }
+  }
+  for (let r = 0; r < sz; r += 1) {
+    for (let c = 0; c < sz; c += 1) {
+      if (!fn[r][c] && (r + c) % 2 === 0) mod[r][c] = !mod[r][c];
+    }
+  }
+  drawFmt();
+
+  const quiet = 2;
+  const grid = sz + quiet * 2;
+  let pathD = '';
+  for (let r = 0; r < sz; r += 1) {
+    for (let c = 0; c < sz; c += 1) {
+      if (mod[r][c]) pathD += `M${c + quiet},${r + quiet}h1v1h-1z`;
+    }
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${grid} ${grid}" width="${sizePx}" height="${sizePx}" shape-rendering="crispEdges" style="background:#ffffff;border-radius:10px;padding:4px;"><path fill="#06141a" d="${pathD}"/></svg>`;
+}
+
+
 

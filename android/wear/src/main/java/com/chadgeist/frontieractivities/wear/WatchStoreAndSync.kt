@@ -29,6 +29,38 @@ import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 
+data class WatchRunOfShowStub(
+    val id: String,
+    val timeLabel: String,
+    val title: String,
+    val ownerRole: String = "",
+    val done: Boolean = false,
+)
+
+data class WatchCustomCriterionStub(
+    val id: String,
+    val label: String,
+    val maxPoints: Int = 25,
+)
+
+data class WatchCustomEntryStub(
+    val id: String,
+    val unitLabel: String,
+    val teamOrDenName: String,
+    val scoresByCriterionId: Map<String, Int> = emptyMap(),
+) {
+    val totalPoints: Int
+        get() = scoresByCriterionId.values.sum()
+}
+
+data class WatchCustomCompStub(
+    val id: String,
+    val title: String,
+    val track: String = "SCOUTS_BSA",
+    val criteria: List<WatchCustomCriterionStub> = emptyList(),
+    val entries: List<WatchCustomEntryStub> = emptyList(),
+)
+
 data class WatchActivityStub(
     val id: String,
     val title: String,
@@ -37,6 +69,8 @@ data class WatchActivityStub(
     val dateLockStatus: String,
     val checkedInYouth: Int,
     val checkedInAdults: Int,
+    val track: String = "",
+    val runOfShow: List<WatchRunOfShowStub> = emptyList(),
 )
 
 data class WatchSpeedDialEntry(
@@ -105,6 +139,9 @@ data class WatchSnapshot(
     val chairBriefing: String = "Frontier District Watch HQ ready. Sync with your Pixel phone for your live schedule and Roundtable countdown.",
     val activeGearLoans: Int = 0,
     val customCompSummary: String = "",
+    val customCompetitions: List<WatchCustomCompStub> = emptyList(),
+    val proactiveAlertCount: Int = 0,
+    val overdueGearCount: Int = 0,
 )
 
 object WatchStoreAndSync {
@@ -183,6 +220,23 @@ object WatchStoreAndSync {
             if (arr != null) {
                 for (i in 0 until arr.length()) {
                     val o = arr.optJSONObject(i) ?: continue
+                    val rosList = buildList {
+                        val rArr = o.optJSONArray("runOfShow")
+                        if (rArr != null) {
+                            for (j in 0 until rArr.length()) {
+                                val ro = rArr.optJSONObject(j) ?: continue
+                                add(
+                                    WatchRunOfShowStub(
+                                        id = ro.optString("id", "ros-$j"),
+                                        timeLabel = ro.optString("timeLabel", ""),
+                                        title = ro.optString("title", ""),
+                                        ownerRole = ro.optString("ownerRole", ""),
+                                        done = ro.optBoolean("done", false),
+                                    )
+                                )
+                            }
+                        }
+                    }
                     val stub = WatchActivityStub(
                         id = o.optString("id", "act-$i"),
                         title = o.optString("title", "Frontier Activity"),
@@ -191,6 +245,8 @@ object WatchStoreAndSync {
                         dateLockStatus = o.optString("dateLockStatus", "NEEDS_DATE"),
                         checkedInYouth = o.optInt("checkedInYouth", 0),
                         checkedInAdults = o.optInt("checkedInAdults", 0),
+                        track = o.optString("track", ""),
+                        runOfShow = rosList,
                     )
                     val isUntouchedLegacyStub = LEGACY_SEEDED_WATCH_IDS.matches(stub.id) &&
                         stub.targetDate.isBlank() &&
@@ -227,6 +283,64 @@ object WatchStoreAndSync {
                 for (i in 0 until arr.length()) {
                     val p = arr.optString(i, "").trim()
                     if (p.isNotBlank()) add(p)
+                }
+            }
+        }
+
+        val customComps = buildList {
+            val arr = root.optJSONArray("customCompetitions")
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val co = arr.optJSONObject(i) ?: continue
+                    val crits = buildList {
+                        val ca = co.optJSONArray("criteria")
+                        if (ca != null) {
+                            for (j in 0 until ca.length()) {
+                                val cr = ca.optJSONObject(j) ?: continue
+                                add(
+                                    WatchCustomCriterionStub(
+                                        id = cr.optString("id", "c${j + 1}"),
+                                        label = cr.optString("label", "Criterion ${j + 1}"),
+                                        maxPoints = cr.optInt("maxPoints", 25).coerceAtLeast(1),
+                                    )
+                                )
+                            }
+                        }
+                    }
+                    val ents = buildList {
+                        val ea = co.optJSONArray("entries")
+                        if (ea != null) {
+                            for (j in 0 until ea.length()) {
+                                val eo = ea.optJSONObject(j) ?: continue
+                                val scObj = eo.optJSONObject("scores")
+                                val scMap = mutableMapOf<String, Int>()
+                                if (scObj != null) {
+                                    val keys = scObj.keys()
+                                    while (keys.hasNext()) {
+                                        val k = keys.next()
+                                        scMap[k] = scObj.optInt(k, 0)
+                                    }
+                                }
+                                add(
+                                    WatchCustomEntryStub(
+                                        id = eo.optString("id", "ent-$j"),
+                                        unitLabel = eo.optString("unitLabel", "Unit"),
+                                        teamOrDenName = eo.optString("teamOrDenName", "Team"),
+                                        scoresByCriterionId = scMap,
+                                    )
+                                )
+                            }
+                        }
+                    }
+                    add(
+                        WatchCustomCompStub(
+                            id = co.optString("id", "cc-$i"),
+                            title = co.optString("title", "Custom Scorecard"),
+                            track = co.optString("track", "SCOUTS_BSA"),
+                            criteria = crits,
+                            entries = ents,
+                        )
+                    )
                 }
             }
         }
@@ -280,6 +394,9 @@ object WatchStoreAndSync {
             chairBriefing = root.optString("chairBriefing", def.chairBriefing),
             activeGearLoans = root.optInt("activeGearLoans", 0),
             customCompSummary = root.optString("customCompSummary", ""),
+            customCompetitions = customComps,
+            proactiveAlertCount = root.optInt("proactiveAlertCount", 0),
+            overdueGearCount = root.optInt("overdueGearCount", 0),
         )
     }
 
@@ -326,11 +443,23 @@ object WatchStoreAndSync {
                 put(JSONObject().apply {
                     put("id", a.id)
                     put("title", a.title)
+                    put("track", a.track)
                     put("targetDate", a.targetDate)
                     put("venue", a.venue)
                     put("dateLockStatus", a.dateLockStatus)
                     put("checkedInYouth", a.checkedInYouth)
                     put("checkedInAdults", a.checkedInAdults)
+                    put("runOfShow", JSONArray().apply {
+                        a.runOfShow.forEach { r ->
+                            put(JSONObject().apply {
+                                put("id", r.id)
+                                put("timeLabel", r.timeLabel)
+                                put("title", r.title)
+                                put("ownerRole", r.ownerRole)
+                                put("done", r.done)
+                            })
+                        }
+                    })
                 })
             }
         })
@@ -351,6 +480,38 @@ object WatchStoreAndSync {
         put("chairBriefing", s.chairBriefing)
         put("activeGearLoans", s.activeGearLoans)
         put("customCompSummary", s.customCompSummary)
+        put("customCompetitions", JSONArray().apply {
+            s.customCompetitions.forEach { cc ->
+                put(JSONObject().apply {
+                    put("id", cc.id)
+                    put("title", cc.title)
+                    put("track", cc.track)
+                    put("criteria", JSONArray().apply {
+                        cc.criteria.forEach { cr ->
+                            put(JSONObject().apply {
+                                put("id", cr.id)
+                                put("label", cr.label)
+                                put("maxPoints", cr.maxPoints)
+                            })
+                        }
+                    })
+                    put("entries", JSONArray().apply {
+                        cc.entries.forEach { ent ->
+                            put(JSONObject().apply {
+                                put("id", ent.id)
+                                put("unitLabel", ent.unitLabel)
+                                put("teamOrDenName", ent.teamOrDenName)
+                                put("scores", JSONObject().apply {
+                                    ent.scoresByCriterionId.forEach { (k, v) -> put(k, v) }
+                                })
+                            })
+                        }
+                    })
+                })
+            }
+        })
+        put("proactiveAlertCount", s.proactiveAlertCount)
+        put("overdueGearCount", s.overdueGearCount)
     }.toString()
 
     fun loadCachedSnapshot(context: Context): WatchSnapshot {

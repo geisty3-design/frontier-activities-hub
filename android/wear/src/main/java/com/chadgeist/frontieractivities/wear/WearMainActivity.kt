@@ -358,14 +358,17 @@ fun FrontierPixelWatch4App() {
     val acts = snapshot.activities
     val scopedActs = remember(acts, activeOrgFilter) {
         when (activeOrgFilter) {
-            "CUB_SCOUTS" -> acts.filter { it.id.startsWith("cub_") }.ifEmpty { acts }
-            "SCOUTS_BSA" -> acts.filter { it.id.startsWith("bsa_") }.ifEmpty { acts }
-            "DAY_CAMP" -> acts.filter { it.id.startsWith("day_camp") }.ifEmpty { acts }
+            "CUB_SCOUTS" -> acts.filter { it.track == "CUB_SCOUTS" || it.id.startsWith("cub_") }.ifEmpty { acts }
+            "SCOUTS_BSA" -> acts.filter { it.track == "SCOUTS_BSA" || it.id.startsWith("bsa_") }.ifEmpty { acts }
+            "DAY_CAMP" -> acts.filter { it.track == "DAY_CAMP" || it.id.startsWith("day_camp") }.ifEmpty { acts }
             else -> acts
         }
     }
     val safeIndex = if (scopedActs.isEmpty()) 0 else selectedActIndex.mod(scopedActs.size)
     val focusedAct = scopedActs.getOrNull(safeIndex)
+    var selectedCompIdx by remember { mutableIntStateOf(0) }
+    var selectedEntryIdx by remember { mutableIntStateOf(0) }
+    var selectedCritIdx by remember { mutableIntStateOf(0) }
     val readyStagedFile = WatchOtaUpdater.getReadyStagedApk(context)
 
     Scaffold(
@@ -1374,7 +1377,261 @@ fun FrontierPixelWatch4App() {
                 }
             }
 
-            // 7A. 2nd Wednesday Frontier District Roundtable Countdown (Frontier District)
+            // 6B. v9.0.0 Wrist Run-of-Show Timeline Checkoff Deck (Cubs, Scouts BSA, Day Camp, All)
+            if (activeOrgFilter in setOf("CUB_SCOUTS", "SCOUTS_BSA", "DAY_CAMP", "ALL") && focusedAct != null) {
+                item {
+                    val ros = focusedAct.runOfShow
+                    val doneCount = ros.count { it.done }
+                    WatchDeckCard(
+                        eyebrow = "📋 WRIST RUN-OF-SHOW (${doneCount}/${ros.size})",
+                        accent = WatchEmerald,
+                    ) {
+                        CompactChip(
+                            onClick = {
+                                if (scopedActs.size > 1) {
+                                    WatchHaptics.tick(context)
+                                    selectedActIndex = (safeIndex + 1) % scopedActs.size
+                                }
+                            },
+                            label = {
+                                Text(
+                                    text = "${focusedAct.title}${if (scopedActs.size > 1) " ↻" else ""}",
+                                    fontSize = 10.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                            colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+
+                        if (ros.isEmpty()) {
+                            Text(
+                                text = "Apply a Playbook Template or add Run-of-Show blocks on your Pixel to check them off here.",
+                                fontSize = 10.sp,
+                                color = WatchTextMuted,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        } else {
+                            ros.take(10).forEach { blk ->
+                                CompactChip(
+                                    onClick = {
+                                        WatchHaptics.tick(context)
+                                        val nextDone = !blk.done
+                                        val updatedActs = acts.map { act ->
+                                            if (act.id == focusedAct.id) {
+                                                act.copy(
+                                                    runOfShow = act.runOfShow.map { r ->
+                                                        if (r.id == blk.id) r.copy(done = nextDone) else r
+                                                    }
+                                                )
+                                            } else act
+                                        }
+                                        snapshot = WatchStoreAndSync.saveSnapshotObject(
+                                            context,
+                                            snapshot.copy(activities = updatedActs),
+                                        )
+                                        scope.launch {
+                                            val ok = WatchStoreAndSync.sendCommandToPhone(
+                                                context,
+                                                JSONObject()
+                                                    .put("action", "TOGGLE_RUN_OF_SHOW_BLOCK")
+                                                    .put("activityId", focusedAct.id)
+                                                    .put("blockId", blk.id)
+                                                    .put("done", nextDone),
+                                            )
+                                            showWristFeedback(
+                                                if (ok) {
+                                                    if (nextDone) "✓ ${blk.timeLabel} Done" else "Re-opened ${blk.timeLabel}"
+                                                } else "Saved on Watch",
+                                            )
+                                        }
+                                    },
+                                    label = {
+                                        Text(
+                                            text = "${if (blk.done) "✓" else "○"} ${blk.timeLabel} ${blk.title}".trim(),
+                                            fontSize = 10.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    },
+                                    colors = if (blk.done) {
+                                        ChipDefaults.primaryChipColors(backgroundColor = WatchEmerald, contentColor = Color.Black)
+                                    } else {
+                                        ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh)
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 6C. v9.0.0 Custom Competition Scorecard Quick-Judge Deck (Zero Youth PII)
+            val scopedComps = remember(snapshot.customCompetitions, activeOrgFilter) {
+                val all = snapshot.customCompetitions
+                if (activeOrgFilter in setOf("CUB_SCOUTS", "SCOUTS_BSA", "DAY_CAMP")) {
+                    all.filter { it.track == activeOrgFilter }.ifEmpty { all }
+                } else all
+            }
+            if (activeOrgFilter in setOf("CUB_SCOUTS", "SCOUTS_BSA", "DAY_CAMP", "ALL") && scopedComps.isNotEmpty()) {
+                item {
+                    val activeComp = scopedComps[selectedCompIdx.mod(scopedComps.size)]
+                    val activeEntries = activeComp.entries
+                    val activeCrits = activeComp.criteria
+
+                    WatchDeckCard(
+                        eyebrow = "🏆 QUICK-JUDGE SCORECARD",
+                        accent = WatchCopper,
+                    ) {
+                        CompactChip(
+                            onClick = {
+                                if (scopedComps.size > 1) {
+                                    WatchHaptics.tick(context)
+                                    selectedCompIdx = (selectedCompIdx + 1) % scopedComps.size
+                                    selectedEntryIdx = 0
+                                    selectedCritIdx = 0
+                                }
+                            },
+                            label = {
+                                Text(
+                                    text = "${activeComp.title}${if (scopedComps.size > 1) " ↻" else ""}",
+                                    fontSize = 10.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                            colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+
+                        if (activeEntries.isEmpty() || activeCrits.isEmpty()) {
+                            Text(
+                                text = "Add a Unit/Patrol entry on Pixel or Web HQ to quick-score from your wrist.",
+                                fontSize = 10.sp,
+                                color = WatchTextMuted,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        } else {
+                            val ent = activeEntries[selectedEntryIdx.mod(activeEntries.size)]
+                            val crit = activeCrits[selectedCritIdx.mod(activeCrits.size)]
+                            val curPts = ent.scoresByCriterionId[crit.id] ?: 0
+                            val maxPossible = activeCrits.sumOf { it.maxPoints }
+
+                            CompactChip(
+                                onClick = {
+                                    if (activeEntries.size > 1) {
+                                        WatchHaptics.tick(context)
+                                        selectedEntryIdx = (selectedEntryIdx + 1) % activeEntries.size
+                                    }
+                                },
+                                label = {
+                                    Text(
+                                        text = "${ent.unitLabel} • ${ent.teamOrDenName} (${ent.totalPoints}/$maxPossible)${if (activeEntries.size > 1) " ↻" else ""}",
+                                        fontSize = 10.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+
+                            CompactChip(
+                                onClick = {
+                                    if (activeCrits.size > 1) {
+                                        WatchHaptics.tick(context)
+                                        selectedCritIdx = (selectedCritIdx + 1) % activeCrits.size
+                                    }
+                                },
+                                label = {
+                                    Text(
+                                        text = "${crit.label}: $curPts / ${crit.maxPoints} pts${if (activeCrits.size > 1) " ↻" else ""}",
+                                        fontSize = 10.sp,
+                                        color = WatchAmber,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+
+                            fun applyWristCriterionScore(newPts: Int) {
+                                val clamped = newPts.coerceIn(0, crit.maxPoints)
+                                val nextScores = ent.scoresByCriterionId + (crit.id to clamped)
+                                val updatedComps = snapshot.customCompetitions.map { c ->
+                                    if (c.id == activeComp.id) {
+                                        c.copy(
+                                            entries = c.entries.map { e ->
+                                                if (e.id == ent.id) e.copy(scoresByCriterionId = nextScores) else e
+                                            }
+                                        )
+                                    } else c
+                                }
+                                snapshot = WatchStoreAndSync.saveSnapshotObject(
+                                    context,
+                                    snapshot.copy(customCompetitions = updatedComps),
+                                )
+                                scope.launch {
+                                    val scJson = JSONObject().apply {
+                                        nextScores.forEach { (k, v) -> put(k, v) }
+                                    }
+                                    val ok = WatchStoreAndSync.sendCommandToPhone(
+                                        context,
+                                        JSONObject()
+                                            .put("action", "SCORE_CUSTOM_COMP_ENTRY")
+                                            .put("compId", activeComp.id)
+                                            .put("entryId", ent.id)
+                                            .put("unitLabel", ent.unitLabel)
+                                            .put("teamOrDenName", ent.teamOrDenName)
+                                            .put("scores", scJson),
+                                    )
+                                    showWristFeedback(if (ok) "Saved ${nextScores.values.sum()} pts ✓" else "Saved on Watch")
+                                }
+                            }
+
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                CompactChip(
+                                    onClick = {
+                                        WatchHaptics.tick(context)
+                                        applyWristCriterionScore(curPts - 5)
+                                    },
+                                    label = { Text("-5", fontSize = 10.sp) },
+                                    colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                                    modifier = Modifier.weight(1f),
+                                )
+                                CompactChip(
+                                    onClick = {
+                                        WatchHaptics.tick(context)
+                                        applyWristCriterionScore(curPts + 5)
+                                    },
+                                    label = { Text("+5", fontSize = 10.sp) },
+                                    colors = ChipDefaults.primaryChipColors(backgroundColor = WatchEmerald, contentColor = Color.Black),
+                                    modifier = Modifier.weight(1f),
+                                )
+                                CompactChip(
+                                    onClick = {
+                                        WatchHaptics.twoMinuteWarning(context)
+                                        applyWristCriterionScore(crit.maxPoints)
+                                    },
+                                    label = { Text("Max", fontSize = 10.sp) },
+                                    colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchCopper, contentColor = Color.Black),
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 7A. 2nd Wednesday Frontier District Roundtable Countdown & Deadline Pulse (Frontier District)
             if (activeOrgFilter in setOf("FRONTIER_DISTRICT", "ALL")) {
                 item {
                     WatchDeckCard(
@@ -1394,9 +1651,13 @@ fun FrontierPixelWatch4App() {
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Text(
-                            text = "2nd Wednesday Monthly Unit Huddle",
+                            text = if (snapshot.overdueGearCount > 0 || snapshot.proactiveAlertCount > 0) {
+                                "⏰ ${snapshot.proactiveAlertCount} Gate Alert(s) • 🧰 ${snapshot.overdueGearCount} Overdue Gear"
+                            } else {
+                                "2nd Wednesday Monthly Unit Huddle • All Gates Clear ✓"
+                            },
                             fontSize = 10.sp,
-                            color = WatchTextMuted,
+                            color = if (snapshot.overdueGearCount > 0) WatchCoral else WatchTextMuted,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.fillMaxWidth(),
                         )

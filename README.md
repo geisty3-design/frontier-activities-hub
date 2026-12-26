@@ -8,6 +8,20 @@ Built for **Chad D. Geist** (`BSA ID: 14690091`) • **Frontier District, Hawk M
 
 ---
 
+## What's New in v9.0.0 (Wave 1) — Proactive Deadlines & Overdue Gear Alerts, Live NWS GTSS Venue Weather, What-If Break-Even Simulator, Google Sheets 2-Way Closeout, `.fahbackup` Restore, Roundtable Mode 6 & Pixel Watch 4 Quick-Judge
+
+100% **user-only data (`zero pre-seeded / fake records`)**, **strictly zero youth PII**, and **zero main-thread blocking (`Dispatchers.IO`)** across your Pixel phone (`:app`), Pixel Watch 4 (`:wear`), and live Cloud Run Web & Gym-TV HQ:
+
+1. **Automated Pixel Background Milestone & Overdue Gear Alerts (`WorkManager`):** Zero-battery 12-hour background worker + live in-app Radar alerting you *only* when your real events hit key cutoffs (`-18m` Date Lock, `-90d` COI/Range, `-60d` Reg Link, `-45d` Victoria Patch Cutoff, `-30d` Trophies, `-14d` Roundtable Push, `-7d` SAFE Pre-Flight) or when a signed-out District Gear Loan passes its `dueBackDate`.
+2. **Live National Weather Service (`api.weather.gov`) GTSS Radar for Event Venue GPS:** Fetches real hourly forecasts, Rothfusz **Heat-Index** (summer Day Camp), NWS **Wind-Chill** (winter Klondike), wind gusts, precipitation probability, and active severe-weather alerts for your event's exact GPS coordinates — auto-prompting a 1-tap **30-Minute GTSS Weather Hold** whenever thunder/lightning/severe warnings fire.
+3. **Interactive Break-Even Fee & "What-If" Rain-Turnout Simulator Slider:** Slide expected Youth turnout (`20 → 250`), rain/weather turnout drop-off (`50% → 100%`), and candidate per-Scout fee (`$0 → $65`) to compare Clear-Day vs. Rain-Day net surplus/deficit and lock a zero-deficit fee before emailing **Abby Rose Wertman (`ext. 1233`)** and **Victoria Krott (`ext. 1210`)**.
+4. **Google Sheets Two-Way Financial, Receipt & Turnout Workbook Publisher (`ext. 1212`):** Publishes a real 3-tab Google Sheet (`Event Budgets & Turnout` with live `=I2-J2` & `=SUM(...)` formulas, `Receipts & Scout Shop`, and `Unit Turnout Summary`) in your Google Drive for **Linda Preston (`ext. 1212`)**, pulls updated actuals back into your workspace, and exports offline `.csv` closeout workbooks on Pixel & Web HQ.
+5. **Offline Full-Workspace `.fahbackup` Snapshot & 1-Tap Restore (`Google Drive & Pixel Storage`):** Save timestamped `.fahbackup` bundles of your events, receipts, scorecards, gear loans, and templates to Google Drive or local storage with 1-tap restore across Pixel phone and Web HQ.
+6. **Roundtable 1-Slide Projector Mode (`Gym-TV Mode 6`):** High-contrast **"Tonight at Frontier Roundtable"** projector screen (and 1-page printable PDF on Pixel) projecting *only* your upcoming events alongside crisp offline vector Registration & Volunteer Shift Signup QR codes.
+7. **Pixel Watch 4 Wrist Run-of-Show Checkoff & Custom Scorecard Quick-Judge Deck:** Check off Run-of-Show timeline blocks (`✓ / ○`) and score Custom Competition patrols/teams (`-5 / +5 / Max`) right from your Pixel Watch 4 rotary crown over offline Bluetooth Wearable Data Layer.
+
+---
+
 ## What's New in v8.0.0 — Two-Way Google Calendar Sync, 1-Tap Playbook Templates, Custom Competition Scorecards (Gym-TV Mode 5), Wrist/Phone Voice Field Notes, Gear Loan Tracker, Facility/COI Packets & Photo Lost & Found
 
 100% **user-only data (`zero pre-seeded / fake records`)** and **zero main-thread blocking (`Dispatchers.IO`)** across your Pixel phone (`:app`), Pixel Watch 4 (`:wear`), and live Cloud Run Web & Gym-TV HQ:

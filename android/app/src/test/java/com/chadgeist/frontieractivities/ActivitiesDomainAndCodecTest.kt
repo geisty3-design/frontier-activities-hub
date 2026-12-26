@@ -1257,4 +1257,164 @@ class ActivitiesDomainAndCodecTest {
         assertEquals(1, decoded.lostAndFoundItems.size)
         assertEquals("LF-01", decoded.lostAndFoundItems.first().itemCode)
     }
+
+    @Test
+    fun v900Wave1NwsGtssBreakEvenSimulatorFahBackupAlertsAndWatchCommandsWorkCleanly() {
+        val today = LocalDate.of(2027, 1, 15)
+        val clean = ActivitiesSeedAndCodec.createCleanBaselineState()
+
+        // 0. Clean baseline produces zero false-positive proactive alerts (100% user-only data)
+        assertTrue(V900CommandSuite.evaluateProactiveAlerts(clean, today).isEmpty())
+
+        // 1. Live NWS GTSS Heat-Index, Venue GPS Resolver & Severe-Weather 30m Hold Evaluator
+        val hiSummer = V900CommandSuite.computeHeatIndexF(92, 70)
+        assertTrue(hiSummer >= 105)
+
+        val hmsrAct = DistrictActivity(
+            id = "act-klondike-2027",
+            title = "Frontier Winter Klondike",
+            track = ActivityTrack.SCOUTS_BSA,
+            categoryKey = "KLONDIKE",
+            cycleYear = 2027,
+            seasonLabel = "Winter",
+            targetDate = "2027-01-25", // 10 days out -> -14d / -7d gates active
+            venue = "Hawk Mountain Scout Reservation",
+            fixedCostEstimate = 420.0,
+            perScoutVariableCost = 5.0,
+            expectedYouthForBudget = 60,
+            runOfShow = listOf(
+                RunOfShowBlock("ros-1", "8:00 AM", "HQ Check-In & Sled Inspection", "HQ Crew", done = false),
+                RunOfShowBlock("ros-2", "9:00 AM", "Opening Flags & Safety Brief", "Activities Chair", done = false),
+            ),
+        )
+        val resolvedHmsr = V900CommandSuite.resolveEventVenueLocation(hmsrAct)
+        assertEquals(40.6350, resolvedHmsr.lat, 0.001)
+
+        val stormAssess = V900CommandSuite.evaluateGtssWeatherSafety(
+            venueLabel = resolvedHmsr.shortName,
+            lat = resolvedHmsr.lat,
+            lon = resolvedHmsr.lon,
+            temperatureF = 74,
+            relativeHumidityPct = 82,
+            windSpeedMph = 18,
+            windLabel = "18 mph SW",
+            precipChancePct = 90,
+            shortForecast = "Scattered Thunderstorms",
+            sunsetLabel = "7:45 PM",
+            activeAlert = "Severe Thunderstorm Warning",
+        )
+        assertEquals(GtssWeatherSeverity.HOLD_RECOMMENDED, stormAssess.severity)
+        assertTrue(stormAssess.recommendThirtyMinHold)
+
+        val klondikeColdAssess = V900CommandSuite.evaluateGtssWeatherSafety(
+            venueLabel = "HMSR Parade Field",
+            lat = resolvedHmsr.lat,
+            lon = resolvedHmsr.lon,
+            temperatureF = 18,
+            relativeHumidityPct = 45,
+            windSpeedMph = 15,
+            windLabel = "15 mph NW",
+            precipChancePct = 10,
+            shortForecast = "Breezy and Cold",
+            sunsetLabel = "5:05 PM",
+            activeAlert = null,
+        )
+        assertEquals(GtssWeatherSeverity.CAUTION, klondikeColdAssess.severity)
+        assertFalse(klondikeColdAssess.recommendThirtyMinHold)
+        assertTrue(klondikeColdAssess.windChillF <= 10)
+
+        // 2. Interactive What-If Rain-Turnout & Break-Even Simulator
+        val sim = V900CommandSuite.simulateWhatIfTurnout(
+            fixedCost = 420.0,
+            variablePerScout = 5.0,
+            simulatedYouth = 60,
+            rainTurnoutPct = 70, // 42 Scouts in rain
+            candidateFeePerYouth = 13.0,
+        )
+        assertEquals(42, sim.rainYouth)
+        // Clear day: 60 * $13 = $780 rev vs $420 + $300 = $720 cost -> +$60 net
+        assertEquals(60.0, sim.netAtSimulated, 0.01)
+        // Rain day: 42 * $13 = $546 rev vs $420 + $210 = $630 cost -> -$84 deficit risk!
+        assertEquals(-84.0, sim.netAtRain, 0.01)
+        // Rain-safe fee at 42 Scouts: ceil((630 / 42) * 1.05) = ceil(15.75) = $16.00
+        assertEquals(16.0, sim.rainSafeRecommendedFee, 0.01)
+        // Min youth to break even at $13 fee ($8 margin on $420 fixed): ceil(420 / 8) = 53 Scouts
+        assertEquals(53, sim.minYouthToBreakEvenAtFee)
+
+        // 3. Proactive Milestone & Overdue Gear Loan Evaluator
+        val overdueLoan = GearLoanEntry(
+            id = "gl-scale-1",
+            gearName = "5.00 oz Digital Derby Scale",
+            borrowerUnit = "Pack 412",
+            borrowerContactName = "Cubmaster",
+            checkoutDate = "2027-01-02",
+            dueBackDate = "2027-01-10",
+        )
+        val customComp = CustomCompetition(
+            id = "cc-cookoff",
+            title = "Klondike Chili Cook-Off",
+            track = ActivityTrack.SCOUTS_BSA,
+            criteria = listOf(
+                CustomCompCriterion("c1", "Taste", 50),
+                CustomCompCriterion("c2", "Camp Hygiene", 50),
+            ),
+            entries = listOf(
+                CustomCompEntry(
+                    id = "ent-1",
+                    unitLabel = "Troop 415",
+                    teamOrDenName = "Raven Patrol",
+                    scoresByCriterionId = mapOf("c1" to 40, "c2" to 42),
+                )
+            ),
+        )
+        val populated = clean.copy(
+            activities = listOf(hmsrAct),
+            gearLoans = listOf(overdueLoan),
+            customCompetitions = listOf(customComp),
+        )
+        val alerts = V900CommandSuite.evaluateProactiveAlerts(populated, today)
+        assertTrue(alerts.any { it.category == "GEAR_OVERDUE" && it.daysDelta == -5L })
+        assertTrue(alerts.any { it.category == "MILESTONE" && it.activityId == "act-klondike-2027" })
+
+        // 4. .fahbackup Snapshot Envelope Encode & Decode + Sheets CSV + Roundtable Brief
+        val fahBundle = V900CommandSuite.encodeFahBackupBundle(populated, appVersion = "9.0.0")
+        val inspected = V900CommandSuite.inspectAndDecodeFahBackup(fahBundle)
+        assertTrue(inspected.isValid)
+        assertEquals(V900CommandSuite.BACKUP_FORMAT_V9, inspected.formatVersion)
+        assertEquals(1, inspected.activityCount)
+        assertEquals(1, inspected.customCompCount)
+        assertEquals(1, inspected.gearLoanCount)
+        assertEquals("Frontier Winter Klondike", inspected.restoredState!!.activities.first().title)
+
+        val sheetsCsv = V900CommandSuite.buildGoogleSheetsCloseoutCsvBundle(populated)
+        assertTrue(sheetsCsv.contains("EVENT_BUDGET"))
+        assertTrue(sheetsCsv.contains("Frontier Winter Klondike"))
+
+        val rtBrief = V900CommandSuite.buildRoundtableProjectorBrief(populated, today)
+        assertTrue(rtBrief.contains("TONIGHT AT FRONTIER DISTRICT ROUNDTABLE"))
+        assertTrue(rtBrief.contains("Frontier Winter Klondike"))
+
+        // 5. Pixel Watch 4 Wrist Run-of-Show Checkoff & Custom Scorecard Quick-Judge Commands
+        val watchJson = com.chadgeist.frontieractivities.wearsync.PhoneWearSyncManager.buildWatchSnapshotJson(populated, today)
+        val watchRoot = org.json.JSONObject(watchJson)
+        assertEquals(1, watchRoot.getInt("overdueGearCount"))
+        assertEquals(2, watchRoot.getJSONArray("activities").getJSONObject(0).getJSONArray("runOfShow").length())
+        assertEquals(1, watchRoot.getJSONArray("customCompetitions").length())
+
+        val rosToggleOut = com.chadgeist.frontieractivities.wearsync.PhoneWearSyncManager.applyWatchCommandToState(
+            populated,
+            """{"action":"TOGGLE_RUN_OF_SHOW_BLOCK","activityId":"act-klondike-2027","blockId":"ros-1","done":true}""",
+        )
+        assertTrue(rosToggleOut.stateChanged)
+        assertTrue(rosToggleOut.updatedState.activities.first().runOfShow.first { it.id == "ros-1" }.done)
+
+        val scoreCompOut = com.chadgeist.frontieractivities.wearsync.PhoneWearSyncManager.applyWatchCommandToState(
+            rosToggleOut.updatedState,
+            """{"action":"SCORE_CUSTOM_COMP_ENTRY","compId":"cc-cookoff","entryId":"ent-1","unitLabel":"Troop 415","teamOrDenName":"Raven Patrol","scores":{"c1":48,"c2":47}}""",
+        )
+        assertTrue(scoreCompOut.stateChanged)
+        val updatedEntry = scoreCompOut.updatedState.customCompetitions.first().entries.first()
+        assertEquals(95, updatedEntry.scoresByCriterionId.values.sum())
+    }
 }
+
