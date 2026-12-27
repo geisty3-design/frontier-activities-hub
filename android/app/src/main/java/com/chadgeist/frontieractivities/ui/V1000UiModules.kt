@@ -71,7 +71,7 @@ fun V1000GateDepositAndTransmittalCard(
     BentoCard {
         SectionHeaderRow(
             title = "💵 Gate Cash & Check Deposit Transmittal (ext. 1212)",
-            subtitle = "Wave 2 • Reconcile pre-paid Black Pug registrations against event-day walk-in cash/checks and print a Beaver Family Service Center Deposit Transmittal PDF for Linda Preston.",
+            subtitle = "Reconcile pre-paid Black Pug registrations against event-day walk-in cash/checks and print a Beaver Family Service Center Deposit Transmittal PDF for Linda Preston.",
         )
 
         if (activeEvent == null) {
@@ -478,7 +478,7 @@ fun V1000GateDepositAndTransmittalCard(
 @Composable
 fun V1000CsvDeltaAndUnitCertificatesCard(
     state: ActivitiesHubState,
-    trackScope: String,
+    trackScope: String? = null,
     onUpdateState: (ActivitiesHubState) -> Unit,
     onShowToast: (String) -> Unit,
 ) {
@@ -486,7 +486,7 @@ fun V1000CsvDeltaAndUnitCertificatesCard(
     val scope = rememberCoroutineScope()
 
     val scopedEvents = remember(state.activities, trackScope) {
-        state.activities.filter { it.track == trackScope }.ifEmpty { state.activities }
+        state.activities.filter { trackScope == null || it.track == trackScope }.ifEmpty { state.activities }
     }
     var selectedActId by remember(scopedEvents) {
         mutableStateOf(scopedEvents.firstOrNull()?.id.orEmpty())
@@ -537,7 +537,7 @@ fun V1000CsvDeltaAndUnitCertificatesCard(
     BentoCard {
         SectionHeaderRow(
             title = "🎖️ Gate CSV Delta Diff & Closing-Flags Unit Certificates",
-            subtitle = "Wave 2 • Diff Friday-night Black Pug CSV updates without Youth PII and batch-print landscape participation / Honor Streamer certificates for every checked-in Pack or Troop.",
+            subtitle = "Diff Friday-night Black Pug CSV updates without Youth PII and batch-print landscape participation / Honor Streamer certificates for every checked-in Pack or Troop.",
         )
 
         if (activeEvent == null) {
@@ -927,7 +927,7 @@ fun V1000CommissaryShoppingScalerCard(
     BentoCard {
         SectionHeaderRow(
             title = "🛒 Camporee Commissary & Cracker-Barrel Scaler",
-            subtitle = "Wave 2 • Auto-computes bulk cracker-barrel/commissary quantities, potable water, ice bags, 48-qt coolers & allergy-safe substitutes from your checked-in headcounts.",
+            subtitle = "Auto-computes bulk cracker-barrel/commissary quantities, potable water, ice bags, 48-qt coolers & allergy-safe substitutes from your checked-in headcounts.",
         )
 
         if (scopedEvents.size > 1) {
@@ -1148,7 +1148,7 @@ fun V1000SupportTeamChannelBlastCard(
     BentoCard {
         SectionHeaderRow(
             title = "📡 Support Team Channel & Station Comms Blast",
-            subtitle = "Wave 2 • 1-tap Group SMS or BCC Gmail dispatch scoped to your real Support Team channels (Ch 3 Medical, Station Judges, Track Crew, or All Confirmed).",
+            subtitle = "1-tap Group SMS or BCC Gmail dispatch scoped to your real Support Team channels (Ch 3 Medical, Station Judges, Track Crew, or All Confirmed).",
         )
 
         if (state.teamMembers.isEmpty()) {
@@ -1331,7 +1331,7 @@ fun V1000PerOrgCalendarRoutingCard(
     BentoCard {
         SectionHeaderRow(
             title = "🗓️ Per-Organization Google Calendar Routing",
-            subtitle = "Wave 2 • Route Cub Scouts, Scouts BSA, District Day Camp, and Frontier District events to separate Google Calendars (e.g. personal vs. shared Frontier District calendar).",
+            subtitle = "Route Cub Scouts, Scouts BSA, District Day Camp, and Frontier District events to separate Google Calendars (e.g. personal vs. shared Frontier District calendar).",
         )
 
         if (!hasWritePerm) {

@@ -19,16 +19,23 @@
         </div>
       </div>
       <div class="top-actions">
-        <button id="gcalSyncTopBtn" class="emerald" type="button">📅 Sync Google Calendar</button>
+        <button id="gcalSyncTopBtn" class="emerald" type="button">📅 Sync Calendar</button>
         <button id="addEventTopBtn" type="button">+ Add Event</button>
-        <button id="marshalToolbarTopBtn" type="button">📣 Marshal &amp; Strobe</button>
-        <button id="voiceMemoTopBtn" type="button">🎙️ Voice Note</button>
-        <button id="chairBriefingTopBtn" type="button">🔊 20s Briefing</button>
-        <button id="rtSlideTopBtn" type="button">📽️ RT Slide</button>
-        <button id="gymTvBtn" type="button">Gym-TV Leaderboard</button>
-        <button id="csvBtn" type="button">Import Registration CSV</button>
-        <a id="pixelApkBtn" class="btn-link" href="https://github.com/geisty3-design/frontier-activities-hub/releases/latest/download/FrontierActivitiesHub-pixel10.apk" target="_blank" rel="noopener noreferrer">Pixel APK</a>
-        <a id="watchApkBtn" class="btn-link" href="https://github.com/geisty3-design/frontier-activities-hub/releases/latest/download/FrontierActivitiesHub-pixelwatch4.apk" target="_blank" rel="noopener noreferrer">Watch 4 APK</a>
+        <div class="quick-tools-wrap">
+          <button id="quickToolsTopBtn" type="button" popovertarget="quickToolsPopover">⚡ Quick Tools ▾</button>
+          <div id="quickToolsPopover" popover="auto" class="quick-tools-popover">
+            <div class="eyebrow" style="padding:4px 8px 6px;">Field &amp; Projector Utilities</div>
+            <button id="marshalToolbarTopBtn" type="button">📣 Marshal Strobe, Whistle &amp; Timer</button>
+            <button id="voiceMemoTopBtn" type="button">🎙️ Dictate Voice Field Note</button>
+            <button id="chairBriefingTopBtn" type="button">🔊 Speak 20s Chair Briefing</button>
+            <button id="gymTvBtn" type="button">📺 Gym-TV Stadium Leaderboard</button>
+            <button id="rtSlideTopBtn" type="button">📽️ 2nd-Wed Roundtable Slide</button>
+            <button id="csvBtn" type="button">📥 Import Registration CSV</button>
+            <div class="popover-divider"></div>
+            <a id="pixelApkBtn" class="btn-link" href="https://github.com/geisty3-design/frontier-activities-hub/releases/latest/download/FrontierActivitiesHub-pixel10.apk" target="_blank" rel="noopener noreferrer">📱 Download Pixel Phone APK</a>
+            <a id="watchApkBtn" class="btn-link" href="https://github.com/geisty3-design/frontier-activities-hub/releases/latest/download/FrontierActivitiesHub-pixelwatch4.apk" target="_blank" rel="noopener noreferrer">⌚ Download Pixel Watch 4 APK</a>
+          </div>
+        </div>
         <button id="authBtn" class="primary" type="button">Sign in with Google</button>
       </div>
     </header>
@@ -38,9 +45,9 @@
 
     <section class="hero" id="heroSection">
       <div>
-        <div class="eyebrow" id="heroEyebrow">Frontier District Activities HQ • v12.0.0 (Offline P2P Mesh Sync + Chief Judge Spread Audit + Derby Pit Queue + Orienteering Grid + Supply Burn + QR Placards)</div>
-        <h1 id="heroTitle">Cub Scout Yearly Events, Frontier Packs &amp; Derby / Regatta HQ</h1>
-        <div class="muted" id="heroSub">100% User-Only Data • Zero-Cell-Signal P2P Mesh Packet Relay • Chief Judge Score-Spread &amp; Tie-Breaker Audit • Derby Pit-Repair Queue • Timed Orienteering • Station QR Placards</div>
+        <div class="eyebrow" id="heroEyebrow">Cub Scouts • Frontier Packs</div>
+        <h1 id="heroTitle">Cub Scout Events &amp; Pack Operations</h1>
+        <div class="muted" id="heroSub">Organized into 4 clean event stages: 1) Plan &amp; Schedule • 2) Safety &amp; Setup • 3) Live Ops &amp; Scoring • 4) Closeout &amp; Restock</div>
       </div>
       <div class="kpi-grid" id="kpiStrip"></div>
     </section>

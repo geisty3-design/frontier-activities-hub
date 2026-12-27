@@ -12,8 +12,8 @@ android {
         applicationId = "com.chadgeist.frontieractivities"
         minSdk = 26
         targetSdk = 35
-        versionCode = 19
-        versionName = "12.0.0"
+        versionCode = 20
+        versionName = "12.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

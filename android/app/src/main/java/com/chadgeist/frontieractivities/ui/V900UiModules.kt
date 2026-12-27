@@ -909,7 +909,7 @@ fun V900SheetsAndBackupVaultCard(
     BentoCard {
         SectionHeaderRow(
             title = "📊 Sheets Financial Workbook & 1-Tap .fahbackup Restore",
-            subtitle = "Wave 1 (ext. 1212) • Export accounting workbooks for Linda Preston and save/restore full-workspace .fahbackup snapshots to Google Drive or Pixel Storage.",
+            subtitle = "Accounting (ext. 1212) • Export workbooks for Linda Preston and save/restore full-workspace .fahbackup snapshots to Google Drive or Pixel Storage.",
         )
 
         Row(

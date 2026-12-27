@@ -318,45 +318,136 @@ dialog::backdrop {
   gap: 10px;
 }
 
-/* v7.1.0 Decluttered Organization Workspace & Native <details> Disclosure Drawers */
+/* Decluttered 4-Stage Event-Lifecycle Bar, Quick Tools Popover & 1-Line Exclusive Accordions */
+.quick-tools-wrap {
+  position: relative;
+}
+
+.quick-tools-popover {
+  margin: 0;
+  inset: auto;
+  position: fixed;
+  top: 76px;
+  right: max(20px, calc((100vw - 1240px) / 2 + 20px));
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 10px;
+  min-width: 270px;
+  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.55);
+}
+
+.quick-tools-popover:popover-open {
+  display: grid;
+  gap: 6px;
+}
+
+.quick-tools-popover button,
+.quick-tools-popover .btn-link {
+  width: 100%;
+  justify-content: flex-start;
+  border-radius: 12px;
+  padding: 9px 12px;
+  background: transparent;
+  border-color: transparent;
+}
+
+.quick-tools-popover button:hover,
+.quick-tools-popover .btn-link:hover {
+  background: var(--surface-high);
+  border-color: var(--border);
+}
+
+.popover-divider {
+  height: 1px;
+  background: var(--border);
+  margin: 4px 0;
+}
+
+.lifecycle-bar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 780px) {
+  .lifecycle-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.lifecycle-stage-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 16px;
+  border-radius: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-weight: 700;
+  text-align: left;
+}
+
+.lifecycle-stage-btn.active {
+  background: var(--copper-strong);
+  border-color: var(--copper-strong);
+  color: #071317;
+  font-weight: 800;
+}
+
+.lifecycle-stage-btn.active .pill {
+  background: rgba(7, 19, 23, 0.18);
+  color: #071317;
+}
+
 .org-workspace {
   display: grid;
-  gap: 20px;
+  gap: 14px;
 }
 
 .org-section-label {
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 800;
-  letter-spacing: 0.09em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--muted);
-  margin: 4px 2px -8px;
+  margin: 2px 4px -4px;
 }
 
 details.org-drawer {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  border-radius: 20px;
   overflow: hidden;
   transition: border-color 0.16s ease;
 }
 
 details.org-drawer[open] {
-  border-color: rgba(245, 158, 11, 0.55);
+  border-color: rgba(245, 158, 11, 0.65);
 }
 
 details.org-drawer > summary {
   list-style: none;
   cursor: pointer;
-  padding: 18px 22px;
+  padding: 14px 18px;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   font-weight: 800;
-  font-size: 16px;
+  font-size: 15px;
   user-select: none;
+}
+
+details.org-drawer > summary > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 details.org-drawer > summary::-webkit-details-marker {
@@ -365,6 +456,7 @@ details.org-drawer > summary::-webkit-details-marker {
 
 details.org-drawer > summary .drawer-chevron {
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 8px;
   font-size: 12px;
@@ -378,7 +470,7 @@ details.org-drawer[open] > summary {
 }
 
 .org-drawer-body {
-  padding: 20px 22px 22px;
+  padding: 18px 20px 20px;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -392,6 +484,6 @@ details.org-drawer[open] > summary {
 
 @media print {
   body { background: #fff; color: #111; }
-  .topbar, .nav-dock, .no-print { display: none !important; }
+  .topbar, .nav-dock, .lifecycle-bar, .no-print { display: none !important; }
   .card, .subtile, details.org-drawer { border-color: #ccc; background: #fff; color: #111; break-inside: avoid; }
 }
