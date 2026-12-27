@@ -343,7 +343,7 @@ fun OrganizationSectionsHost(
                             cardId = "cub-safe",
                             title = "🛡️ SAFE & Shooting Sports Pre-Flight Checklist",
                             subtitle = "Archery, BB, Slingshot, Two-Deep & Parking sign-offs + Compliance PDF",
-                            badge = "${state.safePreflightPackets.size} Signed",
+                            badge = "${state.safeRangeSignOffs.size} Signed",
                             openCardId = openCardKey,
                             onToggle = ::toggleCard,
                         ) {
@@ -676,7 +676,7 @@ fun OrganizationSectionsHost(
                             cardId = "bsa-safe",
                             title = "🛡️ SAFE & Range Pre-Flight Compliance Vault",
                             subtitle = "Range, axe yard, campfire, Two-Deep & parking sign-offs + PDF",
-                            badge = "${state.safePreflightPackets.size} Signed",
+                            badge = "${state.safeRangeSignOffs.size} Signed",
                             openCardId = openCardKey,
                             onToggle = ::toggleCard,
                         ) {
@@ -1031,7 +1031,7 @@ fun OrganizationSectionsHost(
                             cardId = "camp-safe",
                             title = "🛡️ Camp SAFE & Range Pre-Flight Sign-Off",
                             subtitle = "Morning range, shade/water & Two-Deep inspection + PDF",
-                            badge = "${state.safePreflightPackets.size} Signed",
+                            badge = "${state.safeRangeSignOffs.size} Signed",
                             openCardId = openCardKey,
                             onToggle = ::toggleCard,
                         ) {
@@ -1273,7 +1273,7 @@ fun OrganizationSectionsHost(
                             cardId = "dist-rt-slide",
                             title = "📽️ 2nd-Wednesday Roundtable Projector Slide",
                             subtitle = "Full-screen announcement slide & QR poster for monthly Roundtable",
-                            badge = rtSchedule.nextDate,
+                            badge = rtSchedule.nextDate.toString(),
                             openCardId = openCardKey,
                             onToggle = ::toggleCard,
                         ) {
@@ -1512,7 +1512,7 @@ fun OrganizationSectionsHost(
                             cardId = "dist-lost-fieldhouse",
                             title = "🧤 Zero-PII Lost & Found + Fieldhouse Sync",
                             subtitle = "Post found event gear items & sync schedules with Frontier Fieldhouse",
-                            badge = "${state.lostAndFoundItems.count { !it.claimed }} Unclaimed",
+                            badge = "${state.lostAndFoundItems.count { !it.isClaimed }} Unclaimed",
                             openCardId = openCardKey,
                             onToggle = ::toggleCard,
                         ) {
@@ -1633,7 +1633,7 @@ fun OrganizationSectionsHost(
                             cardId = "hmc-safe",
                             title = "🛡️ Council SAFE & Range Compliance PDF Vault",
                             subtitle = "Export signed SAFE & Shooting Sports compliance packets (ext. 1225 / 1233)",
-                            badge = "${state.safePreflightPackets.size} Packets",
+                            badge = "${state.safeRangeSignOffs.size} Packets",
                             openCardId = openCardKey,
                             onToggle = ::toggleCard,
                         ) {
