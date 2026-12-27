@@ -160,6 +160,7 @@ data class UnitBoardSubmission(
 // =========================================================================
 
 object TacticalDispatchKind {
+    const val GENERAL_HQ = "GENERAL_HQ"
     const val MEDICAL_NEEDED = "MEDICAL_NEEDED"
     const val WATER_REFILL = "WATER_REFILL"
     const val TRACK_READY = "TRACK_READY"
