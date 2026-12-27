@@ -660,6 +660,36 @@ function buildPublicEventBoardFirestoreDoc(uid, state, boardCode, focusedActivit
         })),
       };
     })(),
+    pitRepairQueue: (state.derbyPitQueue || [])
+      .filter((p) => !act?.id || !p.activityId || p.activityId === act.id)
+      .slice(0, 36)
+      .map((p) => ({
+        carNumber: p.carNumber,
+        unitLabel: p.unitLabel || '',
+        rankLabel: p.rankLabel || '',
+        measuredWeightOz: Number(p.measuredWeightOz) || 5.05,
+        defectsLabel: (p.defectTags || [])
+          .map((t) => Object.fromEntries(V700.WEB_DERBY_PIT_DEFECTS)[t] || t)
+          .join(', '),
+        status: p.status || 'IN_PIT_REPAIR',
+        statusLabel: (V700.WEB_DERBY_PIT_STATUSES[p.status] || V700.WEB_DERBY_PIT_STATUSES.IN_PIT_REPAIR).label,
+        updatedAtLabel: p.updatedAtLabel || '',
+      })),
+    orienteeringTitle: state.orienteeringConfig?.courseTitle || 'Frontier Compass & Trail Orienteering Course',
+    orienteeringStandings: V700.computeWebOrienteeringStandings(
+      (state.orienteeringRuns || []).filter((r) => !act?.id || !r.activityId || r.activityId === act.id),
+      state.orienteeringConfig || {}
+    ).slice(0, 24).map((st) => ({
+      rank: st.rank,
+      waveNumber: st.run.waveNumber || 1,
+      unitLabel: st.run.unitLabel || '',
+      patrolOrTeamName: st.run.patrolOrTeamName || '',
+      status: st.status,
+      checkpointsPunched: Number(st.run.checkpointsPunched) || 0,
+      totalCheckpoints: Number(state.orienteeringConfig?.totalCheckpoints) || 6,
+      rawTimeLabel: V700.formatWebDurationMmSs(st.rawElapsedSec),
+      netTimeLabel: V700.formatWebDurationMmSs(st.netAdjustedSec),
+    })),
   });
 
   let safeBoardJson = JSON.stringify(makePayload(true));
@@ -1650,6 +1680,9 @@ function renderUnitLeaderEventBoard() {
   const ros = Array.isArray(payload.runOfShow) ? payload.runOfShow : [];
   const pins = Array.isArray(payload.siteMapPins) ? payload.siteMapPins : [];
   const siteAssignments = Array.isArray(payload.siteAssignments) ? payload.siteAssignments : [];
+  const pitRepairQueue = Array.isArray(payload.pitRepairQueue) ? payload.pitRepairQueue : [];
+  const orienteeringStandings = Array.isArray(payload.orienteeringStandings) ? payload.orienteeringStandings : [];
+  const orienteeringTitle = payload.orienteeringTitle || 'Timed Orienteering & Trail Course';
   const shelterRoll = payload.shelterRollCall && Array.isArray(payload.shelterRollCall.entries)
     ? payload.shelterRollCall
     : { totalUnits: 0, accountedUnits: 0, allClear: false, entries: [] };
@@ -1690,6 +1723,46 @@ function renderUnitLeaderEventBoard() {
               `).join('')}
             </div>
           ` : `<div class="muted">Unit Leaders: confirm your Pack/Troop shelter arrival with Event HQ on FRS Ch 1.</div>`}
+        </div>
+      ` : ''}
+
+      ${pitRepairQueue.length ? `
+        <div class="card" style="border-color:var(--copper);">
+          <div class="row-between">
+            <h3>🔧 Pinewood Derby Pit-Repair &amp; Re-Weigh Board (Car # Only)</h3>
+            <span class="pill ${pitRepairQueue.some((p) => p.status === 'READY_FOR_REWEIGH') ? 'warn' : 'good'}">${pitRepairQueue.filter((p) => p.status !== 'PASSED_INSPECTION').length} Active in Pit</span>
+          </div>
+          <div class="grid-2">
+            ${pitRepairQueue.map((p) => `
+              <div class="subtile row-between">
+                <div>
+                  <strong>🏎️ Car #${escapeHtml(p.carNumber)}</strong>${p.unitLabel ? ` • ${escapeHtml(p.unitLabel)}` : ''} (${Number(p.measuredWeightOz || 5).toFixed(2)} oz)
+                  <div class="muted">${escapeHtml(p.defectsLabel || '')}</div>
+                </div>
+                <span class="pill ${p.status === 'PASSED_INSPECTION' ? 'good' : p.status === 'READY_FOR_REWEIGH' ? 'warn' : 'urgent'}">${escapeHtml(p.statusLabel || p.status)}</span>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      ` : ''}
+
+      ${orienteeringStandings.length ? `
+        <div class="card">
+          <div class="row-between">
+            <h3>🧭 ${escapeHtml(orienteeringTitle)}</h3>
+            <span class="pill good">${orienteeringStandings.length} Patrol Wave(s)</span>
+          </div>
+          <div style="display:grid;gap:6px;">
+            ${orienteeringStandings.map((st) => `
+              <div class="subtile row-between" style="font-variant-numeric:tabular-nums;">
+                <div>
+                  <strong>${st.rank > 0 ? `#${st.rank}` : `Wave ${st.waveNumber}`} • ${escapeHtml(st.unitLabel)} ${escapeHtml(st.patrolOrTeamName)}</strong>
+                  <div class="muted">Checkpoints: ${st.checkpointsPunched}/${st.totalCheckpoints} • Raw: ${escapeHtml(st.rawTimeLabel)}</div>
+                </div>
+                <span class="pill ${st.status === 'FINISHED' ? 'good' : st.status === 'ON_TRAIL' ? 'warn' : ''}">${st.status === 'FINISHED' ? `Net ${escapeHtml(st.netTimeLabel)}` : st.status === 'ON_TRAIL' ? `⏱️ On Trail` : 'Staged'}</span>
+              </div>
+            `).join('')}
+          </div>
         </div>
       ` : ''}
 
@@ -2051,11 +2124,28 @@ function render() {
           </div>
         </div>
       `;
-    } else if (heats.length > 0) {
-      tvTitle = 'District Pinewood Derby Perfect-N Race Board';
-      const trackBanner = onTrackHeat
-        ? `<div class="tv-row" style="border:2px solid var(--copper);"><span>🏁 ON TRACK — HEAT #${onTrackHeat.heatNumber}</span><span style="color:var(--copper);">${onTrackHeat.lanes.map((l) => `L${l.laneNumber}: #${escapeHtml(l.carNumber)}`).join(' • ')}</span></div>`
-        : `<div class="tv-row"><span>🏁 ALL ${heats.length} PERFECT-N HEATS COMPLETE!</span><span style="color:var(--emerald);">FINAL STANDINGS</span></div>`;
+    } else if (gymTvMode === 'ORIENTEERING') {
+      const ortCfg = appState.orienteeringConfig || {};
+      const ortStandings = V700.computeWebOrienteeringStandings(appState.orienteeringRuns || [], ortCfg);
+      tvTitle = `🧭 ${escapeHtml(ortCfg.courseTitle || 'Timed Orienteering & Trail Course')}`;
+      rowsHtml = ortStandings.length
+        ? ortStandings.map((st) => `
+            <div class="tv-row" style="font-variant-numeric:tabular-nums;">
+              <span>${st.rank > 0 ? `#${st.rank}` : `Wave ${st.run.waveNumber || 1}`} ${escapeHtml(st.run.unitLabel)} • ${escapeHtml(st.run.patrolOrTeamName)} (${st.run.checkpointsPunched || 0}/${ortCfg.totalCheckpoints || 6} CP)</span>
+              <span style="color:${st.status === 'FINISHED' ? 'var(--emerald)' : 'var(--copper)'};">${st.status === 'FINISHED' ? `Net ${V700.formatWebDurationMmSs(st.netAdjustedSec)}` : st.status === 'ON_TRAIL' ? `⏱️ ${V700.formatWebDurationMmSs(st.rawElapsedSec)}` : 'STAGED'}</span>
+            </div>`).join('')
+        : `<div class="tv-row"><span>Awaiting Staggered Orienteering Patrol Waves...</span><span>00:00</span></div>`;
+    } else if (heats.length > 0 || (appState.derbyPitQueue || []).length > 0) {
+      tvTitle = 'District Pinewood Derby Race & Pit-Repair Board';
+      const activePitCars = (appState.derbyPitQueue || []).filter((p) => p.status !== 'PASSED_INSPECTION');
+      const pitBanner = activePitCars.length
+        ? `<div class="tv-row" style="border:2px solid #f59e0b;"><span>🔧 PIT &amp; RE-WEIGH QUEUE (CAR # ONLY)</span><span style="color:#fbbf24;">${activePitCars.map((p) => `#${escapeHtml(p.carNumber)} (${p.status === 'READY_FOR_REWEIGH' ? '⚖️ RE-WEIGH NOW' : '🔧 IN PIT'})`).join(' • ')}</span></div>`
+        : '';
+      const trackBanner = heats.length
+        ? (onTrackHeat
+          ? `<div class="tv-row" style="border:2px solid var(--copper);"><span>🏁 ON TRACK — HEAT #${onTrackHeat.heatNumber}</span><span style="color:var(--copper);">${onTrackHeat.lanes.map((l) => `L${l.laneNumber}: #${escapeHtml(l.carNumber)}`).join(' • ')}</span></div>`
+          : `<div class="tv-row"><span>🏁 ALL ${heats.length} PERFECT-N HEATS COMPLETE!</span><span style="color:var(--emerald);">FINAL STANDINGS</span></div>`)
+        : '';
       const deckBanner = onDeckHeat
         ? `<div class="tv-row"><span>⏭ ON DECK — HEAT #${onDeckHeat.heatNumber}</span><span class="muted">${onDeckHeat.lanes.map((l) => `L${l.laneNumber}: #${escapeHtml(l.carNumber)}`).join(' • ')}</span></div>`
         : '';
@@ -2064,7 +2154,7 @@ function render() {
           <span>#${i + 1} Car #${escapeHtml(c.carNumber)} (${escapeHtml(c.unitLabel)} • ${escapeHtml(c.rankLabel)})</span>
           <span style="color:var(--emerald);">${c.points} pts${c.averageSec > 0 ? ` • ${c.averageSec.toFixed(3)}s` : ''}</span>
         </div>`).join('');
-      rowsHtml = trackBanner + deckBanner + leaderRows;
+      rowsHtml = pitBanner + trackBanner + deckBanner + leaderRows;
     } else {
       tvTitle = 'District Pinewood Derby Rank Schedule';
       rowsHtml = (appState.derbyAndCheckIn?.rankHeats || []).map((h) => `
@@ -2074,7 +2164,7 @@ function render() {
         </div>`).join('');
     }
 
-    const tvModes = ['FIRST_AID', 'DERBY', 'KLONDIKE', 'SPRING', 'CUSTOM_COMP', 'ROUNDTABLE'];
+    const tvModes = ['FIRST_AID', 'DERBY', 'KLONDIKE', 'ORIENTEERING', 'SPRING', 'CUSTOM_COMP', 'ROUNDTABLE'];
     canvas.innerHTML = `
       <div class="tv-board" style="margin-top:20px;">
         <div class="row-between">
@@ -2878,6 +2968,285 @@ function render() {
   };
 
   // =========================================================================
+  // WAVE 4 (v12.0.0) DRAWER HELPERS (P2P MESH, CHIEF JUDGE AUDIT, DERBY PIT,
+  // TIMED ORIENTEERING, SUPPLY BURN-RATE & WEATHERPROOF STATION QR PLACARDS)
+  // =========================================================================
+
+  const renderWave4MeshAndChiefAuditDrawerHtml = (defaultAuditScope, drawerId, scopedActs = []) => {
+    const scopeKey = window[`__w4AuditScope_${drawerId}`] || defaultAuditScope || 'FIRST_AID_MEET';
+    const selCompId = window[`__w4AuditComp_${drawerId}`] || (appState.customCompetitions?.[0]?.id || '');
+    const audit = V700.auditWebCompetitionScoreSpreadAndTies(appState, scopeKey, selCompId);
+    const activeAct = scopedActs[0] || yrActs[0] || null;
+    const meshRole = window.__w4MeshRole || 'HQ_CHIEF_JUDGE';
+    const meshName = window.__w4MeshNodeName || `${appState.profile?.name || 'Chad D. Geist'} • Web HQ`;
+
+    const body = `
+      <div class="grid-2">
+        <div class="subtile" style="display:grid;gap:8px;">
+          <div class="row-between">
+            <strong>📡 Offline P2P .fahmesh Packet Relay (Pixel ↔ Web HQ)</strong>
+            <span class="pill good">0-Bar Compatible</span>
+          </div>
+          <div class="muted">100% wire-compatible with Android Pixel Google Nearby Connections (<code>FAH_NEARBY_MESH_V12</code>). Beam patrol scores, Derby pit queue, check-ins &amp; trail times across tabs via BroadcastChannel or air-gapped clipboard/file drop.</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <input id="w4MeshName_${escapeHtml(drawerId)}" value="${escapeHtml(meshName)}" placeholder="Mesh Callsign" />
+            <select id="w4MeshRole_${escapeHtml(drawerId)}">
+              ${V700.WEB_MESH_ROLES.map(([k, lbl]) => `<option value="${escapeHtml(k)}" ${k === meshRole ? 'selected' : ''}>${escapeHtml(lbl)}</option>`).join('')}
+            </select>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="primary" data-w4-mesh-broadcast="${escapeHtml(drawerId)}" data-act-id="${escapeHtml(activeAct?.id || '')}">📡 Broadcast Local Mesh</button>
+            <button type="button" data-w4-mesh-copy="${escapeHtml(drawerId)}" data-act-id="${escapeHtml(activeAct?.id || '')}">📋 Copy .fahmesh</button>
+            <button type="button" data-w4-mesh-download="${escapeHtml(drawerId)}" data-act-id="${escapeHtml(activeAct?.id || '')}">💾 Download .fahmesh</button>
+          </div>
+          <textarea id="w4MeshPaste_${escapeHtml(drawerId)}" rows="2" placeholder="Paste offline .fahmesh JSON packet from Pixel or Station Judge..."></textarea>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="emerald" data-w4-mesh-merge="${escapeHtml(drawerId)}">✅ Validate &amp; Merge Peer Packet</button>
+            <label class="btn-link" style="cursor:pointer;">📂 Load .fahmesh File<input type="file" accept=".fahmesh,.json,application/json" data-w4-mesh-file="${escapeHtml(drawerId)}" style="display:none;" /></label>
+          </div>
+        </div>
+
+        <div class="subtile" style="display:grid;gap:8px;">
+          <div class="row-between" style="flex-wrap:wrap;gap:6px;">
+            <strong>⚖️ Chief Judge Score-Spread &amp; Tie-Breaker Audit</strong>
+            <span class="pill ${escapeHtml(audit.pillCls || '')}">${escapeHtml(audit.overallVerdictBadge)}</span>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            ${[
+              ['FIRST_AID_MEET', '🩹 First Aid Stations'],
+              ['KLONDIKE_DERBY', '🛷 Klondike Towns'],
+              ['CUSTOM_COMPETITION', '🏆 Custom Rubric'],
+            ].map(([k, lbl]) => `<button type="button" class="${scopeKey === k ? 'primary' : ''}" data-w4-audit-scope="${escapeHtml(k)}" data-drawer="${escapeHtml(drawerId)}">${lbl}</button>`).join('')}
+          </div>
+          ${audit.stationRows.length === 0 ? `<div class="muted">Zero scores recorded yet for ${escapeHtml(audit.competitionTitle)}. Score entries or merge a judge packet to audit ±8% harsh/lenient outliers and ties.</div>` : `
+            <div class="muted">${escapeHtml(audit.competitionTitle)} • ${audit.totalTeamsEvaluated} Teams • Global Mean <strong>${audit.globalMeanPct.toFixed(1)}%</strong></div>
+            <div style="overflow-x:auto;">
+              <table style="width:100%;border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums;">
+                <thead>
+                  <tr style="text-align:left;border-bottom:1px solid rgba(255,255,255,0.14);">
+                    <th scope="col" style="padding:4px;">Station / Pillar</th>
+                    <th scope="col" style="padding:4px;">Avg</th>
+                    <th scope="col" style="padding:4px;">Range</th>
+                    <th scope="col" style="padding:4px;">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${audit.stationRows.map((r) => `
+                    <tr style="border-bottom:1px dashed rgba(255,255,255,0.08);">
+                      <td style="padding:4px;"><strong>${escapeHtml(r.label)}</strong></td>
+                      <td style="padding:4px;">${r.meanPoints.toFixed(1)}/${r.maxPossiblePoints}</td>
+                      <td style="padding:4px;">${r.minPoints}–${r.maxPoints} (n=${r.entriesScored})</td>
+                      <td style="padding:4px;"><span class="pill ${escapeHtml(r.pillCls)}">${escapeHtml(r.badge)}</span></td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+            ${audit.tieBreakerCards.map((tc) => `
+              <div class="subtile" style="border-color:var(--copper);">
+                <div class="row-between">
+                  <strong>🏅 ${escapeHtml(tc.rankSlotLabel)}</strong>
+                  <span class="pill ${tc.isExactTie ? 'warn' : 'good'}">Edge: ${escapeHtml(tc.resolvedWinnerLabel)}</span>
+                </div>
+                ${tc.explanationSteps.map((s) => `<div class="muted">• ${escapeHtml(s)}</div>`).join('')}
+              </div>
+            `).join('')}
+          `}
+        </div>
+      </div>
+    `;
+    return drawerHtml(
+      drawerId,
+      '📡 Zero-Cell-Signal P2P Mesh Sync &amp; ⚖️ Chief Judge Score-Spread / Tie-Breaker Audit',
+      `<span class="pill ${escapeHtml(audit.pillCls || 'good')}">${escapeHtml(audit.overallVerdictBadge)}</span>`,
+      body
+    );
+  };
+
+  const renderWave4DerbyPitQueueDrawerHtml = (drawerId, scopedActs = []) => {
+    const pitList = Array.isArray(appState.derbyPitQueue) ? appState.derbyPitQueue : [];
+    const activePit = pitList.filter((p) => p.status !== 'PASSED_INSPECTION');
+    const readyCount = pitList.filter((p) => p.status === 'READY_FOR_REWEIGH').length;
+    const actId = scopedActs[0]?.id || '';
+    const defectMap = Object.fromEntries(V700.WEB_DERBY_PIT_DEFECTS);
+
+    const body = `
+      <div class="row-between" style="flex-wrap:wrap;gap:8px;">
+        <div class="muted">Strictly <strong>Car # &amp; Pack # only</strong> (Zero Youth PII). Broadcasts live onto Gym-TV, Pixel Watch 4, and <code>?eventBoard=&lt;CODE&gt;</code>.</div>
+        ${readyCount > 0 ? `<button type="button" data-w4-pit-pa="1">🔊 PA Call Re-Weigh (${readyCount})</button>` : ''}
+      </div>
+      <div style="display:grid;grid-template-columns:0.7fr 0.7fr 0.9fr 1.1fr 1.2fr auto;gap:8px;">
+        <input id="w4PitCar_${escapeHtml(drawerId)}" placeholder="Car #" />
+        <input id="w4PitWt_${escapeHtml(drawerId)}" type="number" step="0.01" value="5.08" placeholder="oz" />
+        <input id="w4PitUnit_${escapeHtml(drawerId)}" placeholder="Pack #" />
+        <select id="w4PitDefect_${escapeHtml(drawerId)}">
+          ${V700.WEB_DERBY_PIT_DEFECTS.map(([k, lbl]) => `<option value="${escapeHtml(k)}">${escapeHtml(lbl)}</option>`).join('')}
+        </select>
+        <input id="w4PitNotes_${escapeHtml(drawerId)}" placeholder="Adjustment note (optional)" />
+        <button type="button" class="primary" data-w4-pit-add="${escapeHtml(drawerId)}" data-act-id="${escapeHtml(actId)}">+ Send to Pit</button>
+      </div>
+      ${pitList.length === 0 ? `<div class="muted">0 cars in Pit-Repair Queue — all checked-in cars currently clear.</div>` : `
+        <div style="display:grid;gap:8px;">
+          ${pitList.map((p) => {
+            const stMeta = V700.WEB_DERBY_PIT_STATUSES[p.status] || V700.WEB_DERBY_PIT_STATUSES.IN_PIT_REPAIR;
+            return `
+              <div class="subtile row-between" style="flex-wrap:wrap;gap:8px;font-variant-numeric:tabular-nums;">
+                <div>
+                  <strong>🏎️ Car #${escapeHtml(p.carNumber)}</strong>${p.unitLabel ? ` • ${escapeHtml(p.unitLabel)}` : ''} (${Number(p.measuredWeightOz || 5).toFixed(2)} oz)
+                  <div class="muted">${(p.defectTags || []).map((t) => escapeHtml(defectMap[t] || t)).join(' • ')}${p.pitNotes ? ` — ${escapeHtml(p.pitNotes)}` : ''}</div>
+                </div>
+                <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                  <span class="pill ${stMeta.pillCls}">${escapeHtml(stMeta.label)}</span>
+                  ${p.status === 'IN_PIT_REPAIR' ? `<button type="button" class="primary" data-w4-pit-status="READY_FOR_REWEIGH" data-car="${escapeHtml(p.carNumber)}" data-drawer="${escapeHtml(drawerId)}">⚖️ Ready Re-Weigh</button>` : ''}
+                  ${p.status !== 'PASSED_INSPECTION' ? `<button type="button" class="emerald" data-w4-pit-status="PASSED_INSPECTION" data-car="${escapeHtml(p.carNumber)}" data-drawer="${escapeHtml(drawerId)}">✅ Pass &le; 5.00 oz</button>` : ''}
+                  <button type="button" data-w4-pit-del="${escapeHtml(p.id)}" data-drawer="${escapeHtml(drawerId)}">✕</button>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `}
+    `;
+    return drawerHtml(
+      drawerId,
+      '🔧 Pinewood Derby Pit-Repair &amp; Re-Inspection Queue (Car # Only)',
+      `<span class="pill ${readyCount > 0 ? 'warn' : activePit.length > 0 ? 'urgent' : 'good'}">${activePit.length ? `${activePit.length} In Pit (${readyCount} Re-Weigh)` : 'Pit Clear ✓'}</span>`,
+      body
+    );
+  };
+
+  const renderWave4OrienteeringGridDrawerHtml = (drawerId, scopedActs = []) => {
+    const cfg = appState.orienteeringConfig || {
+      courseTitle: 'Frontier Compass & Trail Orienteering Course',
+      staggerIntervalMinutes: 3,
+      totalCheckpoints: 6,
+      bonusSecPerCheckpoint: 60,
+      penaltySecPerMiss: 120,
+    };
+    const standings = V700.computeWebOrienteeringStandings(appState.orienteeringRuns || [], cfg);
+    const onTrailCount = standings.filter((s) => s.status === 'ON_TRAIL').length;
+    const nextStaged = standings.filter((s) => s.status === 'STAGED').sort((a, b) => (a.run.waveNumber || 1) - (b.run.waveNumber || 1))[0];
+    const actId = scopedActs[0]?.id || '';
+
+    const body = `
+      <div class="row-between" style="flex-wrap:wrap;gap:8px;">
+        <div class="muted">${escapeHtml(cfg.courseTitle)} • <strong>${cfg.staggerIntervalMinutes}m Stagger</strong> • -${cfg.bonusSecPerCheckpoint}s/Checkpoint Bonus • +${cfg.penaltySecPerMiss}s/Miss Penalty</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          ${[2, 3, 5, 10].map((m) => `<button type="button" class="${Number(cfg.staggerIntervalMinutes) === m ? 'primary' : ''}" data-w4-ort-stagger="${m}" data-drawer="${escapeHtml(drawerId)}">${m}m Waves</button>`).join('')}
+          ${nextStaged ? `<button type="button" class="emerald" data-w4-ort-start="${escapeHtml(nextStaged.run.id)}" data-drawer="${escapeHtml(drawerId)}">🚀 Start Wave #${nextStaged.run.waveNumber}</button>` : ''}
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:8px;">
+        <input id="w4OrtUnit_${escapeHtml(drawerId)}" placeholder="Unit (e.g. Troop 415)" />
+        <input id="w4OrtPatrol_${escapeHtml(drawerId)}" placeholder="Patrol / Team (Zero Youth PII)" />
+        <button type="button" class="primary" data-w4-ort-add="${escapeHtml(drawerId)}" data-act-id="${escapeHtml(actId)}">+ Stage Wave</button>
+      </div>
+      ${standings.length === 0 ? `<div class="muted">Stage patrols above to launch staggered 2–10 minute waves and compute net adjusted trail times.</div>` : `
+        <div style="display:grid;gap:8px;">
+          ${standings.map((st) => {
+            const r = st.run;
+            return `
+              <div class="subtile row-between" style="flex-wrap:wrap;gap:8px;font-variant-numeric:tabular-nums;">
+                <div>
+                  <strong>${st.rank > 0 ? `#${st.rank}` : `Wave ${r.waveNumber}`} • ${escapeHtml(r.unitLabel)} • ${escapeHtml(r.patrolOrTeamName)}</strong>
+                  <div class="muted">Raw: ${V700.formatWebDurationMmSs(st.rawElapsedSec)} • Checkpoints: ${r.checkpointsPunched || 0}/${cfg.totalCheckpoints || 6} (-${st.bonusCreditSec}s) • Misses: ${r.missedOrHintCount || 0} (+${st.penaltyAddedSec}s)</div>
+                </div>
+                <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                  <span class="pill ${st.status === 'FINISHED' ? 'good' : st.status === 'ON_TRAIL' ? 'warn' : ''}">${st.status === 'FINISHED' ? `Net ${V700.formatWebDurationMmSs(st.netAdjustedSec)}` : st.status === 'ON_TRAIL' ? `⏱️ ${V700.formatWebDurationMmSs(st.rawElapsedSec)}` : `Stagger +${V700.formatWebDurationMmSs(r.scheduledOffsetSec || 0)}`}</span>
+                  ${st.status === 'STAGED' ? `<button type="button" class="primary" data-w4-ort-start="${escapeHtml(r.id)}" data-drawer="${escapeHtml(drawerId)}">▶ Start</button>` : ''}
+                  ${st.status === 'ON_TRAIL' ? `<button type="button" class="emerald" data-w4-ort-finish="${escapeHtml(r.id)}" data-drawer="${escapeHtml(drawerId)}">🏁 Finish</button>` : ''}
+                  <button type="button" data-w4-ort-punch="${escapeHtml(r.id)}" data-drawer="${escapeHtml(drawerId)}">+CP (${r.checkpointsPunched || 0})</button>
+                  <button type="button" data-w4-ort-miss="${escapeHtml(r.id)}" data-drawer="${escapeHtml(drawerId)}">+Miss (${r.missedOrHintCount || 0})</button>
+                  <button type="button" data-w4-ort-del="${escapeHtml(r.id)}" data-drawer="${escapeHtml(drawerId)}">✕</button>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `}
+    `;
+    return drawerHtml(
+      drawerId,
+      '🧭 Timed Orienteering &amp; Trail Course Staggered-Start Stopwatch Grid',
+      `<span class="pill ${onTrailCount > 0 ? 'warn' : standings.length ? 'good' : ''}">${onTrailCount > 0 ? `${onTrailCount} On Trail` : `${standings.length} Wave(s)`}</span>`,
+      body
+    );
+  };
+
+  const renderWave4SupplyBurnAndPlacardsDrawerHtml = (drawerId, scopedActs = [], defaultPlacardMode = 'ROTATIONS') => {
+    const logs = Array.isArray(appState.supplyBurnLog) ? appState.supplyBurnLog : [];
+    const totalBurnCost = logs.reduce((acc, b) => acc + Math.max(0, (Number(b.qtyPacked) || 0) - (Number(b.qtyRemaining) || 0)) * (Number(b.unitCost) || 0), 0);
+    const needRestockCount = logs.filter((b) => Math.max(0, (Number(b.qtyPacked) || 0) - (Number(b.qtyRemaining) || 0)) > 0).length;
+    const act = scopedActs[0] || yrActs[0] || null;
+    const catMap = Object.fromEntries(V700.WEB_SUPPLY_BURN_CATEGORIES.map(([k, lbl]) => [k, lbl]));
+    const plMode = window[`__w4PlacardMode_${drawerId}`] || defaultPlacardMode;
+
+    const body = `
+      <div class="grid-2">
+        <div class="subtile" style="display:grid;gap:8px;">
+          <div class="row-between" style="flex-wrap:wrap;gap:6px;">
+            <strong>📦 Event Consumables &amp; Supply Burn-Rate Log</strong>
+            ${needRestockCount > 0 ? `<button type="button" class="emerald" data-w4-burn-push="${escapeHtml(drawerId)}">🛒 Push Restock (+10%) to Victoria ext. 1210</button>` : ''}
+          </div>
+          <div style="display:grid;grid-template-columns:1.3fr 1.1fr 0.6fr 0.6fr 0.6fr auto;gap:6px;">
+            <input id="w4BurnName_${escapeHtml(drawerId)}" placeholder="Item (e.g. 4&quot; Gauze / Targets)" />
+            <select id="w4BurnCat_${escapeHtml(drawerId)}">
+              ${V700.WEB_SUPPLY_BURN_CATEGORIES.map(([k, lbl]) => `<option value="${escapeHtml(k)}">${escapeHtml(lbl)}</option>`).join('')}
+            </select>
+            <input id="w4BurnPack_${escapeHtml(drawerId)}" type="number" min="0" value="24" placeholder="Packed" title="Qty Packed" />
+            <input id="w4BurnRem_${escapeHtml(drawerId)}" type="number" min="0" value="6" placeholder="Left" title="Qty Remaining" />
+            <input id="w4BurnCost_${escapeHtml(drawerId)}" type="number" min="0" step="0.01" value="1.50" placeholder="$" title="Unit Cost" />
+            <button type="button" class="primary" data-w4-burn-add="${escapeHtml(drawerId)}" data-act-id="${escapeHtml(act?.id || '')}">+ Log</button>
+          </div>
+          ${logs.length === 0 ? `<div class="muted">Log gauze, paper targets, BBs, cocoa cups, or patches used to auto-populate next cycle's Procurement List.</div>` : `
+            <div style="display:grid;gap:6px;">
+              ${logs.map((b) => {
+                const packed = Math.max(0, Number(b.qtyPacked) || 0);
+                const rem = Math.max(0, Number(b.qtyRemaining) || 0);
+                const burned = Math.max(0, packed - rem);
+                const pct = packed > 0 ? Math.round((burned * 100) / packed) : 0;
+                return `
+                  <div class="subtile row-between" style="flex-wrap:wrap;gap:6px;font-variant-numeric:tabular-nums;">
+                    <div>
+                      <strong>${escapeHtml(b.itemName)}</strong>
+                      <div class="muted">${escapeHtml(catMap[b.category] || 'Consumables')} • Leftover: ${rem} • Used Cost: $${(burned * (Number(b.unitCost) || 0)).toFixed(2)}</div>
+                    </div>
+                    <div style="display:flex;gap:6px;align-items:center;">
+                      <span class="pill ${pct >= 85 ? 'urgent' : pct >= 50 ? 'warn' : 'good'}">Burned ${burned}/${packed} (${pct}%)</span>
+                      <button type="button" data-w4-burn-delta="-1" data-id="${escapeHtml(b.id)}" data-drawer="${escapeHtml(drawerId)}">Used +1</button>
+                      <button type="button" data-w4-burn-delta="1" data-id="${escapeHtml(b.id)}" data-drawer="${escapeHtml(drawerId)}">Left +1</button>
+                      <button type="button" data-w4-burn-del="${escapeHtml(b.id)}" data-drawer="${escapeHtml(drawerId)}">✕</button>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          `}
+        </div>
+
+        <div class="subtile" style="display:grid;gap:8px;align-content:start;">
+          <strong>🪧 Batch Weatherproof Station Placards &amp; QR Door-Signs</strong>
+          <div class="muted">Prints full-page 8.5&quot;×11&quot; weatherproof station signs with Giant Station #, FRS/GMRS Radio Protocol, Active Rubric/Bell Summary, and scannable Vector SVG QR Code.</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            ${[
+              ['FIRST_AID', '🩹 First Aid Stations'],
+              ['KLONDIKE', '🛷 Klondike Towns'],
+              ['ROTATIONS', '🔔 Bell Rotation Stations'],
+            ].map(([k, lbl]) => `<button type="button" class="${plMode === k ? 'primary' : ''}" data-w4-pl-mode="${escapeHtml(k)}" data-drawer="${escapeHtml(drawerId)}">${lbl}</button>`).join('')}
+          </div>
+          <button type="button" class="primary" data-w4-print-placards="${escapeHtml(drawerId)}" data-act-id="${escapeHtml(act?.id || '')}">🖨️ Print Multi-Page Station Placards &amp; QR Pack</button>
+        </div>
+      </div>
+    `;
+    return drawerHtml(
+      drawerId,
+      '📦 Station Supply Burn-Rate Log &amp; 🪧 Batch Printable Weatherproof QR Placards',
+      `<span class="pill ${needRestockCount > 0 ? 'warn' : 'good'}">${needRestockCount > 0 ? `${needRestockCount} Restock ($${totalBurnCost.toFixed(0)})` : 'Placards Ready ✓'}</span>`,
+      body
+    );
+  };
+
+  // =========================================================================
   // 1. CUB SCOUTS (PACKS) WORKSPACE
   // =========================================================================
   if (activeTab === 'CUB_SCOUTS') {
@@ -2889,9 +3258,9 @@ function render() {
     const openSpringMatches = (cubSpring.matches || []).filter((m) => !m.winnerCraft && m.craftB !== 'BYE');
     const activeCubPacks = packsOnly.filter((p) => cubActs.some((a) => ['REGISTERED', 'CHECKED_IN'].includes((a.unitParticipation || {})[p.id]))).length;
 
-    document.getElementById('heroEyebrow').textContent = `🏕️ Organization 1 of 5 • Cub Scouts & Frontier Packs • v11.0.0`;
+    document.getElementById('heroEyebrow').textContent = `🏕️ Organization 1 of 5 • Cub Scouts & Frontier Packs • v12.0.0`;
     document.getElementById('heroTitle').textContent = `Cub Scout Yearly Events, Frontier Packs & Derby / Regatta HQ`;
-    document.getElementById('heroSub').textContent = `Scouting America SAFE & Shooting Sports Pre-Flight • 1:8 Range Throughput • Laminated EAP Card • Shelter Roll-Call • Derby & Regatta`;
+    document.getElementById('heroSub').textContent = `Derby Pit-Repair & Re-Weigh Queue • Offline P2P Mesh • Station QR Placards • SAFE & Range Pre-Flight • 1:8 Range Throughput`;
     document.getElementById('kpiStrip').innerHTML = `
       <div class="kpi"><div class="kpi-label">Cycle Year</div><div class="kpi-val">${yr}</div></div>
       <div class="kpi"><div class="kpi-label">Cub Events Locked</div><div class="kpi-val">${cubActs.filter((a) => a.dateLockStatus === 'COUNCIL_LOCKED').length}/${cubActs.length}</div></div>
@@ -2994,7 +3363,10 @@ function render() {
           ${cubActs.length ? cubActs.map(renderActivityCardHtml).join('') : renderEmptyEventsCardHtml('Cub Scout')}
           ${renderUnitRosterCardHtml('PACK', packsOnly, cubActs, 'Frontier Cub Scout Packs Roster', 'Add Frontier Pack (e.g. Pack 412)')}
         </div>
-        <div class="org-section-label">Cub Scout SAFE, Range, Event-Day Desk &amp; Race Drawers (Click to Expand / Collapse)</div>
+        <div class="org-section-label">Cub Scout SAFE, Range, Pit Queue, P2P Mesh &amp; Race Drawers (Click to Expand / Collapse)</div>
+        ${renderWave4DerbyPitQueueDrawerHtml('cub-w4-pit', cubActs)}
+        ${renderWave4MeshAndChiefAuditDrawerHtml('CUSTOM_COMPETITION', 'cub-w4-mesh', cubActs)}
+        ${renderWave4SupplyBurnAndPlacardsDrawerHtml('cub-w4-burn', cubActs, 'ROTATIONS')}
         ${renderWave3SafeRangeAndEapDrawerHtml('CUB_SCOUTS', 'cub-w3-safe', cubActs)}
         ${renderWave2CertsAndCommissaryDrawerHtml('CUB_SCOUTS', 'cub-w2-desk', cubActs)}
         ${drawerHtml('cub-derby', '🏎 Pinewood Derby Perfect-N 4-Lane Engine &amp; Electronic Timer', `<span class="pill good">${cars.length} Cars • ${dc.heatsCompleted || 0}/${heats.length} Heats</span>`, derbyDrawerBody)}
@@ -3012,7 +3384,7 @@ function render() {
     const activeTroops = troopsOnly.filter((t) => bsaActs.some((a) => ['REGISTERED', 'CHECKED_IN'].includes((a.unitParticipation || {})[t.id]))).length;
     const scenarios = appState.medicalScenarios?.length ? appState.medicalScenarios : DEFAULT_SCENARIOS;
 
-    document.getElementById('heroEyebrow').textContent = `⚜️ Organization 2 of 5 • Scouts BSA & Frontier Troops • v11.0.0`;
+    document.getElementById('heroEyebrow').textContent = `⚜️ Organization 2 of 5 • Scouts BSA & Frontier Troops • v12.0.0`;
     document.getElementById('heroTitle').textContent = `Scouts BSA First Aid Meet, Klondike Derby & Frontier Troops HQ`;
     document.getElementById('heroSub').textContent = `SAFE & Range Pre-Flight • HMSR Campsite Capacity Matrix • Laminated EAP Card • Shelter Roll-Call • First Aid Meet & Klondike`;
     document.getElementById('kpiStrip').innerHTML = `
@@ -3123,7 +3495,10 @@ function render() {
           ${bsaActs.length ? bsaActs.map(renderActivityCardHtml).join('') : renderEmptyEventsCardHtml('Scouts BSA')}
           ${renderUnitRosterCardHtml('TROOP', troopsOnly, bsaActs, 'Frontier Scouts BSA Troops Roster', 'Add Frontier Troop (e.g. Troop 415)')}
         </div>
-        <div class="org-section-label">Scouts BSA SAFE, Range, Campsites, Competition &amp; Medical Drawers</div>
+        <div class="org-section-label">Scouts BSA P2P Mesh, Chief Judge Audit, Orienteering, SAFE &amp; Competition Drawers</div>
+        ${renderWave4MeshAndChiefAuditDrawerHtml('FIRST_AID_MEET', 'bsa-w4-mesh', bsaActs)}
+        ${renderWave4OrienteeringGridDrawerHtml('bsa-w4-ort', bsaActs)}
+        ${renderWave4SupplyBurnAndPlacardsDrawerHtml('bsa-w4-burn', bsaActs, 'FIRST_AID')}
         ${renderWave3SafeRangeAndEapDrawerHtml('SCOUTS_BSA', 'bsa-w3-safe', bsaActs)}
         ${renderWave2CertsAndCommissaryDrawerHtml('SCOUTS_BSA', 'bsa-w2-desk', bsaActs)}
         ${drawerHtml('bsa-first-aid', '🩺 Live Multi-Judge Room &amp; 100-Pt First Aid Meet Scorer', `<span class="pill ${room.isOpen ? 'good' : ''}">${room.roomCode ? `${room.isOpen ? 'LIVE' : 'LOCKED'} • ${escapeHtml(room.roomCode)}` : `${standings.length} Patrols`}</span>`, firstAidBody)}
@@ -3149,9 +3524,9 @@ function render() {
     const hospPlan = computeHospitalityPlan(hospYouth, hospAdults, hospAct.budgetNotes || '');
     const allergyText = Object.entries(hospPlan.allergyBreakdown).map(([k, v]) => `${v} ${k}`).join(' • ') || 'None flagged in CSV notes yet';
 
-    document.getElementById('heroEyebrow').textContent = `☀️ Organization 3 of 5 • District Day Camp Operations • v11.0.0`;
+    document.getElementById('heroEyebrow').textContent = `☀️ Organization 3 of 5 • District Day Camp Operations • v12.0.0`;
     document.getElementById('heroTitle').textContent = `District Day Camp Supplemental Stations, Volunteers & Hydration HQ`;
-    document.getElementById('heroSub').textContent = `Archery/BB/Slingshot 1:8 Range Throughput • SAFE Pre-Flight • Laminated EAP Card • Shelter Roll-Call (David McKeown ext. 1217)`;
+    document.getElementById('heroSub').textContent = `Offline P2P Mesh • Station QR Placards & Supply Burn • Archery/BB/Slingshot 1:8 Range Throughput • SAFE Pre-Flight (ext. 1217)`;
     document.getElementById('kpiStrip').innerHTML = `
       <div class="kpi"><div class="kpi-label">Cycle Year</div><div class="kpi-val">${yr}</div></div>
       <div class="kpi"><div class="kpi-label">Camp Date</div><div class="kpi-val">${escapeHtml(dcAct.targetDate || 'Not Set')}</div></div>
@@ -3217,7 +3592,9 @@ function render() {
             </div>
           </div>
         </div>
-        <div class="org-section-label">Day Camp Range Throughput, SAFE, Certificates &amp; Rotation Drawers</div>
+        <div class="org-section-label">Day Camp P2P Mesh, QR Placards, Range Throughput, SAFE &amp; Rotation Drawers</div>
+        ${renderWave4SupplyBurnAndPlacardsDrawerHtml('camp-w4-burn', dayCampActs, 'ROTATIONS')}
+        ${renderWave4OrienteeringGridDrawerHtml('camp-w4-ort', dayCampActs)}
         ${renderWave3SafeRangeAndEapDrawerHtml('DAY_CAMP', 'camp-w3-safe', dayCampActs)}
         ${renderWave2CertsAndCommissaryDrawerHtml('DAY_CAMP', 'camp-w2-desk', dayCampActs)}
         ${drawerHtml('camp-hosp', '🧊 Camp Hospitality, Hydration &amp; Allergy-Safe Pack Calculator', `<span class="pill good">${hospPlan.waterGallons} gal • $${hospPlan.estimatedCostUsd.toFixed(2)}</span>`, hospDrawerBody)}
@@ -3251,9 +3628,9 @@ function render() {
     const lostFound = Array.isArray(appState.lostAndFoundItems) ? appState.lostAndFoundItems : [];
     const briefingPreview = V700.buildWebChairAudioBriefing(appState, rt);
 
-    document.getElementById('heroEyebrow').textContent = `🧭 Organization 4 of 5 • Frontier District Committee & Support Team • v11.0.0`;
+    document.getElementById('heroEyebrow').textContent = `🧭 Organization 4 of 5 • Frontier District Committee & Support Team • v12.0.0`;
     document.getElementById('heroTitle').textContent = `Frontier District Key 3, Committee Chairs, Support Team & Live Ops`;
-    document.getElementById('heroSub').textContent = `Gear Tote Calibration & Restock Radar • Shelter Roll-Call • Field Marshal Strobe/Whistle • Support Team Comms Blast • Per-Org Calendar Routing`;
+    document.getElementById('heroSub').textContent = `Zero-Signal P2P Mesh • Chief Judge Spread Audit • Station QR Placards • Tote Calibration Radar • Shelter Roll-Call`;
     document.getElementById('kpiStrip').innerHTML = `
       <div class="kpi"><div class="kpi-label">Frontier Chairs</div><div class="kpi-val">${frontierCommitteeContacts.length} Leaders</div></div>
       <div class="kpi"><div class="kpi-label">Support Team</div><div class="kpi-val">${confirmedTeam} Confirmed</div></div>
@@ -3610,6 +3987,8 @@ function render() {
           `;
           return drawerHtml('dist-alerts', '⏰ Proactive Milestone Cutoffs, Overdue Loans &amp; Tote Expiration Radar', `<span class="pill ${alerts.some((x) => x.daysDelta < 0) ? 'urgent' : alerts.length ? 'warn' : 'good'}">${alerts.length} Active Alert(s)</span>`, alertsBody);
         })()}
+        ${renderWave4MeshAndChiefAuditDrawerHtml('FIRST_AID_MEET', 'dist-w4-mesh', yrActs)}
+        ${renderWave4SupplyBurnAndPlacardsDrawerHtml('dist-w4-burn', yrActs, 'ROTATIONS')}
         ${renderWave3GearToteCalibrationDrawerHtml('dist-w3-totes')}
         ${renderWave3SafeRangeAndEapDrawerHtml('FRONTIER_DISTRICT', 'dist-w3-safe', yrActs)}
         ${drawerHtml('dist-voice', '🎙️ Hands-Free Voice Field Notes &amp; 🔊 20-Second Chair Audio Briefing', `<span class="pill good">${memos.length} Voice Note(s)</span>`, voiceAndBriefingBody)}
@@ -3825,9 +4204,9 @@ function render() {
     const shopContact = contacts.find((c) => c.id === 'hmc-scout-shop-reg') || {};
     const commishContact = contacts.find((c) => c.id === 'district-commissioner') || {};
 
-    document.getElementById('heroEyebrow').textContent = `🦅 Organization 5 of 5 • Hawk Mountain Council & Beaver Family Service Center • v11.0.0`;
-    document.getElementById('heroTitle').textContent = `Beaver Service Center Staff, SAFE & Range Compliance, Deposit Transmittals & .fahbackup Vault`;
-    document.getElementById('heroSub').textContent = `5027 Pottsville Pike, Reading, PA 19605 • (610) 926-3406 • SAFE & Range Compliance PDF (ext. 1225/1233) • Laminated EAP Card • Deposit Transmittal (ext. 1212)`;
+    document.getElementById('heroEyebrow').textContent = `🦅 Organization 5 of 5 • Hawk Mountain Council & Beaver Family Service Center • v12.0.0`;
+    document.getElementById('heroTitle').textContent = `Beaver Service Center Staff, Supply Burn Restock, SAFE Compliance & .fahbackup Vault`;
+    document.getElementById('heroSub').textContent = `5027 Pottsville Pike, Reading, PA 19605 • (610) 926-3406 • Supply Burn Auto-Restock (ext. 1210) • Station QR Placards • SAFE & Range PDF (ext. 1225/1233)`;
     document.getElementById('kpiStrip').innerHTML = `
       <div class="kpi"><div class="kpi-label">Service Center</div><div class="kpi-val">(610) 926-3406</div></div>
       <div class="kpi"><div class="kpi-label">18m Council Locks</div><div class="kpi-val">${locked}/${distActs.length} Locked</div></div>
@@ -4122,7 +4501,8 @@ function render() {
           </div>
         </div>
 
-        <div class="org-section-label">Hawk Mountain Council SAFE Compliance, Reservations, Closeout &amp; Binder Drawers</div>
+        <div class="org-section-label">Hawk Mountain Council Supply Burn Restock, SAFE Compliance, Reservations, Closeout &amp; Binder Drawers</div>
+        ${renderWave4SupplyBurnAndPlacardsDrawerHtml('hmc-w4-burn', yrActs, 'ROTATIONS')}
         ${renderWave3SafeRangeAndEapDrawerHtml('HAWK_MOUNTAIN_COUNCIL', 'hmc-w3-safe', yrActs)}
         ${(() => {
           const allActs = appState.activities || [];
@@ -6590,6 +6970,426 @@ function render() {
       });
     };
   });
+
+  // =========================================================================
+  // WAVE 4 (v12.0.0) INTERACTIVE HANDLERS
+  // (P2P .fahmesh Relay, Chief Judge Audit, Derby Pit Queue, Orienteering Grid,
+  //  Supply Burn-Rate Auto-Restock & Weatherproof Station QR Placards)
+  // =========================================================================
+  const buildLocalMeshPacketForDrawer = (dId, actId = '') => {
+    const name = document.getElementById(`w4MeshName_${dId}`)?.value.trim()
+      || `${appState.profile?.name || 'Chad D. Geist'} • Web HQ`;
+    const role = document.getElementById(`w4MeshRole_${dId}`)?.value || 'HQ_CHIEF_JUDGE';
+    window.__w4MeshNodeName = name;
+    window.__w4MeshRole = role;
+    return V700.encodeWebMeshSyncPacket(appState, name, role, actId);
+  };
+
+  const applyIncomingMeshPacket = (rawPacket, dId = '') => {
+    const res = V700.mergeWebMeshSyncPacket(appState, rawPacket);
+    if (!res.ok) {
+      showBanner(`⚠️ ${escapeHtml(res.summaryLine)}`, true);
+      return;
+    }
+    if (dId) openDrawers.add(dId);
+    if (res.acceptedCount > 0) {
+      ensureSignedInAndSave((st) => {
+        Object.assign(st, res.updatedState);
+      });
+    } else {
+      render();
+    }
+    showBanner(`📡 ${escapeHtml(res.summaryLine)}`);
+  };
+
+  canvas.querySelectorAll('[data-w4-mesh-broadcast]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.dataset.w4MeshBroadcast;
+      openDrawers.add(dId);
+      const packet = buildLocalMeshPacketForDrawer(dId, btn.dataset.actId || '');
+      if (window.__fahMeshChannel) {
+        window.__fahMeshChannel.postMessage({ senderTabId: window.__fahMeshTabId, packet });
+        showBanner('📡 Broadcasted .fahmesh packet across local Web HQ mesh channel ✓');
+      } else {
+        showBanner('BroadcastChannel unavailable in this browser — use Copy or Download .fahmesh.', true);
+      }
+    };
+  });
+
+  canvas.querySelectorAll('[data-w4-mesh-copy]').forEach((btn) => {
+    btn.onclick = async () => {
+      const dId = btn.dataset.w4MeshCopy;
+      openDrawers.add(dId);
+      const packet = buildLocalMeshPacketForDrawer(dId, btn.dataset.actId || '');
+      try {
+        await navigator.clipboard.writeText(packet);
+        showBanner('📋 Copied .fahmesh offline peer packet to clipboard ✓');
+      } catch {
+        const box = document.getElementById(`w4MeshPaste_${dId}`);
+        if (box) box.value = packet;
+        showBanner('Placed .fahmesh packet in text box for manual copy.');
+      }
+    };
+  });
+
+  canvas.querySelectorAll('[data-w4-mesh-download]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.dataset.w4MeshDownload;
+      openDrawers.add(dId);
+      const packet = buildLocalMeshPacketForDrawer(dId, btn.dataset.actId || '');
+      const blob = new Blob([packet], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `frontier-mesh-${new Date().toISOString().slice(0, 10)}.fahmesh`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showBanner('💾 Downloaded .fahmesh peer packet ✓');
+    };
+  });
+
+  canvas.querySelectorAll('[data-w4-mesh-merge]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.dataset.w4MeshMerge;
+      const raw = document.getElementById(`w4MeshPaste_${dId}`)?.value.trim() || '';
+      if (!raw) {
+        showBanner('Paste a .fahmesh JSON packet first.', true);
+        return;
+      }
+      applyIncomingMeshPacket(raw, dId);
+    };
+  });
+
+  canvas.querySelectorAll('[data-w4-mesh-file]').forEach((inp) => {
+    inp.onchange = async () => {
+      const dId = inp.dataset.w4MeshFile;
+      const file = inp.files?.[0];
+      if (!file) return;
+      const raw = await file.text();
+      inp.value = '';
+      applyIncomingMeshPacket(raw, dId);
+    };
+  });
+
+  canvas.querySelectorAll('[data-w4-audit-scope]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.dataset.drawer;
+      if (dId) {
+        openDrawers.add(dId);
+        window[`__w4AuditScope_${dId}`] = btn.dataset.w4AuditScope;
+      }
+      render();
+    };
+  });
+
+  // Derby Pit-Repair Queue (Car # Only — Zero Youth PII)
+  canvas.querySelectorAll('[data-w4-pit-pa]').forEach((btn) => {
+    btn.onclick = () => {
+      const ready = (appState.derbyPitQueue || []).filter((p) => p.status === 'READY_FOR_REWEIGH');
+      const speech = ready.length
+        ? `Attention Pinewood Derby Pit Table: Car ${ready.map((p) => `#${p.carNumber}`).join(', ')} ready for re-weigh at the official 5-ounce scale.`
+        : 'Pinewood Derby Pit Table: zero cars waiting for re-weigh.';
+      speakBrowserPa(speech);
+      showBanner(`🔊 PA Pit Callout: "${escapeHtml(speech)}"`);
+    };
+  });
+
+  canvas.querySelectorAll('[data-w4-pit-add]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.dataset.w4PitAdd;
+      const actId = btn.dataset.actId || '';
+      const carNumber = document.getElementById(`w4PitCar_${dId}`)?.value.trim().replace(/^#/, '') || '';
+      if (!carNumber) return;
+      const measuredWeightOz = Number(document.getElementById(`w4PitWt_${dId}`)?.value) || 5.05;
+      const unitLabel = document.getElementById(`w4PitUnit_${dId}`)?.value.trim() || '';
+      const defect = document.getElementById(`w4PitDefect_${dId}`)?.value || 'OVER_WEIGHT_5OZ';
+      const pitNotes = document.getElementById(`w4PitNotes_${dId}`)?.value.trim() || '';
+      openDrawers.add(dId);
+      ensureSignedInAndSave((st) => {
+        V700.upsertWebDerbyPitRepairItem(st, {
+          activityId: actId,
+          carNumber,
+          unitLabel,
+          measuredWeightOz,
+          defectTags: [defect],
+          status: 'IN_PIT_REPAIR',
+          pitNotes,
+        });
+      });
+      showBanner(`🔧 Sent Car #${escapeHtml(carNumber)} to Pit-Repair Queue ✓`);
+    };
+  });
+
+  canvas.querySelectorAll('[data-w4-pit-status]').forEach((btn) => {
+    btn.onclick = () => {
+      const nextStatus = btn.dataset.w4PitStatus;
+      const carNum = btn.dataset.car;
+      if (btn.dataset.drawer) openDrawers.add(btn.dataset.drawer);
+      ensureSignedInAndSave((st) => {
+        const existing = (st.derbyPitQueue || []).find((p) => String(p.carNumber).toLowerCase() === String(carNum).toLowerCase());
+        if (!existing) return;
+        V700.upsertWebDerbyPitRepairItem(st, {
+          ...existing,
+          status: nextStatus,
+          measuredWeightOz: nextStatus === 'PASSED_INSPECTION'
+            ? Math.min(5.0, Number(existing.measuredWeightOz) || 5.0)
+            : existing.measuredWeightOz,
+        });
+      });
+      showBanner(`🏎️ Car #${escapeHtml(carNum)} → ${escapeHtml(nextStatus.replaceAll('_', ' '))} ✓`);
+    };
+  });
+
+  canvas.querySelectorAll('[data-w4-pit-del]').forEach((btn) => {
+    btn.onclick = () => {
+      if (btn.dataset.drawer) openDrawers.add(btn.dataset.drawer);
+      ensureSignedInAndSave((st) => {
+        st.derbyPitQueue = (st.derbyPitQueue || []).filter((p) => p.id !== btn.dataset.w4PitDel);
+        if (st.derbyAndCheckIn) {
+          st.derbyAndCheckIn.carsInPitRepair = st.derbyPitQueue.filter((p) => p.status !== 'PASSED_INSPECTION').length;
+        }
+      });
+    };
+  });
+
+  // Timed Orienteering & Trail Course Staggered-Start Grid
+  canvas.querySelectorAll('[data-w4-ort-stagger]').forEach((btn) => {
+    btn.onclick = () => {
+      const mins = Math.max(1, Number(btn.dataset.w4OrtStagger) || 3);
+      if (btn.dataset.drawer) openDrawers.add(btn.dataset.drawer);
+      ensureSignedInAndSave((st) => {
+        st.orienteeringConfig = {
+          courseTitle: 'Frontier Compass & Trail Orienteering Course',
+          totalCheckpoints: 6,
+          bonusSecPerCheckpoint: 60,
+          penaltySecPerMiss: 120,
+          ...(st.orienteeringConfig || {}),
+          staggerIntervalMinutes: mins,
+        };
+        st.orienteeringRuns = (st.orienteeringRuns || []).map((r, idx) => ({
+          ...r,
+          scheduledOffsetSec: ((Number(r.waveNumber) || (idx + 1)) - 1) * mins * 60,
+        }));
+      });
+      showBanner(`🧭 Updated Orienteering wave stagger to ${mins} min ✓`);
+    };
+  });
+
+  canvas.querySelectorAll('[data-w4-ort-add]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.dataset.w4OrtAdd;
+      const actId = btn.dataset.actId || '';
+      const unitLabel = document.getElementById(`w4OrtUnit_${dId}`)?.value.trim() || '';
+      const patrolOrTeamName = document.getElementById(`w4OrtPatrol_${dId}`)?.value.trim() || '';
+      if (!unitLabel && !patrolOrTeamName) return;
+      openDrawers.add(dId);
+      ensureSignedInAndSave((st) => {
+        st.orienteeringRuns = Array.isArray(st.orienteeringRuns) ? st.orienteeringRuns : [];
+        const staggerMin = Math.max(1, Number(st.orienteeringConfig?.staggerIntervalMinutes) || 3);
+        const nextWave = st.orienteeringRuns.reduce((mx, r) => Math.max(mx, Number(r.waveNumber) || 0), 0) + 1;
+        st.orienteeringRuns.push({
+          id: `ort-${Date.now()}`,
+          activityId: actId,
+          waveNumber: nextWave,
+          unitLabel: unitLabel || 'Frontier Unit',
+          patrolOrTeamName: patrolOrTeamName || `Wave ${nextWave}`,
+          scheduledOffsetSec: (nextWave - 1) * staggerMin * 60,
+          startEpochMs: 0,
+          finishEpochMs: 0,
+          manualRawElapsedSec: 0,
+          checkpointsPunched: 0,
+          missedOrHintCount: 0,
+          notes: '',
+          updatedAtEpochMs: Date.now(),
+        });
+      });
+      showBanner(`🧭 Staged ${escapeHtml(unitLabel || patrolOrTeamName)} on Orienteering Grid ✓`);
+    };
+  });
+
+  canvas.querySelectorAll('[data-w4-ort-start]').forEach((btn) => {
+    btn.onclick = () => {
+      const runId = btn.dataset.w4OrtStart;
+      if (btn.dataset.drawer) openDrawers.add(btn.dataset.drawer);
+      const nowMs = Date.now();
+      ensureSignedInAndSave((st) => {
+        st.orienteeringRuns = (st.orienteeringRuns || []).map((r) =>
+          r.id === runId ? { ...r, startEpochMs: nowMs, finishEpochMs: 0, updatedAtEpochMs: nowMs } : r
+        );
+      });
+      showBanner('🚀 Launched Orienteering wave onto trail ✓');
+    };
+  });
+
+  canvas.querySelectorAll('[data-w4-ort-finish]').forEach((btn) => {
+    btn.onclick = () => {
+      const runId = btn.dataset.w4OrtFinish;
+      if (btn.dataset.drawer) openDrawers.add(btn.dataset.drawer);
+      const nowMs = Date.now();
+      ensureSignedInAndSave((st) => {
+        st.orienteeringRuns = (st.orienteeringRuns || []).map((r) =>
+          r.id === runId ? { ...r, finishEpochMs: Math.max(nowMs, (Number(r.startEpochMs) || nowMs) + 1000), updatedAtEpochMs: nowMs } : r
+        );
+      });
+      showBanner('🏁 Stamped Orienteering finish time ✓');
+    };
+  });
+
+  canvas.querySelectorAll('[data-w4-ort-punch]').forEach((btn) => {
+    btn.onclick = () => {
+      const runId = btn.dataset.w4OrtPunch;
+      if (btn.dataset.drawer) openDrawers.add(btn.dataset.drawer);
+      ensureSignedInAndSave((st) => {
+        const maxCp = Math.max(1, Number(st.orienteeringConfig?.totalCheckpoints) || 12);
+        st.orienteeringRuns = (st.orienteeringRuns || []).map((r) =>
+          r.id === runId
+            ? { ...r, checkpointsPunched: ((Number(r.checkpointsPunched) || 0) + 1) % (maxCp + 1), updatedAtEpochMs: Date.now() }
+            : r
+        );
+      });
+    };
+  });
+
+  canvas.querySelectorAll('[data-w4-ort-miss]').forEach((btn) => {
+    btn.onclick = () => {
+      const runId = btn.dataset.w4OrtMiss;
+      if (btn.dataset.drawer) openDrawers.add(btn.dataset.drawer);
+      ensureSignedInAndSave((st) => {
+        st.orienteeringRuns = (st.orienteeringRuns || []).map((r) =>
+          r.id === runId
+            ? { ...r, missedOrHintCount: ((Number(r.missedOrHintCount) || 0) + 1) % 10, updatedAtEpochMs: Date.now() }
+            : r
+        );
+      });
+    };
+  });
+
+  canvas.querySelectorAll('[data-w4-ort-del]').forEach((btn) => {
+    btn.onclick = () => {
+      if (btn.dataset.drawer) openDrawers.add(btn.dataset.drawer);
+      ensureSignedInAndSave((st) => {
+        st.orienteeringRuns = (st.orienteeringRuns || []).filter((r) => r.id !== btn.dataset.w4OrtDel);
+      });
+    };
+  });
+
+  // Event Consumables & Supply Burn-Rate Log + Batch Station QR Placards
+  canvas.querySelectorAll('[data-w4-burn-push]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.dataset.w4BurnPush;
+      openDrawers.add(dId);
+      let count = 0;
+      ensureSignedInAndSave((st) => {
+        count = V700.pushWebBurnRateRestockToProcurement(st, 10);
+      });
+      showBanner(`🛒 Pushed ${count} restock item(s) (+10% safety buffer) to Victoria Krott (ext. 1210) Procurement Vault ✓`);
+    };
+  });
+
+  canvas.querySelectorAll('[data-w4-burn-add]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.dataset.w4BurnAdd;
+      const actId = btn.dataset.actId || '';
+      const itemName = document.getElementById(`w4BurnName_${dId}`)?.value.trim() || '';
+      if (!itemName) return;
+      const category = document.getElementById(`w4BurnCat_${dId}`)?.value || 'FIRST_AID_MOULAGE';
+      const qtyPacked = Math.max(0, Number(document.getElementById(`w4BurnPack_${dId}`)?.value) || 0);
+      const qtyRemaining = Math.min(qtyPacked, Math.max(0, Number(document.getElementById(`w4BurnRem_${dId}`)?.value) || 0));
+      const unitCost = Math.max(0, Number(document.getElementById(`w4BurnCost_${dId}`)?.value) || 0);
+      openDrawers.add(dId);
+      ensureSignedInAndSave((st) => {
+        st.supplyBurnLog = Array.isArray(st.supplyBurnLog) ? st.supplyBurnLog : [];
+        st.supplyBurnLog.push({
+          id: `burn-${Date.now()}`,
+          activityId: actId,
+          itemName,
+          category,
+          unitOfMeasure: 'ea',
+          qtyPacked,
+          qtyRemaining,
+          unitCost,
+          notes: '',
+        });
+      });
+      showBanner(`📦 Logged ${escapeHtml(itemName)} burn rate (${Math.max(0, qtyPacked - qtyRemaining)}/${qtyPacked} used) ✓`);
+    };
+  });
+
+  canvas.querySelectorAll('[data-w4-burn-delta]').forEach((btn) => {
+    btn.onclick = () => {
+      const delta = Number(btn.dataset.w4BurnDelta) || 0;
+      const itemId = btn.dataset.id;
+      if (btn.dataset.drawer) openDrawers.add(btn.dataset.drawer);
+      ensureSignedInAndSave((st) => {
+        st.supplyBurnLog = (st.supplyBurnLog || []).map((b) => {
+          if (b.id !== itemId) return b;
+          const packed = Math.max(0, Number(b.qtyPacked) || 0);
+          const rem = Math.min(packed, Math.max(0, (Number(b.qtyRemaining) || 0) + delta));
+          return { ...b, qtyRemaining: rem };
+        });
+      });
+    };
+  });
+
+  canvas.querySelectorAll('[data-w4-burn-del]').forEach((btn) => {
+    btn.onclick = () => {
+      if (btn.dataset.drawer) openDrawers.add(btn.dataset.drawer);
+      ensureSignedInAndSave((st) => {
+        st.supplyBurnLog = (st.supplyBurnLog || []).filter((b) => b.id !== btn.dataset.w4BurnDel);
+      });
+    };
+  });
+
+  canvas.querySelectorAll('[data-w4-pl-mode]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.dataset.drawer;
+      if (dId) {
+        openDrawers.add(dId);
+        window[`__w4PlacardMode_${dId}`] = btn.dataset.w4PlMode;
+      }
+      render();
+    };
+  });
+
+  canvas.querySelectorAll('[data-w4-print-placards]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.dataset.w4PrintPlacards;
+      const actId = btn.dataset.actId || '';
+      openDrawers.add(dId);
+      const act = (appState.activities || []).find((a) => a.id === actId) || null;
+      const mode = window[`__w4PlacardMode_${dId}`] || 'ROTATIONS';
+      const html = V700.buildWebStationPlacardPrintHtml(appState, act, mode, window.location.origin);
+      const win = window.open('', '_blank');
+      if (win) {
+        win.document.open();
+        win.document.write(html);
+        win.document.close();
+        win.focus();
+        setTimeout(() => win.print(), 240);
+      } else {
+        showBanner('Allow popups to print the multi-page Weatherproof Station Placards & QR Pack.', true);
+      }
+    };
+  });
+}
+
+// Local P2P Mesh BroadcastChannel Relay (zero-internet same-device / multi-tab mesh testing)
+if (typeof BroadcastChannel !== 'undefined' && !window.__fahMeshChannel) {
+  window.__fahMeshTabId = `tab-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  window.__fahMeshChannel = new BroadcastChannel('frontier-nearby-mesh-v12');
+  window.__fahMeshChannel.onmessage = (ev) => {
+    const msg = ev?.data;
+    if (!msg || msg.senderTabId === window.__fahMeshTabId || !msg.packet) return;
+    const res = V700.mergeWebMeshSyncPacket(appState, msg.packet);
+    if (res.ok && res.acceptedCount > 0) {
+      appState = res.updatedState;
+      saveLocalCache();
+      render();
+      showBanner(`📡 ${escapeHtml(res.summaryLine)}`);
+    }
+  };
 }
 
 // Wire top navigation and CSV Delta Diff dialog

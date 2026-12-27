@@ -215,6 +215,34 @@ class WatchStoreCodecTest {
         assertEquals(2, decodedV11.shelterRollCalls.size)
         assertTrue(decodedV11.shelterRollCalls.first().accountedFor)
         assertEquals("Troop 512", decodedV11.shelterRollCalls[1].unitLabel)
+
+        val snapV12 = decodedV11.copy(
+            derbyPitQueue = listOf(
+                WatchDerbyPitStub(
+                    id = "pit-42",
+                    carNumber = "42",
+                    unitLabel = "Pack 412",
+                    measuredWeightOz = 5.11,
+                    status = "READY_FOR_REWEIGH",
+                )
+            ),
+            orienteeringRuns = listOf(
+                WatchOrienteeringRunStub(
+                    id = "ort-1",
+                    waveNumber = 1,
+                    unitLabel = "Troop 415",
+                    patrolOrTeamName = "Raven Patrol",
+                    status = "ON_TRAIL",
+                    netTimeLabel = "14:20",
+                )
+            ),
+        )
+        val decodedV12 = WatchStoreAndSync.decodeSnapshot(WatchStoreAndSync.encodeSnapshot(snapV12))
+        assertEquals(1, decodedV12.derbyPitQueue.size)
+        assertEquals("42", decodedV12.derbyPitQueue.first().carNumber)
+        assertEquals("READY_FOR_REWEIGH", decodedV12.derbyPitQueue.first().status)
+        assertEquals(1, decodedV12.orienteeringRuns.size)
+        assertEquals("Raven Patrol", decodedV12.orienteeringRuns.first().patrolOrTeamName)
     }
 }
 

@@ -1951,6 +1951,165 @@ fun FrontierPixelWatch4App() {
                 }
             }
 
+            // 6G. v12.0.0 Wave 4 Pinewood Derby Pit-Repair & Re-Weigh Queue Wrist Deck (Car # Only)
+            if (activeOrgFilter in setOf("CUB_SCOUTS", "ALL") && snapshot.derbyPitQueue.isNotEmpty()) {
+                item {
+                    val readyCount = snapshot.derbyPitQueue.count { it.status == "READY_FOR_REWEIGH" }
+                    WatchDeckCard(
+                        eyebrow = "🔧 DERBY PIT (${snapshot.derbyPitQueue.size} • $readyCount RE-WEIGH)",
+                        accent = if (readyCount > 0) WatchAmber else WatchCoral,
+                    ) {
+                        CompactChip(
+                            onClick = {
+                                triggerRemoteOrWristPa(
+                                    paKind = "DERBY_PIT_REWEIGH",
+                                    fallbackSpeech = "Attention Pinewood Derby Pit Table: cars marked Ready for Re-Weigh, report to the 5-ounce scale.",
+                                )
+                            },
+                            label = { Text("🔊 PA Call Re-Weigh Cars", fontSize = 10.sp) },
+                            colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        snapshot.derbyPitQueue.take(6).forEach { pit ->
+                            val isReady = pit.status == "READY_FOR_REWEIGH"
+                            CompactChip(
+                                onClick = {
+                                    WatchHaptics.tick(context)
+                                    val nextStatus = if (pit.status == "IN_PIT_REPAIR") "READY_FOR_REWEIGH" else "PASSED_INSPECTION"
+                                    val nextQueue = if (nextStatus == "PASSED_INSPECTION") {
+                                        snapshot.derbyPitQueue.filterNot { it.id == pit.id }
+                                    } else {
+                                        snapshot.derbyPitQueue.map {
+                                            if (it.id == pit.id) it.copy(status = nextStatus) else it
+                                        }
+                                    }
+                                    snapshot = WatchStoreAndSync.saveSnapshotObject(
+                                        context,
+                                        snapshot.copy(derbyPitQueue = nextQueue),
+                                    )
+                                    scope.launch {
+                                        val ok = WatchStoreAndSync.sendCommandToPhone(
+                                            context,
+                                            JSONObject()
+                                                .put("action", "ADVANCE_DERBY_PIT_CAR")
+                                                .put("carNumber", pit.carNumber)
+                                                .put("nextStatus", nextStatus),
+                                        )
+                                        showWristFeedback(
+                                            if (ok) {
+                                                if (nextStatus == "READY_FOR_REWEIGH") "Car #${pit.carNumber} Re-Weigh ⚖️"
+                                                else "Car #${pit.carNumber} Passed ✓"
+                                            } else "Updated on Watch"
+                                        )
+                                    }
+                                },
+                                label = {
+                                    Text(
+                                        text = "${if (isReady) "⚖️" else "🔧"} Car #${pit.carNumber} (${String.format(java.util.Locale.US, "%.2f", pit.measuredWeightOz)}oz)",
+                                        fontSize = 10.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                colors = if (isReady) {
+                                    ChipDefaults.primaryChipColors(backgroundColor = WatchAmber, contentColor = Color.Black)
+                                } else {
+                                    ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh)
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 6H. v12.0.0 Wave 4 Timed Orienteering Trail Starter & Finish Stamp Wrist Deck
+            if (activeOrgFilter in setOf("SCOUTS_BSA", "DAY_CAMP", "ALL") && snapshot.orienteeringRuns.isNotEmpty()) {
+                item {
+                    val stagedCount = snapshot.orienteeringRuns.count { it.status == "STAGED" }
+                    val onTrailCount = snapshot.orienteeringRuns.count { it.status == "ON_TRAIL" }
+                    WatchDeckCard(
+                        eyebrow = "🧭 TRAIL COURSE ($onTrailCount ON TRAIL)",
+                        accent = WatchEmerald,
+                    ) {
+                        if (stagedCount > 0) {
+                            CompactChip(
+                                onClick = {
+                                    WatchHaptics.twoMinuteWarning(context)
+                                    val firstStaged = snapshot.orienteeringRuns
+                                        .filter { it.status == "STAGED" }
+                                        .minByOrNull { it.waveNumber }
+                                    if (firstStaged != null) {
+                                        val updatedRuns = snapshot.orienteeringRuns.map {
+                                            if (it.id == firstStaged.id) it.copy(status = "ON_TRAIL") else it
+                                        }
+                                        snapshot = WatchStoreAndSync.saveSnapshotObject(
+                                            context,
+                                            snapshot.copy(orienteeringRuns = updatedRuns),
+                                        )
+                                        scope.launch {
+                                            val ok = WatchStoreAndSync.sendCommandToPhone(
+                                                context,
+                                                JSONObject().put("action", "START_NEXT_TRAIL_WAVE"),
+                                            )
+                                            showWristFeedback(if (ok) "Launched Wave #${firstStaged.waveNumber} 🚀" else "Started on Watch")
+                                        }
+                                    }
+                                },
+                                label = { Text("🚀 Start Next Wave ($stagedCount)", fontSize = 10.sp) },
+                                colors = ChipDefaults.primaryChipColors(backgroundColor = WatchEmerald, contentColor = Color.Black),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        snapshot.orienteeringRuns.take(6).forEach { tr ->
+                            CompactChip(
+                                onClick = {
+                                    if (tr.status == "ON_TRAIL") {
+                                        WatchHaptics.twoMinuteWarning(context)
+                                        val updated = snapshot.orienteeringRuns.map {
+                                            if (it.id == tr.id) it.copy(status = "FINISHED") else it
+                                        }
+                                        snapshot = WatchStoreAndSync.saveSnapshotObject(
+                                            context,
+                                            snapshot.copy(orienteeringRuns = updated),
+                                        )
+                                        scope.launch {
+                                            val ok = WatchStoreAndSync.sendCommandToPhone(
+                                                context,
+                                                JSONObject()
+                                                    .put("action", "FINISH_TRAIL_RUN")
+                                                    .put("runId", tr.id),
+                                            )
+                                            showWristFeedback(if (ok) "🏁 ${tr.unitLabel} Finish!" else "Stamped on Watch")
+                                        }
+                                    } else {
+                                        WatchHaptics.tick(context)
+                                    }
+                                },
+                                label = {
+                                    val prefix = when (tr.status) {
+                                        "FINISHED" -> "🏁"
+                                        "ON_TRAIL" -> "⏱️ Tap Finish:"
+                                        else -> "W${tr.waveNumber}"
+                                    }
+                                    Text(
+                                        text = "$prefix ${tr.unitLabel} ${tr.patrolOrTeamName} (${tr.netTimeLabel})",
+                                        fontSize = 10.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                colors = when (tr.status) {
+                                    "ON_TRAIL" -> ChipDefaults.primaryChipColors(backgroundColor = WatchAmber, contentColor = Color.Black)
+                                    else -> ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh)
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
+            }
+
             // 7A. 2nd Wednesday Frontier District Roundtable Countdown & Deadline Pulse (Frontier District)
             if (activeOrgFilter in setOf("FRONTIER_DISTRICT", "ALL")) {
                 item {

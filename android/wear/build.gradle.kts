@@ -13,8 +13,8 @@ android {
         applicationId = "com.chadgeist.frontieractivities"
         minSdk = 30
         targetSdk = 35
-        versionCode = 110000
-        versionName = "11.0.0"
+        versionCode = 120000
+        versionName = "12.0.0"
     }
 
     val keystorePath = System.getenv("ANDROID_KEYSTORE_PATH") ?: ""

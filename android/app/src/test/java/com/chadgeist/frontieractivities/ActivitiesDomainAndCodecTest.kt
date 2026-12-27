@@ -1730,6 +1730,165 @@ class ActivitiesDomainAndCodecTest {
                 .allClear
         )
     }
+
+    @Test
+    fun wave4MeshSyncChiefJudgeAuditPitQueueOrienteeringSupplyBurnAndPlacardsRoundTrip() {
+        val baseline = ActivitiesSeedAndCodec.createCleanBaselineState()
+        assertTrue(baseline.derbyPitQueue.isEmpty())
+        assertTrue(baseline.orienteeringRuns.isEmpty())
+        assertTrue(baseline.supplyBurnLog.isEmpty())
+
+        // 1. Two-Phone Offline Nearby Mesh Sync (Station 1 HQ + Station 2 Judge + Trailhead Start + Trail Finish)
+        val phoneA = baseline.copy(
+            firstAidMeet = baseline.firstAidMeet.copy(
+                stationName = "Station 1",
+                patrolScores = listOf(
+                    FirstAidPatrolScore("fa-a1", "Troop 415", "Raven", "Scenario 1", 19, 38, 19, 19), // 95
+                    FirstAidPatrolScore("fa-a2", "Troop 512", "Wolf", "Scenario 1", 18, 37, 19, 19), // 93
+                ),
+            ),
+            orienteeringRuns = listOf(
+                com.chadgeist.frontieractivities.util.OrienteeringTrailRun(
+                    id = "ort-w1",
+                    waveNumber = 1,
+                    unitLabel = "Troop 415",
+                    patrolOrTeamName = "Raven",
+                    startEpochMs = 1_000_000L,
+                    finishEpochMs = 0L,
+                    checkpointsPunched = 2,
+                    updatedAtEpochMs = 1_000_000L,
+                )
+            ),
+        )
+
+        val phoneB = baseline.copy(
+            firstAidMeet = baseline.firstAidMeet.copy(
+                stationName = "Station 2",
+                patrolScores = listOf(
+                    // Harsh station judge (-17.5 pts below Station 1!) + creates exact 165 vs 165 cumulative tie!
+                    FirstAidPatrolScore("fa-b1", "Troop 415", "Raven", "Scenario 2", 14, 28, 14, 14), // 70 -> cum 165 (clinical 38+19+28+14 = 99)
+                    FirstAidPatrolScore("fa-b2", "Troop 512", "Wolf", "Scenario 2", 14, 31, 13, 14), // 72 -> cum 165 (clinical 37+19+31+14 = 101!)
+                ),
+            ),
+            derbyPitQueue = listOf(
+                com.chadgeist.frontieractivities.util.DerbyPitRepairItem(
+                    id = "pit-77",
+                    carNumber = "77",
+                    unitLabel = "Pack 412",
+                    measuredWeightOz = 5.14,
+                    defectTags = listOf(com.chadgeist.frontieractivities.util.DerbyPitDefectTag.OVER_WEIGHT_5OZ),
+                    status = com.chadgeist.frontieractivities.util.DerbyPitStatus.IN_PIT_REPAIR,
+                    updatedAtEpochMs = 2_000_000L,
+                )
+            ),
+            orienteeringRuns = listOf(
+                com.chadgeist.frontieractivities.util.OrienteeringTrailRun(
+                    id = "ort-w1",
+                    waveNumber = 1,
+                    unitLabel = "Troop 415",
+                    patrolOrTeamName = "Raven",
+                    startEpochMs = 0L,
+                    finishEpochMs = 2_500_000L, // 1500 sec (25m00s) raw elapsed once combined!
+                    checkpointsPunched = 6,
+                    missedOrHintCount = 1,
+                    updatedAtEpochMs = 2_500_000L,
+                )
+            ),
+        )
+
+        val packetFromB = com.chadgeist.frontieractivities.util.V1200CommandSuite.encodeMeshSyncPacket(
+            state = phoneB,
+            senderNodeName = "Station 2 & Finish Judge",
+            senderRole = com.chadgeist.frontieractivities.util.MeshPeerRole.STATION_JUDGE,
+        )
+        val meshOutcome = com.chadgeist.frontieractivities.util.V1200CommandSuite.mergeMeshSyncPacket(phoneA, packetFromB)
+        assertTrue(meshOutcome.stateChanged)
+        assertTrue(meshOutcome.acceptedRecordsCount >= 3)
+        var merged = meshOutcome.updatedState
+
+        // Verify idempotency: re-merging identical packet produces 0 diffs
+        val repeatOutcome = com.chadgeist.frontieractivities.util.V1200CommandSuite.mergeMeshSyncPacket(merged, packetFromB)
+        assertFalse(repeatOutcome.stateChanged)
+        assertEquals(0, repeatOutcome.acceptedRecordsCount)
+
+        // 2. Chief Judge Score-Spread Audit & Rubric Tie-Breaker Assistant
+        val audit = com.chadgeist.frontieractivities.util.V1200CommandSuite.auditCompetitionScoreSpreadAndTies(
+            state = merged,
+            scope = com.chadgeist.frontieractivities.util.ChiefJudgeAuditScope.FIRST_AID_MEET,
+        )
+        assertEquals(2, audit.totalTeamsEvaluated)
+        assertTrue(audit.outlierCount >= 1) // Station 1 (avg 94) vs Station 2 (avg 71) -> >8% outlier flagged!
+        assertEquals(1, audit.tieBreakerCards.size)
+        assertTrue(audit.tieBreakerCards.first().isExactTie) // Both tied at 165 pts!
+        assertTrue(audit.tieBreakerCards.first().resolvedWinnerLabel.contains("Troop 512")) // Clinical 101 > 99!
+
+        // 3. Timed Orienteering Combined Start + Finish Stopwatch Math
+        val trailStandings = com.chadgeist.frontieractivities.util.V1200CommandSuite.computeOrienteeringStandings(
+            runs = merged.orienteeringRuns,
+            config = merged.orienteeringConfig,
+        )
+        assertEquals(1, trailStandings.size)
+        assertEquals(com.chadgeist.frontieractivities.util.OrienteeringRunStatus.FINISHED, trailStandings.first().status)
+        assertEquals(1500, trailStandings.first().rawElapsedSec) // (2_500_000 - 1_000_000) / 1000 = 1500s
+        // Net: 1500 - (6 * 60) + (1 * 120) = 1500 - 360 + 120 = 1260s (21:00)
+        assertEquals(1260, trailStandings.first().netAdjustedSec)
+
+        // 4. Supply Burn-Rate Log -> 1-Tap Push Restock (+10% Buffer) to Procurement
+        merged = merged.copy(
+            supplyBurnLog = listOf(
+                com.chadgeist.frontieractivities.util.SupplyBurnRateItem(
+                    id = "sbr-gauze",
+                    itemName = "4-Inch Sterile Roller Gauze",
+                    category = com.chadgeist.frontieractivities.util.SupplyBurnCategory.FIRST_AID_MOULAGE,
+                    unitOfMeasure = "rolls",
+                    qtyPacked = 40,
+                    qtyRemaining = 10, // 30 burned -> +10% buffer = 33 restock + 10 onHand = 43 neededQuantity
+                    unitCost = 1.25,
+                )
+            )
+        )
+        val (withProc, pushedCount) = com.chadgeist.frontieractivities.util.V1200CommandSuite
+            .pushBurnRateRestockToProcurement(merged, safetyBufferPct = 10)
+        assertEquals(1, pushedCount)
+        val procItem = withProc.procurementItems.first { it.title == "4-Inch Sterile Roller Gauze" }
+        assertEquals(10, procItem.onHandCarryover)
+        assertEquals(33, procItem.netToOrder)
+
+        // 5. Placard Specs, boardJson, Codec Round-Trip & Watch 4 Pit/Trail Commands
+        val placards = com.chadgeist.frontieractivities.util.V1200CommandSuite.buildStationPlacardSpecs(
+            state = withProc,
+            focusedActivity = null,
+            mode = "FIRST_AID",
+        )
+        assertEquals(5, placards.size)
+
+        val boardJson = V500CommandSuite.buildPublicEventBoardJson(withProc, null, null)
+        assertTrue(boardJson.contains("pitRepairQueue"))
+        assertTrue(boardJson.contains("orienteeringStandings"))
+
+        val roundTripped = ActivitiesSeedAndCodec.decodeFromJson(ActivitiesSeedAndCodec.encodeToJson(withProc))
+        assertEquals(1, roundTripped.derbyPitQueue.size)
+        assertEquals(1, roundTripped.orienteeringRuns.size)
+        assertEquals(1, roundTripped.supplyBurnLog.size)
+
+        // Watch 4 command advances Car #77 from IN_PIT_REPAIR -> READY_FOR_REWEIGH -> PASSED_INSPECTION
+        val w1 = com.chadgeist.frontieractivities.wearsync.PhoneWearSyncManager.applyWatchCommandToState(
+            roundTripped,
+            """{"action":"ADVANCE_DERBY_PIT_CAR","carNumber":"77","nextStatus":"READY_FOR_REWEIGH"}""",
+            nowEpochMs = 3_000_000L,
+        )
+        assertTrue(w1.stateChanged)
+        assertEquals("READY_FOR_REWEIGH", w1.updatedState.derbyPitQueue.first().status)
+
+        val w2 = com.chadgeist.frontieractivities.wearsync.PhoneWearSyncManager.applyWatchCommandToState(
+            w1.updatedState,
+            """{"action":"ADVANCE_DERBY_PIT_CAR","carNumber":"77","nextStatus":"PASSED_INSPECTION"}""",
+            nowEpochMs = 3_100_000L,
+        )
+        assertTrue(w2.stateChanged)
+        assertEquals("PASSED_INSPECTION", w2.updatedState.derbyPitQueue.first().status)
+        assertTrue(w2.updatedState.derbyAndCheckIn.derbyCars.any { it.carNumber == "77" && it.passedInspection })
+    }
 }
 
 

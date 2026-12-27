@@ -12,8 +12,8 @@ android {
         applicationId = "com.chadgeist.frontieractivities"
         minSdk = 26
         targetSdk = 35
-        versionCode = 18
-        versionName = "11.0.0"
+        versionCode = 19
+        versionName = "12.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -103,6 +103,8 @@ dependencies {
 
     // Pixel <-> Pixel Watch 4 Two-Way Offline Bluetooth Wearable Data Layer Sync
     implementation("com.google.android.gms:play-services-wearable:18.2.0")
+    // Wave 4 (v12.0.0): Zero-Cell-Signal Peer-to-Peer Nearby Connections Mesh Sync (Bluetooth / Wi-Fi Direct)
+    implementation("com.google.android.gms:play-services-nearby:19.3.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.8.1")
 
     testImplementation("junit:junit:4.13.2")

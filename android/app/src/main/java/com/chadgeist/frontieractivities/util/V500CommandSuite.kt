@@ -419,6 +419,49 @@ object V500CommandSuite {
             })
         })
 
+        // v12.0.0 Wave 4: Pinewood Derby Pit-Repair Queue (Car # Only — Zero Youth PII) & Timed Orienteering Standings
+        val scopedPit = state.derbyPitQueue.filter { p ->
+            act == null || p.activityId.isBlank() || p.activityId == act.id
+        }
+        root.put("pitRepairQueue", JSONArray().apply {
+            scopedPit.take(36).forEach { p ->
+                put(JSONObject().apply {
+                    put("carNumber", p.carNumber)
+                    put("unitLabel", p.unitLabel)
+                    put("rankLabel", p.rankLabel)
+                    put("measuredWeightOz", p.measuredWeightOz)
+                    put("defectsLabel", p.defectTags.joinToString(", ") { DerbyPitDefectTag.label(it) })
+                    put("status", p.status)
+                    put("statusLabel", DerbyPitStatus.label(p.status))
+                    put("updatedAtLabel", p.updatedAtLabel)
+                })
+            }
+        })
+
+        val scopedTrailRuns = state.orienteeringRuns.filter { r ->
+            act == null || r.activityId.isBlank() || r.activityId == act.id
+        }
+        val trailStandings = V1200CommandSuite.computeOrienteeringStandings(
+            scopedTrailRuns,
+            state.orienteeringConfig,
+        )
+        root.put("orienteeringTitle", state.orienteeringConfig.courseTitle)
+        root.put("orienteeringStandings", JSONArray().apply {
+            trailStandings.take(24).forEach { st ->
+                put(JSONObject().apply {
+                    put("rank", st.rank)
+                    put("waveNumber", st.run.waveNumber)
+                    put("unitLabel", st.run.unitLabel)
+                    put("patrolOrTeamName", st.run.patrolOrTeamName)
+                    put("status", st.status)
+                    put("checkpointsPunched", st.run.checkpointsPunched)
+                    put("totalCheckpoints", state.orienteeringConfig.totalCheckpoints)
+                    put("rawTimeLabel", V1200CommandSuite.formatDurationMmSs(st.rawElapsedSec))
+                    put("netTimeLabel", V1200CommandSuite.formatDurationMmSs(st.netAdjustedSec))
+                })
+            }
+        })
+
         val serialized = root.toString()
         if (serialized.length <= 78_500) return serialized
         // Strip photo thumbnails if total boardJson approaches Firestore 80KB cap so JSON always stays valid

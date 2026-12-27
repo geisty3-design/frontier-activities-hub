@@ -130,6 +130,23 @@ data class WatchShelterEntryStub(
     val accountedFor: Boolean = false,
 )
 
+data class WatchDerbyPitStub(
+    val id: String,
+    val carNumber: String,
+    val unitLabel: String = "",
+    val measuredWeightOz: Double = 5.05,
+    val status: String = "IN_PIT_REPAIR",
+)
+
+data class WatchOrienteeringRunStub(
+    val id: String,
+    val waveNumber: Int = 1,
+    val unitLabel: String,
+    val patrolOrTeamName: String,
+    val status: String = "STAGED",
+    val netTimeLabel: String = "00:00",
+)
+
 data class WatchSnapshot(
     val updatedAtEpochMs: Long,
     val selectedCycleYear: Int,
@@ -155,6 +172,8 @@ data class WatchSnapshot(
     val overdueGearCount: Int = 0,
     val expiringToteCount: Int = 0,
     val shelterRollCalls: List<WatchShelterEntryStub> = emptyList(),
+    val derbyPitQueue: List<WatchDerbyPitStub> = emptyList(),
+    val orienteeringRuns: List<WatchOrienteeringRunStub> = emptyList(),
 )
 
 object WatchStoreAndSync {
@@ -381,6 +400,48 @@ object WatchStoreAndSync {
             }
         }
 
+        val pitQueueList = buildList {
+            val arr = root.optJSONArray("derbyPitQueue")
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val carNum = o.optString("carNumber", "").trim()
+                    if (carNum.isBlank()) continue
+                    add(
+                        WatchDerbyPitStub(
+                            id = o.optString("id", "pit-$i"),
+                            carNumber = carNum,
+                            unitLabel = o.optString("unitLabel", ""),
+                            measuredWeightOz = o.optDouble("measuredWeightOz", 5.05),
+                            status = o.optString("status", "IN_PIT_REPAIR"),
+                        )
+                    )
+                }
+            }
+        }
+
+        val trailRunList = buildList {
+            val arr = root.optJSONArray("orienteeringRuns")
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val uLab = o.optString("unitLabel", "").trim()
+                    val pLab = o.optString("patrolOrTeamName", "").trim()
+                    if (uLab.isBlank() && pLab.isBlank()) continue
+                    add(
+                        WatchOrienteeringRunStub(
+                            id = o.optString("id", "ort-$i"),
+                            waveNumber = o.optInt("waveNumber", i + 1),
+                            unitLabel = uLab,
+                            patrolOrTeamName = pLab,
+                            status = o.optString("status", "STAGED"),
+                            netTimeLabel = o.optString("netTimeLabel", "00:00"),
+                        )
+                    )
+                }
+            }
+        }
+
         return WatchSnapshot(
             updatedAtEpochMs = root.optLong("updatedAtEpochMs", def.updatedAtEpochMs),
             selectedCycleYear = root.optInt("selectedCycleYear", def.selectedCycleYear),
@@ -435,6 +496,8 @@ object WatchStoreAndSync {
             overdueGearCount = root.optInt("overdueGearCount", 0),
             expiringToteCount = root.optInt("expiringToteCount", 0),
             shelterRollCalls = shelterList,
+            derbyPitQueue = pitQueueList,
+            orienteeringRuns = trailRunList,
         )
     }
 
@@ -562,6 +625,29 @@ object WatchStoreAndSync {
                     put("unitLabel", rc.unitLabel)
                     put("shelterZone", rc.shelterZone)
                     put("accountedFor", rc.accountedFor)
+                })
+            }
+        })
+        put("derbyPitQueue", JSONArray().apply {
+            s.derbyPitQueue.forEach { p ->
+                put(JSONObject().apply {
+                    put("id", p.id)
+                    put("carNumber", p.carNumber)
+                    put("unitLabel", p.unitLabel)
+                    put("measuredWeightOz", p.measuredWeightOz)
+                    put("status", p.status)
+                })
+            }
+        })
+        put("orienteeringRuns", JSONArray().apply {
+            s.orienteeringRuns.forEach { r ->
+                put(JSONObject().apply {
+                    put("id", r.id)
+                    put("waveNumber", r.waveNumber)
+                    put("unitLabel", r.unitLabel)
+                    put("patrolOrTeamName", r.patrolOrTeamName)
+                    put("status", r.status)
+                    put("netTimeLabel", r.netTimeLabel)
                 })
             }
         })

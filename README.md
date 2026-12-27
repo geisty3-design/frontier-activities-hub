@@ -8,6 +8,17 @@ Built for **Chad D. Geist** (`BSA ID: 14690091`) • **Frontier District, Hawk M
 
 ---
 
+## What's New in v12.0.0 (Wave 4) — Zero-Cell-Signal Peer-to-Peer Nearby Mesh Sync, Chief Judge Score-Spread & Tie-Breaker Audit, Pinewood Derby Pit-Repair Queue, Timed Orienteering Staggered-Start Grid, Supply Burn-Rate Auto-Procurement & Batch Weatherproof Station QR Placards
+
+1. **100% Offline Peer-to-Peer Nearby Mesh Sync (`Google Nearby Connections API` + `.fahmesh` Cross-Device Relay):** Beams First Aid Meet patrol scores, Klondike town runs, Custom Competition scores, Gate Unit Check-Ins, Pinewood Derby Pit-Repair Queue (`Car #` only), Timed Orienteering start/finish stamps, and Tactical Radio Dispatches directly between Pixel and Support Team phones over Bluetooth + Wi-Fi Direct (`Strategy.P2P_CLUSTER`, Android 13+ `neverForLocation`) with zero cellular bars required — plus wire-compatible `.fahmesh` offline clipboard/file/BroadcastChannel exchange with Web HQ.
+2. **Chief Judge Score-Spread Audit & Rubric Tie-Breaker Assistant:** Automatically flags unusually harsh or lenient station/town judging spread (`±8%` outlier detection across First Aid Stations, Klondike Towns, and Custom Rubrics) and computes transparent Rule 1 / Rule 2 / Rule 3 tie-breaker resolutions before trophies are announced.
+3. **Pinewood Derby Pit-Repair Queue & Re-Inspection Board (`Car #` Only — Zero Youth PII):** Tracks cars sent to the pit table (`Over 5.00 oz`, `Under 3/8" Clearance`, `Loose Axle / Wheel`, `Wet Lube / Graphite`, `Over 7" x 2.75"`, `Nose / Starting Pin`), syncs `Ready for Re-Weigh` / `Passed Inspection ✓` live to **Pixel Watch 4**, **Gym-TV Kiosk**, and **`?eventBoard=<CODE>`**, and auto-clears inspected cars on `derbyCars`.
+4. **Timed Orienteering / Trail Course Staggered-Start Stopwatch Grid (`Pixel + Watch 4 + Web HQ`):** Launches patrols/teams at staggered `2m / 3m / 5m / 10m` wave intervals, combines trailhead Start stamps + finish-line Finish stamps across mesh-synced phones or **Pixel Watch 4**, applies checkpoint time credits & miss penalties, and broadcasts live net-time standings to `?eventBoard=<CODE>`.
+5. **Event Consumables & Station Supply Burn-Rate Log (`ext. 1210` Auto-Restock):** Tracks actual event consumables used (`Packed` vs. `Remaining` -> `Burned` & `Burn %`) and pushes exact restock quantities (`+10%` safety buffer) directly into your Scout Shop / **Victoria Krott (`ext. 1210`)** Procurement List in one tap.
+6. **Batch Printable Weatherproof Station Placard & QR Door-Sign PDF Generator:** Generates multi-page `8.5"×11"` high-contrast clipboard/laminating station signs (`Station 1..N`) with Giant Station #, FRS/GMRS Radio protocol, active rubric/bell summary, and crisp scannable vector QR codes (`?judgeRoom=<CODE>` / `?eventBoard=<CODE>`).
+
+---
+
 ## What's New in v11.0.0 (Wave 3) — Scouting America SAFE & Shooting Sports Range Pre-Flight Vault, 1:8 Rangemaster Throughput Calculator, 1-Page Laminated EAP & EMS Gate Card, Severe-Weather Shelter Roll-Call, Campsite/Pit-Table Matrix, Tote Calibration Radar & Field Marshal Strobe/Whistle
 
 1. **Interactive Scouting America SAFE & Shooting Sports Range Pre-Flight Sign-Off Vault (`ext. 1233` & `ext. 1225`):** Timestamped event-morning safety checklists for `Archery`, `BB Gun`, `Slingshot`, `Campfire Arena`, `Parking / EMS Fire-Lane`, and `Two-Deep Leadership` with Rangemaster / Safety Lead credential notes and 1-tap signed Compliance PDF export for **Abby Rose Wertman (`ext. 1233`)** and **Andrew Nam (`ext. 1225`)**.

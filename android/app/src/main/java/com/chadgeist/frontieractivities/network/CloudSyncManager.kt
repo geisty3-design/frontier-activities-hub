@@ -399,6 +399,13 @@ object CloudSyncManager {
             .distinctBy { "${it.activityId}::${it.unitLabel.trim().lowercase()}" }
         val mergedSiteZones = (primary.siteCapacityZones + secondary.siteCapacityZones).distinctBy { it.id }
         val mergedEapCards = (primary.eapCards + secondary.eapCards).distinctBy { it.id }
+        val mergedDerbyPit = (primary.derbyPitQueue + secondary.derbyPitQueue)
+            .groupBy { it.carNumber.trim().lowercase() }
+            .values
+            .map { candidates -> candidates.maxByOrNull { it.updatedAtEpochMs } ?: candidates.first() }
+        val mergedOrienteering = (primary.orienteeringRuns + secondary.orienteeringRuns)
+            .distinctBy { "${it.activityId}::${it.unitLabel.trim().lowercase()}::${it.patrolOrTeamName.trim().lowercase()}" }
+        val mergedSupplyBurn = (primary.supplyBurnLog + secondary.supplyBurnLog).distinctBy { it.id }
 
         return primary.copy(
             schemaVersion = 6,
@@ -444,6 +451,9 @@ object CloudSyncManager {
             shelterRollCalls = mergedShelterRolls,
             siteCapacityZones = mergedSiteZones,
             eapCards = mergedEapCards,
+            derbyPitQueue = mergedDerbyPit,
+            orienteeringRuns = mergedOrienteering,
+            supplyBurnLog = mergedSupplyBurn,
             meetingNotes = mergedNotes,
         )
     }

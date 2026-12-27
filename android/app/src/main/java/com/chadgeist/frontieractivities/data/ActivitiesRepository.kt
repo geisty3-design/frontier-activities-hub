@@ -1304,6 +1304,43 @@ object ActivitiesSeedAndCodec {
             }
         })
 
+        root.put("derbyPitQueue", JSONArray().apply {
+            state.derbyPitQueue.forEach { p ->
+                put(com.chadgeist.frontieractivities.util.V1200CommandSuite.encodeDerbyPitItemJson(p))
+            }
+        })
+
+        root.put("orienteeringConfig", JSONObject().apply {
+            val oc = state.orienteeringConfig
+            put("courseTitle", oc.courseTitle)
+            put("staggerIntervalMinutes", oc.staggerIntervalMinutes)
+            put("totalCheckpoints", oc.totalCheckpoints)
+            put("bonusSecPerCheckpoint", oc.bonusSecPerCheckpoint)
+            put("penaltySecPerMiss", oc.penaltySecPerMiss)
+        })
+
+        root.put("orienteeringRuns", JSONArray().apply {
+            state.orienteeringRuns.forEach { r ->
+                put(com.chadgeist.frontieractivities.util.V1200CommandSuite.encodeOrienteeringRunJson(r))
+            }
+        })
+
+        root.put("supplyBurnLog", JSONArray().apply {
+            state.supplyBurnLog.forEach { sb ->
+                put(JSONObject().apply {
+                    put("id", sb.id)
+                    put("activityId", sb.activityId)
+                    put("itemName", sb.itemName)
+                    put("category", sb.category)
+                    put("unitOfMeasure", sb.unitOfMeasure)
+                    put("qtyPacked", sb.qtyPacked)
+                    put("qtyRemaining", sb.qtyRemaining)
+                    put("unitCost", sb.unitCost)
+                    put("notes", sb.notes)
+                })
+            }
+        })
+
         return root.toString(2)
     }
 
@@ -2542,6 +2579,57 @@ object ActivitiesSeedAndCodec {
             }
         } ?: emptyList()
 
+        val derbyPitQueue = root.optJSONArray("derbyPitQueue")?.let { arr ->
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    com.chadgeist.frontieractivities.util.V1200CommandSuite.decodeDerbyPitItemJson(o, i)?.let { add(it) }
+                }
+            }
+        } ?: emptyList()
+
+        val orienteeringConfig = root.optJSONObject("orienteeringConfig")?.let { o ->
+            com.chadgeist.frontieractivities.util.OrienteeringCourseConfig(
+                courseTitle = o.optString("courseTitle", "Frontier Compass & Trail Orienteering Course"),
+                staggerIntervalMinutes = o.optInt("staggerIntervalMinutes", 3).coerceIn(1, 30),
+                totalCheckpoints = o.optInt("totalCheckpoints", 6).coerceIn(1, 30),
+                bonusSecPerCheckpoint = o.optInt("bonusSecPerCheckpoint", 60).coerceIn(0, 600),
+                penaltySecPerMiss = o.optInt("penaltySecPerMiss", 120).coerceIn(0, 900),
+            )
+        } ?: com.chadgeist.frontieractivities.util.OrienteeringCourseConfig()
+
+        val orienteeringRuns = root.optJSONArray("orienteeringRuns")?.let { arr ->
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    com.chadgeist.frontieractivities.util.V1200CommandSuite.decodeOrienteeringRunJson(o, i)?.let { add(it) }
+                }
+            }
+        } ?: emptyList()
+
+        val supplyBurnLog = root.optJSONArray("supplyBurnLog")?.let { arr ->
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val name = o.optString("itemName", "").trim()
+                    if (name.isBlank()) continue
+                    add(
+                        com.chadgeist.frontieractivities.util.SupplyBurnRateItem(
+                            id = o.optString("id", "sbr-$i"),
+                            activityId = o.optString("activityId", ""),
+                            itemName = name,
+                            category = o.optString("category", com.chadgeist.frontieractivities.util.SupplyBurnCategory.GENERAL_STATION),
+                            unitOfMeasure = o.optString("unitOfMeasure", "ea"),
+                            qtyPacked = o.optInt("qtyPacked", 0).coerceAtLeast(0),
+                            qtyRemaining = o.optInt("qtyRemaining", 0).coerceAtLeast(0),
+                            unitCost = o.optDouble("unitCost", 0.0).coerceAtLeast(0.0),
+                            notes = o.optString("notes", ""),
+                        )
+                    )
+                }
+            }
+        } ?: emptyList()
+
         val decodedRaw = ActivitiesHubState(
             schemaVersion = rawSchemaVersion,
             updatedAtEpochMs = root.optLong("updatedAtEpochMs", System.currentTimeMillis()),
@@ -2582,6 +2670,10 @@ object ActivitiesSeedAndCodec {
             shelterRollCalls = shelterRollCalls,
             siteCapacityZones = siteCapacityZones,
             eapCards = eapCards,
+            derbyPitQueue = derbyPitQueue,
+            orienteeringConfig = orienteeringConfig,
+            orienteeringRuns = orienteeringRuns,
+            supplyBurnLog = supplyBurnLog,
             dayCampSupport = dayCampSupport,
             meetingNotes = meetingNotes,
             actionItems = actionItems,

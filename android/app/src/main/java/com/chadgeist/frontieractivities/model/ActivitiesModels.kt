@@ -425,6 +425,11 @@ data class ActivitiesHubState(
     val shelterRollCalls: List<com.chadgeist.frontieractivities.util.ShelterAccountabilityEntry> = emptyList(),
     val siteCapacityZones: List<com.chadgeist.frontieractivities.util.SiteCapacityZone> = emptyList(),
     val eapCards: List<com.chadgeist.frontieractivities.util.EmergencyActionPlanConfig> = emptyList(),
+    val derbyPitQueue: List<com.chadgeist.frontieractivities.util.DerbyPitRepairItem> = emptyList(),
+    val orienteeringConfig: com.chadgeist.frontieractivities.util.OrienteeringCourseConfig =
+        com.chadgeist.frontieractivities.util.OrienteeringCourseConfig(),
+    val orienteeringRuns: List<com.chadgeist.frontieractivities.util.OrienteeringTrailRun> = emptyList(),
+    val supplyBurnLog: List<com.chadgeist.frontieractivities.util.SupplyBurnRateItem> = emptyList(),
     val dayCampSupport: List<DayCampSupportItem> = emptyList(),
     val meetingNotes: List<MeetingNote> = emptyList(),
     val actionItems: List<CommitteeActionItem> = emptyList(),

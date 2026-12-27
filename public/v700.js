@@ -1712,7 +1712,7 @@ export function evaluateWebProactiveAlerts(st = {}, todayIso = new Date().toISOS
   return alerts.sort((a, b) => a.daysDelta - b.daysDelta);
 }
 
-export function encodeWebFahBackupBundle(st = {}, appVersion = '11.0.0') {
+export function encodeWebFahBackupBundle(st = {}, appVersion = '12.0.0') {
   const nowMs = Date.now();
   return JSON.stringify({
     format: FAH_BACKUP_FORMAT_V9,
@@ -3410,6 +3410,767 @@ export function playWebMarshalWhistle({ durationMs = 650, tripleBlast = false } 
   });
   return true;
 }
+
+// =========================================================================
+// 10. v12.0.0 WAVE 4 WEB HQ ENGINE
+//     (Offline P2P .fahmesh Relay, Chief Judge Spread & Tie-Breaker Audit,
+//      Derby Pit-Repair Queue, Timed Orienteering Grid, Supply Burn-Rate Log,
+//      and Multi-Page Weatherproof Station Placard & QR Print Generator)
+// =========================================================================
+
+export const WEB_MESH_PACKET_FORMAT = 'FAH_NEARBY_MESH_V12';
+
+export const WEB_MESH_ROLES = [
+  ['HQ_CHIEF_JUDGE', '👑 HQ Chief Judge / Chair'],
+  ['STATION_JUDGE', '📋 Station / Town Judge'],
+  ['GATE_PIT_DESK', '🏎️ Gate & Derby Pit Desk'],
+  ['TRAIL_STARTER', '🧭 Trail Starter / Finish'],
+];
+
+export const WEB_DERBY_PIT_DEFECTS = [
+  ['OVER_WEIGHT_5OZ', '⚖️ Over 5.00 oz'],
+  ['LOW_CLEARANCE', '📏 Under 3/8" Clearance'],
+  ['LOOSE_AXLE_WHEEL', '🛞 Loose Axle / Wheel'],
+  ['WET_LUBE_GRAPHITE', '💧 Wet Lube / Graphite'],
+  ['OVER_DIMENSIONS', '📐 Over 7" x 2.75"'],
+  ['NOSE_STARTING_PIN', '🏁 Nose / Starting Pin'],
+];
+
+export const WEB_DERBY_PIT_STATUSES = {
+  IN_PIT_REPAIR: { label: '🔧 In Pit Repair', pillCls: 'urgent' },
+  READY_FOR_REWEIGH: { label: '⚖️ Ready for Re-Weigh', pillCls: 'warn' },
+  PASSED_INSPECTION: { label: '✅ Passed Inspection', pillCls: 'good' },
+};
+
+export const WEB_SUPPLY_BURN_CATEGORIES = [
+  ['FIRST_AID_MOULAGE', '🩹 First Aid & Moulage', 'First Aid Meet'],
+  ['SHOOTING_SPORTS', '🏹 Range Targets, BBs & Arrows', 'Shooting Sports / Range'],
+  ['DERBY_TRACK', '🏎️ Derby Scale, Numbers & Lube', 'Pinewood Derby'],
+  ['COMMISSARY_CUPS', '☕ Commissary, Cocoa & Cups', 'Commissary / Camporee'],
+  ['PATCHES_AWARDS', '🏅 Patches, Ribbons & Certs', 'Patches & Awards'],
+  ['GENERAL_STATION', '🧰 General Station Consumables', 'Event Station Supplies'],
+];
+
+export function formatWebDurationMmSs(seconds = 0) {
+  const safe = Math.max(0, Math.floor(Number(seconds) || 0));
+  const hrs = Math.floor(safe / 3600);
+  const mins = Math.floor((safe % 3600) / 60);
+  const secs = safe % 60;
+  if (hrs > 0) {
+    return `${hrs}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+export function encodeWebMeshSyncPacket(st = {}, senderNodeName = '', senderRole = 'HQ_CHIEF_JUDGE', focusedActivityId = '') {
+  const faByStation = {};
+  const localStName = st.firstAidMeet?.stationName || 'Station 1';
+  if (Array.isArray(st.firstAidMeet?.patrolScores) && st.firstAidMeet.patrolScores.length) {
+    faByStation[localStName] = st.firstAidMeet.patrolScores.slice(0, 40);
+  }
+  Object.entries(st.firstAidMeet?.importedStationScores || {}).forEach(([k, list]) => {
+    if (Array.isArray(list) && list.length && !faByStation[k]) {
+      faByStation[k] = list.slice(0, 40);
+    }
+  });
+
+  return JSON.stringify({
+    format: WEB_MESH_PACKET_FORMAT,
+    version: '12.0.0',
+    senderNodeName: String(senderNodeName || st.profile?.name || 'Frontier Web HQ').trim() || 'Frontier Web HQ',
+    senderRole,
+    activityId: focusedActivityId,
+    stationName: localStName,
+    sentAtEpochMs: Date.now(),
+    firstAidByStation: faByStation,
+    klondikeRuns: (st.klondikeDerby?.patrolRuns || []).slice(0, 40),
+    customCompetitions: (st.customCompetitions || []).slice(0, 6).map((c) => ({
+      id: c.id,
+      title: c.title,
+      track: c.track || 'SCOUTS_BSA',
+      linkedActivityId: c.linkedActivityId || '',
+      criteria: c.criteria || [],
+      entries: (c.entries || []).slice(0, 40).map((e) => ({
+        id: e.id,
+        unitLabel: e.unitLabel,
+        teamOrDenName: e.teamOrDenName,
+        judgeNotes: e.judgeNotes || '',
+        scores: e.scoresByCriterionId || e.scores || {},
+      })),
+    })),
+    unitCheckIns: (st.derbyAndCheckIn?.unitCheckIns || []).slice(0, 50),
+    derbyPitQueue: (st.derbyPitQueue || []).slice(0, 50),
+    orienteeringRuns: (st.orienteeringRuns || []).slice(0, 50),
+    tacticalDispatches: (st.tacticalDispatches || []).slice(0, 20),
+  });
+}
+
+export function mergeWebMeshSyncPacket(st = {}, rawJson = '') {
+  let root;
+  try {
+    root = typeof rawJson === 'string' ? JSON.parse(rawJson.trim()) : rawJson;
+  } catch {
+    return { updatedState: st, acceptedCount: 0, summaryLine: 'Invalid .fahmesh JSON packet', ok: false };
+  }
+  if (!root || root.format !== WEB_MESH_PACKET_FORMAT) {
+    return { updatedState: st, acceptedCount: 0, summaryLine: 'Unsupported mesh packet format', ok: false };
+  }
+
+  const next = typeof structuredClone === 'function'
+    ? structuredClone(st)
+    : JSON.parse(JSON.stringify(st));
+
+  const sender = String(root.senderNodeName || 'Nearby Peer').trim() || 'Nearby Peer';
+  let accepted = 0;
+
+  // 1. First Aid Station Scores
+  next.firstAidMeet = next.firstAidMeet || { stationName: 'Station 1', patrolScores: [], importedStationScores: {} };
+  next.firstAidMeet.importedStationScores = next.firstAidMeet.importedStationScores || {};
+  Object.entries(root.firstAidByStation || {}).forEach(([stKey, list]) => {
+    if (!Array.isArray(list) || !list.length) return;
+    const isLocal = stKey.toLowerCase() === String(next.firstAidMeet.stationName || 'Station 1').toLowerCase();
+    const targetArr = isLocal
+      ? (Array.isArray(next.firstAidMeet.patrolScores) ? next.firstAidMeet.patrolScores : [])
+      : (Array.isArray(next.firstAidMeet.importedStationScores[stKey]) ? next.firstAidMeet.importedStationScores[stKey] : []);
+    const byKey = new Map(targetArr.map((x) => [`${String(x.unitLabel || '').toLowerCase()}::${String(x.patrolName || '').toLowerCase()}::${String(x.scenarioTitle || '').toLowerCase()}`, x]));
+    list.forEach((sc) => {
+      if (!sc || (!sc.unitLabel && !sc.patrolName)) return;
+      const k = `${String(sc.unitLabel || '').toLowerCase()}::${String(sc.patrolName || '').toLowerCase()}::${String(sc.scenarioTitle || '').toLowerCase()}`;
+      const prev = byKey.get(k);
+      if (!prev || JSON.stringify(prev) !== JSON.stringify(sc)) {
+        byKey.set(k, sc);
+        accepted += 1;
+      }
+    });
+    if (isLocal) {
+      next.firstAidMeet.patrolScores = Array.from(byKey.values());
+    } else {
+      next.firstAidMeet.importedStationScores[stKey] = Array.from(byKey.values());
+    }
+  });
+
+  // 2. Klondike Runs
+  next.klondikeDerby = next.klondikeDerby || { patrolRuns: [] };
+  const klByKey = new Map((next.klondikeDerby.patrolRuns || []).map((r) => [`${String(r.unitLabel || '').toLowerCase()}::${String(r.patrolName || '').toLowerCase()}`, r]));
+  (root.klondikeRuns || []).forEach((inc) => {
+    if (!inc || (!inc.unitLabel && !inc.patrolName)) return;
+    const k = `${String(inc.unitLabel || '').toLowerCase()}::${String(inc.patrolName || '').toLowerCase()}`;
+    const prev = klByKey.get(k);
+    if (!prev) {
+      klByKey.set(k, inc);
+      accepted += 1;
+    } else {
+      const mergedTowns = { ...(prev.townSkillPoints || {}) };
+      Object.entries(inc.townSkillPoints || {}).forEach(([t, pts]) => {
+        mergedTowns[t] = Math.max(Number(mergedTowns[t]) || 0, Number(pts) || 0);
+      });
+      const sPrev = Number(prev.sledRaceElapsedSec) || 0;
+      const sInc = Number(inc.sledRaceElapsedSec) || 0;
+      const bestSec = sPrev <= 0 ? sInc : (sInc <= 0 ? sPrev : Math.min(sPrev, sInc));
+      const combined = {
+        ...prev,
+        sledInspectionPoints: Math.max(Number(prev.sledInspectionPoints) || 0, Number(inc.sledInspectionPoints) || 0),
+        townSkillPoints: mergedTowns,
+        goldNuggetsBonus: Math.max(Number(prev.goldNuggetsBonus) || 0, Number(inc.goldNuggetsBonus) || 0),
+        sledRaceElapsedSec: bestSec,
+      };
+      if (JSON.stringify(prev) !== JSON.stringify(combined)) {
+        klByKey.set(k, combined);
+        accepted += 1;
+      }
+    }
+  });
+  next.klondikeDerby.patrolRuns = Array.from(klByKey.values());
+
+  // 3. Custom Competitions
+  const compById = new Map((next.customCompetitions || []).map((c) => [c.id, c]));
+  (root.customCompetitions || []).forEach((inc) => {
+    if (!inc?.id || !inc?.title) return;
+    const normEntries = (inc.entries || []).map((e) => ({
+      id: e.id || `cce-${Date.now()}`,
+      unitLabel: e.unitLabel || '',
+      teamOrDenName: e.teamOrDenName || '',
+      scoresByCriterionId: e.scoresByCriterionId || e.scores || {},
+      judgeNotes: e.judgeNotes || '',
+    }));
+    const prev = compById.get(inc.id);
+    if (!prev) {
+      compById.set(inc.id, { ...inc, entries: normEntries });
+      accepted += 1;
+    } else {
+      const eMap = new Map((prev.entries || []).map((e) => [`${String(e.unitLabel || '').toLowerCase()}::${String(e.teamOrDenName || '').toLowerCase()}`, e]));
+      normEntries.forEach((ne) => {
+        const ek = `${String(ne.unitLabel || '').toLowerCase()}::${String(ne.teamOrDenName || '').toLowerCase()}`;
+        eMap.set(ek, ne);
+      });
+      compById.set(inc.id, { ...prev, entries: Array.from(eMap.values()) });
+      accepted += 1;
+    }
+  });
+  next.customCompetitions = Array.from(compById.values());
+
+  // 3b. Gate Unit Check-Ins
+  next.derbyAndCheckIn = next.derbyAndCheckIn || { unitCheckIns: [], derbyCars: [], perfectNHeats: [] };
+  const uciByUnit = new Map((next.derbyAndCheckIn.unitCheckIns || []).map((u) => [String(u.unitLabel || '').trim().toLowerCase(), u]));
+  (root.unitCheckIns || []).forEach((inc) => {
+    const uKey = String(inc?.unitLabel || '').trim().toLowerCase();
+    if (!uKey) return;
+    const prev = uciByUnit.get(uKey);
+    const mergedUci = prev
+      ? {
+        ...prev,
+        youthCount: Math.max(Number(prev.youthCount) || 0, Number(inc.youthCount) || 0),
+        adultCount: Math.max(Number(prev.adultCount) || 0, Number(inc.adultCount) || 0),
+        medicalFormsVerified: Boolean(prev.medicalFormsVerified || inc.medicalFormsVerified),
+        yptTwoDeepVerified: Boolean(prev.yptTwoDeepVerified || inc.yptTwoDeepVerified),
+      }
+      : inc;
+    if (!prev || JSON.stringify(prev) !== JSON.stringify(mergedUci)) {
+      uciByUnit.set(uKey, mergedUci);
+      accepted += 1;
+    }
+  });
+  next.derbyAndCheckIn.unitCheckIns = Array.from(uciByUnit.values());
+
+  // 4. Derby Pit Queue (Car # Only)
+  const pitByCar = new Map((next.derbyPitQueue || []).map((p) => [String(p.carNumber || '').trim().toLowerCase(), p]));
+  (root.derbyPitQueue || []).forEach((inc) => {
+    const carKey = String(inc?.carNumber || '').trim().toLowerCase();
+    if (!carKey) return;
+    const prev = pitByCar.get(carKey);
+    if (!prev || (Number(inc.updatedAtEpochMs) || 0) > (Number(prev.updatedAtEpochMs) || 0)) {
+      pitByCar.set(carKey, inc);
+      accepted += 1;
+    }
+  });
+  next.derbyPitQueue = Array.from(pitByCar.values());
+
+  // 5. Orienteering Runs (combine Trailhead startEpochMs + Finish finishEpochMs!)
+  const ortByKey = new Map((next.orienteeringRuns || []).map((r) => [`${r.activityId || ''}::${String(r.unitLabel || '').toLowerCase()}::${String(r.patrolOrTeamName || '').toLowerCase()}`, r]));
+  (root.orienteeringRuns || []).forEach((inc) => {
+    if (!inc || (!inc.unitLabel && !inc.patrolOrTeamName)) return;
+    const k = `${inc.activityId || ''}::${String(inc.unitLabel || '').toLowerCase()}::${String(inc.patrolOrTeamName || '').toLowerCase()}`;
+    const prev = ortByKey.get(k);
+    if (!prev) {
+      ortByKey.set(k, inc);
+      accepted += 1;
+    } else {
+      const sA = Number(prev.startEpochMs) || 0;
+      const sB = Number(inc.startEpochMs) || 0;
+      const startEpochMs = sA > 0 && sB > 0 ? Math.min(sA, sB) : (sA || sB);
+      const finishEpochMs = Math.max(Number(prev.finishEpochMs) || 0, Number(inc.finishEpochMs) || 0);
+      const mergedRun = {
+        ...prev,
+        startEpochMs,
+        finishEpochMs,
+        manualRawElapsedSec: Math.max(Number(prev.manualRawElapsedSec) || 0, Number(inc.manualRawElapsedSec) || 0),
+        checkpointsPunched: Math.max(Number(prev.checkpointsPunched) || 0, Number(inc.checkpointsPunched) || 0),
+        missedOrHintCount: Math.max(Number(prev.missedOrHintCount) || 0, Number(inc.missedOrHintCount) || 0),
+        updatedAtEpochMs: Math.max(Number(prev.updatedAtEpochMs) || 0, Number(inc.updatedAtEpochMs) || 0),
+      };
+      if (JSON.stringify(prev) !== JSON.stringify(mergedRun)) {
+        ortByKey.set(k, mergedRun);
+        accepted += 1;
+      }
+    }
+  });
+  next.orienteeringRuns = Array.from(ortByKey.values()).sort((a, b) => (Number(a.waveNumber) || 1) - (Number(b.waveNumber) || 1));
+
+  // 6. Tactical Dispatches
+  const dispById = new Map((next.tacticalDispatches || []).map((d) => [d.id, d]));
+  (root.tacticalDispatches || []).forEach((inc) => {
+    if (!inc?.id || !inc?.message) return;
+    const prev = dispById.get(inc.id);
+    const mergedDisp = prev ? { ...prev, resolved: Boolean(prev.resolved || inc.resolved) } : inc;
+    if (!prev || JSON.stringify(prev) !== JSON.stringify(mergedDisp)) {
+      dispById.set(inc.id, mergedDisp);
+      accepted += 1;
+    }
+  });
+  next.tacticalDispatches = Array.from(dispById.values()).sort((a, b) => (Number(b.epochMs) || 0) - (Number(a.epochMs) || 0)).slice(0, 30);
+
+  return {
+    updatedState: next,
+    acceptedCount: accepted,
+    senderNodeName: sender,
+    summaryLine: accepted > 0
+      ? `Mesh Sync from ${sender}: merged ${accepted} field record(s) ✓`
+      : `Mesh Sync from ${sender}: already in sync (0 diffs)`,
+    ok: true,
+  };
+}
+
+function stdDev(nums = []) {
+  if (nums.length <= 1) return 0;
+  const mean = nums.reduce((a, b) => a + b, 0) / nums.length;
+  const variance = nums.reduce((acc, x) => acc + (x - mean) * (x - mean), 0) / nums.length;
+  return Math.sqrt(variance);
+}
+
+function classifyWebStationDelta(deltaPct, count, minP, maxP, maxPossible) {
+  const rangePct = maxPossible > 0 ? ((maxP - minP) * 100) / maxPossible : 0;
+  if (count >= 2 && deltaPct <= -8) {
+    return {
+      badge: `Harsh Outlier (${deltaPct.toFixed(1)}%)`,
+      advice: `Scoring ${Math.abs(deltaPct).toFixed(1)}% below meet mean — check rubric deductions before awards.`,
+      pillCls: 'urgent',
+    };
+  }
+  if (count >= 2 && deltaPct >= 8) {
+    return {
+      badge: `Lenient Outlier (+${deltaPct.toFixed(1)}%)`,
+      advice: `Scoring +${deltaPct.toFixed(1)}% above meet mean — check for ceiling compression.`,
+      pillCls: 'warn',
+    };
+  }
+  if (count >= 3 && rangePct <= 4) {
+    return {
+      badge: `Tight Spread (${maxP - minP} pt)`,
+      advice: `Narrow ${minP}–${maxP} pt clustering — rely on primary tie-breaker rules if needed.`,
+      pillCls: 'warn',
+    };
+  }
+  return {
+    badge: 'Calibrated ✓',
+    advice: 'Balanced station spread within ±8% of meet average.',
+    pillCls: 'good',
+  };
+}
+
+export function auditWebCompetitionScoreSpreadAndTies(st = {}, scope = 'FIRST_AID_MEET', customCompId = '') {
+  if (scope === 'KLONDIKE_DERBY') {
+    const runs = st.klondikeDerby?.patrolRuns || [];
+    const towns = Array.from(new Set([...(st.klondikeDerby?.towns || []), ...runs.flatMap((r) => Object.keys(r.townSkillPoints || {}))]));
+    if (!runs.length) {
+      return { scope, competitionTitle: st.klondikeDerby?.meetTitle || 'Klondike Derby', totalTeamsEvaluated: 0, globalMeanPct: 0, outlierCount: 0, stationRows: [], tieBreakerCards: [], overallVerdictBadge: 'Awaiting Klondike Scores', pillCls: '' };
+    }
+    const allPct = towns.flatMap((t) => runs.map((r) => r.townSkillPoints?.[t]).filter((v) => v != null).map((v) => (Number(v) * 100) / 20));
+    const globalMeanPct = allPct.length ? allPct.reduce((a, b) => a + b, 0) / allPct.length : 0;
+    const stationRows = towns.map((town) => {
+      const pts = runs.map((r) => r.townSkillPoints?.[town]).filter((v) => v != null).map((v) => Number(v) || 0);
+      if (!pts.length) return null;
+      const meanPoints = pts.reduce((a, b) => a + b, 0) / pts.length;
+      const minPoints = Math.min(...pts);
+      const maxPoints = Math.max(...pts);
+      const deltaPct = towns.length >= 2 ? ((meanPoints * 100) / 20) - globalMeanPct : 0;
+      const cls = classifyWebStationDelta(deltaPct, pts.length, minPoints, maxPoints, 20);
+      return { label: town, subtitle: '20-pt Town Challenge', maxPossiblePoints: 20, entriesScored: pts.length, meanPoints, minPoints, maxPoints, stdDevPoints: stdDev(pts), ...cls };
+    }).filter(Boolean);
+    const standings = computeWebKlondikeStandings(runs);
+    const tieBreakerCards = [];
+    for (let i = 0; i < Math.min(standings.length - 1, 5); i += 1) {
+      const a = standings[i];
+      const b = standings[i + 1];
+      const diff = a.totalPoints - b.totalPoints;
+      if (diff <= 2) {
+        const labA = `${a.unitLabel} • ${a.patrolName}`;
+        const labB = `${b.unitLabel} • ${b.patrolName}`;
+        tieBreakerCards.push({
+          rankSlotLabel: diff === 0 ? `Exact Tie (#${i + 1} / #${i + 2})` : `Photo-Finish (#${i + 1} vs #${i + 2})`,
+          isExactTie: diff === 0,
+          resolvedWinnerLabel: labA,
+          explanationSteps: [
+            diff === 0 ? `Total Klondike Points Tied at ${a.totalPoints} pts.` : `Photo-Finish Margin: ${diff} pt (${a.totalPoints} vs ${b.totalPoints}).`,
+            `Rule 1 — Town Skill Points: ${labA} = ${a.townPoints} pts vs ${labB} = ${b.townPoints} pts.`,
+            `Rule 2 — Timed Sled Sprint: ${labA} = ${a.sledTime} vs ${labB} = ${b.sledTime}.`,
+          ],
+        });
+      }
+    }
+    const outlierCount = stationRows.filter((r) => r.badge.includes('Outlier')).length;
+    return {
+      scope,
+      competitionTitle: st.klondikeDerby?.meetTitle || 'Klondike Derby',
+      totalTeamsEvaluated: standings.length,
+      globalMeanPct,
+      outlierCount,
+      stationRows,
+      tieBreakerCards,
+      overallVerdictBadge: outlierCount > 0 ? `${outlierCount} Town Outlier(s)` : 'All Towns Calibrated ✓',
+      pillCls: outlierCount > 0 || tieBreakerCards.some((t) => t.isExactTie) ? 'warn' : 'good',
+    };
+  }
+
+  if (scope === 'CUSTOM_COMPETITION') {
+    const comps = st.customCompetitions || [];
+    const comp = comps.find((c) => c.id === customCompId) || comps[0];
+    if (!comp || !(comp.entries || []).length) {
+      return { scope, competitionTitle: comp?.title || 'Custom Competition', totalTeamsEvaluated: 0, globalMeanPct: 0, outlierCount: 0, stationRows: [], tieBreakerCards: [], overallVerdictBadge: 'Awaiting Entries', pillCls: '' };
+    }
+    const crits = comp.criteria || [];
+    const allPct = crits.flatMap((c) => (comp.entries || []).map((e) => (((e.scoresByCriterionId || {})[c.id] || 0) * 100) / Math.max(1, Number(c.maxPoints) || 25)));
+    const globalMeanPct = allPct.length ? allPct.reduce((a, b) => a + b, 0) / allPct.length : 0;
+    const stationRows = crits.map((c) => {
+      const maxP = Math.max(1, Number(c.maxPoints) || 25);
+      const pts = (comp.entries || []).map((e) => Number((e.scoresByCriterionId || {})[c.id]) || 0);
+      const meanPoints = pts.reduce((a, b) => a + b, 0) / pts.length;
+      const minPoints = Math.min(...pts);
+      const maxPoints = Math.max(...pts);
+      const deltaPct = crits.length >= 2 ? ((meanPoints * 100) / maxP) - globalMeanPct : 0;
+      const cls = classifyWebStationDelta(deltaPct, pts.length, minPoints, maxPoints, maxP);
+      return { label: c.label, subtitle: `Max ${maxP} pts`, maxPossiblePoints: maxP, entriesScored: pts.length, meanPoints, minPoints, maxPoints, stdDevPoints: stdDev(pts), ...cls };
+    });
+    const standings = computeWebCustomCompStandings(comp);
+    const tieBreakerCards = [];
+    for (let i = 0; i < Math.min(standings.length - 1, 5); i += 1) {
+      const a = standings[i];
+      const b = standings[i + 1];
+      const diff = a.totalPoints - b.totalPoints;
+      if (diff <= 2) {
+        const labA = `${a.unitLabel} • ${a.teamOrDenName}`;
+        const labB = `${b.unitLabel} • ${b.teamOrDenName}`;
+        tieBreakerCards.push({
+          rankSlotLabel: diff === 0 ? `Exact Tie (#${i + 1} / #${i + 2})` : `Photo-Finish (#${i + 1} vs #${i + 2})`,
+          isExactTie: diff === 0,
+          resolvedWinnerLabel: labA,
+          explanationSteps: [
+            diff === 0 ? `Tied at ${a.totalPoints}/${a.maxPossiblePoints} pts.` : `Margin: ${diff} pt (${a.totalPoints} vs ${b.totalPoints}).`,
+            `Breakdown: ${labA} (${a.breakdownSummary}) vs ${labB} (${b.breakdownSummary}).`,
+          ],
+        });
+      }
+    }
+    const outlierCount = stationRows.filter((r) => r.badge.includes('Outlier')).length;
+    return {
+      scope,
+      competitionTitle: comp.title,
+      totalTeamsEvaluated: standings.length,
+      globalMeanPct,
+      outlierCount,
+      stationRows,
+      tieBreakerCards,
+      overallVerdictBadge: outlierCount > 0 ? `${outlierCount} Pillar Outlier(s)` : 'Rubric Calibrated ✓',
+      pillCls: outlierCount > 0 ? 'warn' : 'good',
+    };
+  }
+
+  // Default: First Aid Meet Stations
+  const bySt = new Map();
+  const localSt = st.firstAidMeet?.stationName || 'Station 1';
+  if ((st.firstAidMeet?.patrolScores || []).length) {
+    bySt.set(localSt, st.firstAidMeet.patrolScores);
+  }
+  Object.entries(st.firstAidMeet?.importedStationScores || {}).forEach(([k, arr]) => {
+    if (Array.isArray(arr) && arr.length) {
+      bySt.set(k, (bySt.get(k) || []).concat(arr));
+    }
+  });
+  const scoreTotal = (s) => Math.min(100, Math.max(0, (Number(s.sceneSafety20) || 0) + (Number(s.primarySkill40) || 0) + (Number(s.teamwork20) || 0) + (Number(s.emsTransport20) || 0)));
+  const flat = Array.from(bySt.values()).flat();
+  if (!flat.length) {
+    return { scope: 'FIRST_AID_MEET', competitionTitle: st.firstAidMeet?.liveRoom?.meetTitle || 'First Aid Meet', totalTeamsEvaluated: 0, globalMeanPct: 0, outlierCount: 0, stationRows: [], tieBreakerCards: [], overallVerdictBadge: 'Awaiting Station Scores', pillCls: '' };
+  }
+  const globalMeanPct = flat.map(scoreTotal).reduce((a, b) => a + b, 0) / flat.length;
+  const stationRows = Array.from(bySt.entries()).map(([stName, list]) => {
+    const pts = list.map(scoreTotal);
+    const meanPoints = pts.reduce((a, b) => a + b, 0) / pts.length;
+    const minPoints = Math.min(...pts);
+    const maxPoints = Math.max(...pts);
+    const deltaPct = bySt.size >= 2 ? meanPoints - globalMeanPct : 0;
+    const cls = classifyWebStationDelta(deltaPct, pts.length, minPoints, maxPoints, 100);
+    return { label: stName, subtitle: list[0]?.scenarioTitle || '', maxPossiblePoints: 100, entriesScored: pts.length, meanPoints, minPoints, maxPoints, stdDevPoints: stdDev(pts), ...cls };
+  });
+
+  const patrolMap = new Map();
+  flat.forEach((s) => {
+    const k = `${String(s.unitLabel || '').trim().toLowerCase()}::${String(s.patrolName || '').trim().toLowerCase()}`;
+    if (!patrolMap.has(k)) patrolMap.set(k, []);
+    patrolMap.get(k).push(s);
+  });
+  const standings = Array.from(patrolMap.values()).map((list) => {
+    const total = list.reduce((acc, x) => acc + scoreTotal(x), 0);
+    const clinical = list.reduce((acc, x) => acc + (Number(x.primarySkill40) || 0) + (Number(x.emsTransport20) || 0), 0);
+    const safety = list.reduce((acc, x) => acc + (Number(x.sceneSafety20) || 0), 0);
+    const peak = Math.max(...list.map(scoreTotal));
+    return { unitLabel: list[0].unitLabel, patrolName: list[0].patrolName, stations: list.length, total, clinical, safety, peak };
+  }).sort((a, b) => b.total - a.total || b.clinical - a.clinical || b.safety - a.safety || b.peak - a.peak);
+
+  const tieBreakerCards = [];
+  for (let i = 0; i < Math.min(standings.length - 1, 5); i += 1) {
+    const a = standings[i];
+    const b = standings[i + 1];
+    const diff = a.total - b.total;
+    if (diff <= 2) {
+      const labA = `${a.unitLabel} • ${a.patrolName}`;
+      const labB = `${b.unitLabel} • ${b.patrolName}`;
+      tieBreakerCards.push({
+        rankSlotLabel: diff === 0 ? `Exact Tie (#${i + 1} / #${i + 2})` : `Photo-Finish (#${i + 1} vs #${i + 2})`,
+        isExactTie: diff === 0,
+        resolvedWinnerLabel: labA,
+        explanationSteps: [
+          diff === 0 ? `Cumulative Total Tied at ${a.total} pts across ${a.stations} station(s).` : `Photo-Finish Margin: ${diff} pt (${a.total} vs ${b.total}).`,
+          `Rule 1 — Clinical & EMS Execution (Primary 40 + EMS 20): ${labA} = ${a.clinical} vs ${labB} = ${b.clinical}.`,
+          `Rule 2 — Scene Safety & Peak Station Score: ${labA} safety ${a.safety} (peak ${a.peak}) vs ${labB} safety ${b.safety} (peak ${b.peak}).`,
+        ],
+      });
+    }
+  }
+  const outlierCount = stationRows.filter((r) => r.badge.includes('Outlier')).length;
+  return {
+    scope: 'FIRST_AID_MEET',
+    competitionTitle: st.firstAidMeet?.liveRoom?.meetTitle || 'Frontier First Aid Meet',
+    totalTeamsEvaluated: standings.length,
+    globalMeanPct,
+    outlierCount,
+    stationRows,
+    tieBreakerCards,
+    overallVerdictBadge: outlierCount > 0 ? `${outlierCount} Station Outlier(s) Flagged` : 'All Stations Calibrated ✓',
+    pillCls: outlierCount > 0 || tieBreakerCards.some((t) => t.isExactTie) ? 'warn' : 'good',
+  };
+}
+
+export function upsertWebDerbyPitRepairItem(st = {}, item = {}) {
+  const carNumber = String(item.carNumber || '').trim().replace(/^#/, '');
+  if (!carNumber) return st;
+  const nowMs = Date.now();
+  const normalized = {
+    id: item.id || `pit-${nowMs}`,
+    activityId: item.activityId || '',
+    carNumber,
+    unitLabel: String(item.unitLabel || '').trim(),
+    rankLabel: String(item.rankLabel || 'Bear').trim(),
+    measuredWeightOz: Number(item.measuredWeightOz) || 5.05,
+    defectTags: Array.isArray(item.defectTags) && item.defectTags.length ? item.defectTags : ['OVER_WEIGHT_5OZ'],
+    status: item.status || 'IN_PIT_REPAIR',
+    pitNotes: String(item.pitNotes || '').trim(),
+    updatedAtLabel: new Date(nowMs).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
+    updatedAtEpochMs: nowMs,
+  };
+  const list = Array.isArray(st.derbyPitQueue) ? [...st.derbyPitQueue] : [];
+  const idx = list.findIndex((p) => p.id === normalized.id || String(p.carNumber).toLowerCase() === carNumber.toLowerCase());
+  if (idx >= 0) list[idx] = normalized;
+  else list.push(normalized);
+
+  st.derbyPitQueue = list;
+  st.derbyAndCheckIn = st.derbyAndCheckIn || { derbyCars: [], perfectNHeats: [] };
+  st.derbyAndCheckIn.carsInPitRepair = list.filter((p) => p.status !== 'PASSED_INSPECTION').length;
+
+  if (normalized.status === 'PASSED_INSPECTION') {
+    const cars = Array.isArray(st.derbyAndCheckIn.derbyCars) ? [...st.derbyAndCheckIn.derbyCars] : [];
+    const cIdx = cars.findIndex((c) => String(c.carNumber).toLowerCase() === carNumber.toLowerCase());
+    if (cIdx >= 0) {
+      cars[cIdx] = { ...cars[cIdx], passedInspection: true, weightOz: Math.min(5.0, normalized.measuredWeightOz) };
+    } else if (normalized.unitLabel) {
+      cars.push({
+        id: `car-${carNumber.toLowerCase()}`,
+        carNumber,
+        unitLabel: normalized.unitLabel,
+        rankLabel: normalized.rankLabel || 'Cub',
+        weightOz: Math.min(5.0, normalized.measuredWeightOz),
+        passedInspection: true,
+      });
+    }
+    st.derbyAndCheckIn.derbyCars = cars;
+    st.derbyAndCheckIn.carsPassedInspection = Math.max(Number(st.derbyAndCheckIn.carsPassedInspection) || 0, cars.filter((c) => c.passedInspection !== false).length);
+  }
+  return st;
+}
+
+export function computeWebOrienteeringStandings(runs = [], config = {}, nowEpochMs = Date.now()) {
+  const bonusPer = Math.max(0, Number(config.bonusSecPerCheckpoint) ?? 60);
+  const penPer = Math.max(0, Number(config.penaltySecPerMiss) ?? 120);
+  const mapped = (Array.isArray(runs) ? runs : []).map((r) => {
+    const startMs = Number(r.startEpochMs) || 0;
+    const finishMs = Number(r.finishEpochMs) || 0;
+    const manualSec = Number(r.manualRawElapsedSec) || 0;
+    const status = (manualSec > 0 || (startMs > 0 && finishMs > startMs))
+      ? 'FINISHED'
+      : (startMs > 0 ? 'ON_TRAIL' : 'STAGED');
+    const rawElapsedSec = manualSec > 0
+      ? manualSec
+      : (startMs > 0 && finishMs > startMs
+        ? Math.max(1, Math.floor((finishMs - startMs) / 1000))
+        : (startMs > 0 && nowEpochMs > startMs ? Math.max(0, Math.floor((nowEpochMs - startMs) / 1000)) : 0));
+    const punches = Math.max(0, Number(r.checkpointsPunched) || 0);
+    const misses = Math.max(0, Number(r.missedOrHintCount) || 0);
+    const bonusCreditSec = punches * bonusPer;
+    const penaltyAddedSec = misses * penPer;
+    const netAdjustedSec = status === 'FINISHED'
+      ? Math.max(1, rawElapsedSec - bonusCreditSec + penaltyAddedSec)
+      : rawElapsedSec;
+    return { rank: 0, run: r, status, rawElapsedSec, bonusCreditSec, penaltyAddedSec, netAdjustedSec };
+  });
+
+  const finished = mapped
+    .filter((x) => x.status === 'FINISHED')
+    .sort((a, b) => a.netAdjustedSec - b.netAdjustedSec || (Number(b.run.checkpointsPunched) || 0) - (Number(a.run.checkpointsPunched) || 0) || a.rawElapsedSec - b.rawElapsedSec)
+    .map((x, idx) => ({ ...x, rank: idx + 1 }));
+
+  const active = mapped
+    .filter((x) => x.status !== 'FINISHED')
+    .sort((a, b) => (a.status === 'ON_TRAIL' ? 0 : 1) - (b.status === 'ON_TRAIL' ? 0 : 1) || (Number(a.run.waveNumber) || 1) - (Number(b.run.waveNumber) || 1));
+
+  return finished.concat(active);
+}
+
+export function pushWebBurnRateRestockToProcurement(st = {}, safetyBufferPct = 10) {
+  const logs = (st.supplyBurnLog || []).filter((x) => Math.max(0, (Number(x.qtyPacked) || 0) - (Number(x.qtyRemaining) || 0)) > 0);
+  if (!logs.length) return 0;
+  const catMap = Object.fromEntries(WEB_SUPPLY_BURN_CATEGORIES.map(([k, , procLbl]) => [k, procLbl]));
+  const proc = Array.isArray(st.procurementItems) ? [...st.procurementItems] : [];
+  let pushed = 0;
+
+  logs.forEach((b) => {
+    const qtyPacked = Math.max(0, Number(b.qtyPacked) || 0);
+    const qtyRem = Math.max(0, Number(b.qtyRemaining) || 0);
+    const burned = Math.max(0, qtyPacked - qtyRem);
+    const restock = Math.ceil(burned * (1 + Math.max(0, Number(safetyBufferPct) || 0) / 100));
+    const totalTarget = qtyRem + restock;
+    const actCat = catMap[b.category] || 'Event Station Supplies';
+    const specNotes = `Auto-restock from burn log: used ${burned}/${qtyPacked} ${b.unitOfMeasure || 'ea'} (+${safetyBufferPct}% buffer)`;
+    const idx = proc.findIndex((p) => String(p.title || '').toLowerCase() === String(b.itemName || '').toLowerCase() && String(p.activityCategory || '').toLowerCase() === actCat.toLowerCase());
+    if (idx >= 0) {
+      proc[idx] = { ...proc[idx], neededQuantity: totalTarget, onHandCarryover: qtyRem, unitCost: Number(b.unitCost) || proc[idx].unitCost || 0, specNotes };
+    } else {
+      proc.push({
+        id: `proc-burn-${Date.now()}-${pushed}`,
+        title: b.itemName,
+        activityCategory: actCat,
+        specNotes,
+        neededQuantity: totalTarget,
+        onHandCarryover: qtyRem,
+        unitCost: Number(b.unitCost) || 0,
+        artworkCutoffDays: 30,
+        status: 'SPEC_DRAFT',
+      });
+    }
+    pushed += 1;
+  });
+  st.procurementItems = proc;
+  return pushed;
+}
+
+export function buildWebStationPlacardPrintHtml(st = {}, act = null, mode = 'ROTATIONS', webBaseUrl = '') {
+  const origin = String(webBaseUrl || (typeof window !== 'undefined' ? window.location.origin : 'https://frontier-activities-hub-160011858577.us-east1.run.app')).replace(/\/$/, '');
+  const boardCode = st.publicEventBoard?.boardCode || '';
+  const roomCode = st.firstAidMeet?.liveRoom?.roomCode || '';
+  const liveBoardUrl = boardCode ? `${origin}/?eventBoard=${encodeURIComponent(boardCode)}` : origin;
+  const judgeRoomUrl = roomCode ? `${origin}/?judgeRoom=${encodeURIComponent(roomCode)}` : liveBoardUrl;
+  const eventTitle = act?.title || `Frontier District Field Operations (${st.selectedCycleYear || 2027})`;
+  const dateVenue = [act?.targetDate, act?.venue || 'Hawk Mountain Council • Frontier District'].filter(Boolean).join(' • ');
+
+  let specs = [];
+  if (mode === 'FIRST_AID') {
+    const scens = st.firstAidMeet?.scenarios?.length ? st.firstAidMeet.scenarios : [
+      'Scenario 1: Trail Trauma & Splinting',
+      'Scenario 2: Severe Bleeding & Shock',
+      'Scenario 3: Hypothermia & Cold Exposure',
+      'Scenario 4: Heat Exhaustion & Dehydration',
+      'Scenario 5: Anaphylaxis & Airway Triage',
+    ];
+    specs = scens.map((sc, i) => ({
+      num: i + 1,
+      title: sc,
+      radio: 'FRS/GMRS Ch 4 • Station Judges  |  Ch 3 • Emergency Medical',
+      lines: [
+        `100-Point Patrol Rubric • Problem Clock: ${Math.round((Number(st.firstAidMeet?.problemDurationSec) || 720) / 60)} Minutes`,
+        '• Scene Safety, BSI & Triage Survey — 20 pts',
+        '• Primary First Aid Clinical Treatment — 40 pts',
+        '• Patrol Leadership, Calmness & Teamwork — 20 pts',
+        '• 911 / EMS Handoff & Transport Readiness — 20 pts',
+      ],
+      qrUrl: judgeRoomUrl,
+      qrCaption: roomCode ? `Live Judge Portal • Room ${roomCode}` : 'Frontier Live Event Board & Standings',
+    }));
+  } else if (mode === 'KLONDIKE') {
+    const towns = st.klondikeDerby?.towns?.length ? st.klondikeDerby.towns : ['Town 1: Fire & Boiling', 'Town 2: Lashings & Bridge', 'Town 3: First Aid & Rescue', 'Town 4: Compass & Bearings', 'Town 5: Two-Man Saw & Woods'];
+    specs = towns.map((t, i) => ({
+      num: i + 1,
+      title: t,
+      radio: 'FRS/GMRS Ch 4 • Town Mayors  |  Ch 3 • Medical / Warming Tent',
+      lines: [
+        '20-Point Klondike Town Challenge + Gold Nugget Spirit Bonus',
+        '• Patrol Leader Check-In & Sled Readiness Verification',
+        '• Scoutcraft Skill Execution & Patrol Participation (0–20 pts)',
+        '• Scout Spirit, Patrol Method & Gold Nuggets Awarded',
+      ],
+      qrUrl: liveBoardUrl,
+      qrCaption: boardCode ? `Live Klondike Map & Standings • ${boardCode}` : 'Frontier Klondike Web HQ',
+    }));
+  } else {
+    const stNames = st.rotationConfig?.stationNames?.length ? st.rotationConfig.stationNames : [
+      'Station 1: Archery Range',
+      'Station 2: BB / Slingshot',
+      'Station 3: Scoutcraft & Knots',
+      'Station 4: Nature & Trail Lore',
+      'Station 5: First Aid Relay',
+      'Station 6: Frontier Field Games',
+    ];
+    specs = stNames.map((nm, i) => ({
+      num: i + 1,
+      title: nm,
+      radio: 'FRS/GMRS Ch 1 • HQ Bell  |  Ch 3 • Safety / First Aid',
+      lines: [
+        `${Number(st.rotationConfig?.blockMinutes) || 25}m Activity Block + ${Number(st.rotationConfig?.passingMinutes) ?? 5}m Passing Bell`,
+        '• Verify Two-Deep Adult Supervision & SAFE Station Perimeter',
+        '• Rotate Groups Promptly on Three Whistle / Bell Blasts',
+      ],
+      qrUrl: liveBoardUrl,
+      qrCaption: boardCode ? `Live Bell Schedule & Map • ${boardCode}` : 'Frontier Live Event Board',
+    }));
+  }
+
+  return `<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"/><title>Weatherproof Station Placards &amp; QR Pack</title>
+<style>
+  @page { size: letter portrait; margin: 0.35in; }
+  body { font-family: system-ui, -apple-system, sans-serif; color: #0f172a; margin: 0; }
+  .placard { border: 5px solid #0f3a2d; border-radius: 16px; padding: 18px; min-height: 9.6in; box-sizing: border-box; display: flex; flex-direction: column; justify-content: space-between; page-break-after: always; }
+  .placard:last-child { page-break-after: auto; }
+  .hdr { background: #0f3a2d; color: #fff; padding: 14px 18px; border-radius: 12px; }
+  .hdr .eye { font-size: 11px; letter-spacing: 0.8px; font-weight: 800; color: #a7f3d0; }
+  .hdr h1 { margin: 4px 0; font-size: 20px; }
+  .hdr .sub { font-size: 12px; color: #e2e8f0; }
+  .st-hero { display: flex; align-items: center; gap: 16px; margin: 14px 0; }
+  .st-num { background: #d97706; color: #fff; font-size: 32px; font-weight: 900; padding: 14px 20px; border-radius: 14px; white-space: nowrap; }
+  .st-title { font-size: 26px; font-weight: 900; color: #0c222a; line-height: 1.15; }
+  .radio { background: #f1f5f9; border: 1.5px solid #cbd5e1; border-radius: 10px; padding: 10px 14px; font-weight: 800; font-size: 13px; }
+  .rubric { background: #f8fafc; border: 1.5px solid #cbd5e1; border-radius: 12px; padding: 14px 18px; margin: 12px 0; }
+  .rubric h2 { margin: 0 0 8px; font-size: 13px; color: #0f3a2d; text-transform: uppercase; }
+  .rubric p { margin: 6px 0; font-size: 14px; line-height: 1.35; }
+  .qr-row { display: grid; grid-template-columns: auto 1fr; gap: 20px; align-items: center; border-top: 2px dashed #cbd5e1; padding-top: 14px; }
+  .qr-box { border: 3px solid #0f3a2d; border-radius: 12px; padding: 8px; background: #fff; }
+  .ftr { font-size: 10.5px; color: #64748b; text-align: center; margin-top: 8px; }
+</style></head><body>
+  ${specs.map((sp, idx) => `
+    <section class="placard">
+      <div>
+        <div class="hdr">
+          <div class="eye">FRONTIER DISTRICT • HAWK MOUNTAIN COUNCIL (#528) • WEATHERPROOF STATION PLACARD</div>
+          <h1>${escPrint(eventTitle)}</h1>
+          <div class="sub">${escPrint(dateVenue)}</div>
+        </div>
+        <div class="st-hero">
+          <div class="st-num">STATION ${sp.num}</div>
+          <div class="st-title">${escPrint(String(sp.title).replace(/^Station\s*\d+:\s*/i, ''))}</div>
+        </div>
+        <div class="radio">📻 ${escPrint(sp.radio)}</div>
+        <div class="rubric">
+          <h2>Active Station Rubric, Bell Schedule &amp; Safety Checkpoints</h2>
+          ${sp.lines.map((ln) => `<p>${escPrint(ln)}</p>`).join('')}
+        </div>
+      </div>
+      <div>
+        <div class="qr-row">
+          <div class="qr-box">${renderWebQrSvg(sp.qrUrl, 176)}</div>
+          <div>
+            <div style="font-size:17px;font-weight:900;color:#0f3a2d;">SCAN FOR LIVE SCORING, SCHEDULE &amp; MAP</div>
+            <div style="font-size:13px;font-weight:700;margin:4px 0;">${escPrint(sp.qrCaption)}</div>
+            <div style="font-size:11px;color:#475569;word-break:break-all;margin-bottom:8px;">${escPrint(sp.qrUrl)}</div>
+            <div style="font-size:12px;line-height:1.45;">
+              • <strong>Emergency / Injury:</strong> Call 911 + Radio Ch 3 Medical<br/>
+              • <strong>Beaver Service Center:</strong> (610) 926-3406 (DE Abby Wertman ext. 1233 • Program ext. 1225)<br/>
+              • <strong>Youth Protection:</strong> Two-Deep Adult Leadership &amp; Strictly Zero Youth PII
+            </div>
+          </div>
+        </div>
+        <div class="ftr">Page ${idx + 1} of ${specs.length} • Frontier Activities Hub v12.0.0 • Clipboard / Laminating Door Sign</div>
+      </div>
+    </section>
+  `).join('')}
+</body></html>`;
+}
+
 
 
 

@@ -309,6 +309,34 @@ object PhoneWearSyncManager {
                 })
             }
         })
+        root.put("derbyPitQueue", JSONArray().apply {
+            state.derbyPitQueue
+                .filter { it.status != com.chadgeist.frontieractivities.util.DerbyPitStatus.PASSED_INSPECTION }
+                .take(24)
+                .forEach { p ->
+                    put(JSONObject().apply {
+                        put("id", p.id)
+                        put("carNumber", p.carNumber)
+                        put("unitLabel", p.unitLabel)
+                        put("measuredWeightOz", p.measuredWeightOz)
+                        put("status", p.status)
+                    })
+                }
+        })
+        val trailStandings = com.chadgeist.frontieractivities.util.V1200CommandSuite
+            .computeOrienteeringStandings(state.orienteeringRuns, state.orienteeringConfig)
+        root.put("orienteeringRuns", JSONArray().apply {
+            trailStandings.take(24).forEach { st ->
+                put(JSONObject().apply {
+                    put("id", st.run.id)
+                    put("waveNumber", st.run.waveNumber)
+                    put("unitLabel", st.run.unitLabel)
+                    put("patrolOrTeamName", st.run.patrolOrTeamName)
+                    put("status", st.status)
+                    put("netTimeLabel", com.chadgeist.frontieractivities.util.V1200CommandSuite.formatDurationMmSs(st.netAdjustedSec))
+                })
+            }
+        })
 
         return root.toString()
     }
@@ -378,6 +406,16 @@ object PhoneWearSyncManager {
                             "Frontier Shelter Roll-Call all clear! All ${state.shelterRollCalls.size} units are accounted for."
                         } else {
                             "Attention Unit Leaders: Shelter Roll-Call awaiting confirmation from ${missing.joinToString(", ")}."
+                        }
+                    }
+                    "DERBY_PIT_REWEIGH" -> {
+                        val readyCars = state.derbyPitQueue
+                            .filter { it.status == com.chadgeist.frontieractivities.util.DerbyPitStatus.READY_FOR_REWEIGH }
+                            .map { "Car ${it.carNumber}" }
+                        if (readyCars.isEmpty()) {
+                            "Attention Pinewood Derby Pit Table: official 5-ounce re-weigh scale is open."
+                        } else {
+                            "Attention Pinewood Derby Pit Table! ${readyCars.joinToString(", ")}, report to the 5-ounce inspection scale for re-weigh."
                         }
                     }
                     "FIRST_AID_START" -> V500CommandSuite.buildFirstAidPaAnnouncement(
@@ -712,6 +750,69 @@ object PhoneWearSyncManager {
                     updatedState = state.copy(shelterRollCalls = nextRoll),
                     stateChanged = nextRoll != state.shelterRollCalls,
                     summaryLabel = "${unitLabel.ifBlank { "Unit" }} Shelter Roll-Call: ${if (accounted) "Accounted ✓" else "Awaiting"} (Watch 4)",
+                )
+            }
+
+            "ADVANCE_DERBY_PIT_CAR" -> {
+                val carNum = obj.optString("carNumber", "").trim()
+                val requestedStatus = obj.optString("nextStatus", "")
+                val existing = state.derbyPitQueue.firstOrNull {
+                    it.carNumber.equals(carNum, ignoreCase = true)
+                } ?: return WatchCommandOutcome(state, stateChanged = false)
+                val nextStatus = requestedStatus.ifBlank {
+                    com.chadgeist.frontieractivities.util.DerbyPitStatus.next(existing.status)
+                }
+                val updatedItem = existing.copy(
+                    status = nextStatus,
+                    measuredWeightOz = if (nextStatus == com.chadgeist.frontieractivities.util.DerbyPitStatus.PASSED_INSPECTION) {
+                        existing.measuredWeightOz.coerceAtMost(5.00)
+                    } else existing.measuredWeightOz,
+                    updatedAtLabel = "",
+                    updatedAtEpochMs = nowEpochMs,
+                )
+                val nextState = com.chadgeist.frontieractivities.util.V1200CommandSuite
+                    .upsertDerbyPitRepairItem(state, updatedItem, nowEpochMs)
+                WatchCommandOutcome(
+                    updatedState = nextState,
+                    stateChanged = nextState != state,
+                    summaryLabel = "Car #$carNum -> ${com.chadgeist.frontieractivities.util.DerbyPitStatus.label(nextStatus)} (Watch 4)",
+                )
+            }
+
+            "START_NEXT_TRAIL_WAVE" -> {
+                val nextStaged = state.orienteeringRuns
+                    .filter { it.status == com.chadgeist.frontieractivities.util.OrienteeringRunStatus.STAGED }
+                    .minByOrNull { it.waveNumber }
+                    ?: return WatchCommandOutcome(state, stateChanged = false)
+                val updatedRuns = state.orienteeringRuns.map {
+                    if (it.id == nextStaged.id) {
+                        it.copy(startEpochMs = nowEpochMs, updatedAtEpochMs = nowEpochMs)
+                    } else it
+                }
+                WatchCommandOutcome(
+                    updatedState = state.copy(orienteeringRuns = updatedRuns),
+                    stateChanged = true,
+                    summaryLabel = "Launched Wave #${nextStaged.waveNumber} (${nextStaged.unitLabel}) from Watch 4 🚀",
+                )
+            }
+
+            "FINISH_TRAIL_RUN" -> {
+                val runId = obj.optString("runId", "").trim()
+                val target = state.orienteeringRuns.firstOrNull {
+                    it.id == runId && it.status == com.chadgeist.frontieractivities.util.OrienteeringRunStatus.ON_TRAIL
+                } ?: state.orienteeringRuns.firstOrNull {
+                    it.status == com.chadgeist.frontieractivities.util.OrienteeringRunStatus.ON_TRAIL
+                } ?: return WatchCommandOutcome(state, stateChanged = false)
+                val finishMs = maxOf(nowEpochMs, target.startEpochMs + 1000L)
+                val updatedRuns = state.orienteeringRuns.map {
+                    if (it.id == target.id) {
+                        it.copy(finishEpochMs = finishMs, updatedAtEpochMs = finishMs)
+                    } else it
+                }
+                WatchCommandOutcome(
+                    updatedState = state.copy(orienteeringRuns = updatedRuns),
+                    stateChanged = true,
+                    summaryLabel = "Stamped Finish for ${target.unitLabel} ${target.patrolOrTeamName} (Watch 4) 🏁",
                 )
             }
 

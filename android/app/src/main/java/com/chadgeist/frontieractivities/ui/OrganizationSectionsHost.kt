@@ -211,8 +211,9 @@ fun OrganizationSectionsHost(
                     items = listOf(
                         "EVENTS" to "Events & Packs",
                         "SAFE_RANGE" to "SAFE, Range & Marshal",
+                        "FIELD_MESH" to "P2P Mesh, Audit & Placards",
                         "GATE_DESK" to "Gate, Cash & Certs",
-                        "PINEWOOD" to "Pinewood Derby",
+                        "PINEWOOD" to "Pinewood & Pit Queue",
                         "SPRING" to "Spring Regatta / Rocket",
                         "ROTATIONS" to "Den Rotations",
                         "CUSTOM_COMP" to "Custom Scorecard",
@@ -254,6 +255,30 @@ fun OrganizationSectionsHost(
                             onShowToast = onShowToast,
                         )
                     }
+                    "FIELD_MESH" -> {
+                        V1200NearbyMeshSyncCard(
+                            state = state,
+                            trackScope = ActivityTrack.CUB_SCOUTS,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
+                        V1200ChiefJudgeAuditAndTieBreakerCard(
+                            state = state,
+                            defaultScope = ChiefJudgeAuditScope.CUSTOM_COMPETITION,
+                            onShowToast = onShowToast,
+                        )
+                        V1200WeatherproofStationPlacardsCard(
+                            state = state,
+                            trackScope = ActivityTrack.CUB_SCOUTS,
+                            onShowToast = onShowToast,
+                        )
+                        V1200SupplyBurnRateLogCard(
+                            state = state,
+                            trackScope = ActivityTrack.CUB_SCOUTS,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
+                    }
                     "GATE_DESK" -> {
                         V1000CsvDeltaAndUnitCertificatesCard(
                             state = state,
@@ -274,27 +299,48 @@ fun OrganizationSectionsHost(
                             onShowToast = onShowToast,
                         )
                     }
-                    "PINEWOOD" -> DerbyAndCheckInSection(
-                        state = state,
-                        onUpdateState = onUpdateState,
-                        onShowToast = onShowToast,
-                    )
+                    "PINEWOOD" -> {
+                        V1200DerbyPitRepairQueueCard(
+                            state = state,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
+                        DerbyAndCheckInSection(
+                            state = state,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
+                    }
                     "SPRING" -> V700CubSpringScorerCard(
                         state = state,
                         onUpdateState = onUpdateState,
                         onShowToast = onShowToast,
                     )
-                    "ROTATIONS" -> StationRotationSection(
-                        state = state,
-                        onUpdateState = onUpdateState,
-                        onShowToast = onShowToast,
-                    )
-                    "CUSTOM_COMP" -> V800CustomCompetitionCard(
-                        state = state,
-                        trackScope = ActivityTrack.CUB_SCOUTS,
-                        onUpdateState = onUpdateState,
-                        onShowToast = onShowToast,
-                    )
+                    "ROTATIONS" -> {
+                        StationRotationSection(
+                            state = state,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
+                        V1200WeatherproofStationPlacardsCard(
+                            state = state,
+                            trackScope = ActivityTrack.CUB_SCOUTS,
+                            onShowToast = onShowToast,
+                        )
+                    }
+                    "CUSTOM_COMP" -> {
+                        V800CustomCompetitionCard(
+                            state = state,
+                            trackScope = ActivityTrack.CUB_SCOUTS,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
+                        V1200ChiefJudgeAuditAndTieBreakerCard(
+                            state = state,
+                            defaultScope = ChiefJudgeAuditScope.CUSTOM_COMPETITION,
+                            onShowToast = onShowToast,
+                        )
+                    }
                     else -> {
                         V900LiveNwsVenueWeatherCard(
                             state = state,
@@ -326,7 +372,7 @@ fun OrganizationSectionsHost(
                     photoResId = R.drawable.photo_klondike_sled,
                     eyebrow = "Organization 2 • Scouts BSA (Frontier Troops)",
                     title = "Troop Events, First Aid & Klondike",
-                    subtitle = "Fall First Aid Meet • Klondike & Camporee • SAFE Range Ops • HMSR Campsite Capacity & EAP",
+                    subtitle = "Fall First Aid Meet • Klondike & Orienteering • Zero-Signal P2P Mesh • Chief Judge Spread Audit",
                     stats = listOf(
                         "Troop Events" to "${bsaActs.size}",
                         "Frontier Troops" to "$troopsCount",
@@ -339,9 +385,10 @@ fun OrganizationSectionsHost(
                     items = listOf(
                         "EVENTS" to "Events & Troops",
                         "SAFE_RANGE" to "SAFE, Range & Campsites",
+                        "FIELD_MESH" to "P2P Mesh, Trail & Placards",
                         "GATE_DESK" to "Gate, Commissary & Certs",
-                        "FIRST_AID" to "First Aid Meet & Scenarios",
-                        "KLONDIKE" to "Klondike & Camporee",
+                        "FIRST_AID" to "First Aid & Chief Audit",
+                        "KLONDIKE" to "Klondike & Orienteering",
                         "CUSTOM_COMP" to "Custom Scorecard",
                     ),
                     selectedKey = bsaSub,
@@ -381,6 +428,36 @@ fun OrganizationSectionsHost(
                             onShowToast = onShowToast,
                         )
                     }
+                    "FIELD_MESH" -> {
+                        V1200NearbyMeshSyncCard(
+                            state = state,
+                            trackScope = ActivityTrack.SCOUTS_BSA,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
+                        V1200ChiefJudgeAuditAndTieBreakerCard(
+                            state = state,
+                            defaultScope = ChiefJudgeAuditScope.FIRST_AID_MEET,
+                            onShowToast = onShowToast,
+                        )
+                        V1200TimedOrienteeringGridCard(
+                            state = state,
+                            trackScope = ActivityTrack.SCOUTS_BSA,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
+                        V1200WeatherproofStationPlacardsCard(
+                            state = state,
+                            trackScope = ActivityTrack.SCOUTS_BSA,
+                            onShowToast = onShowToast,
+                        )
+                        V1200SupplyBurnRateLogCard(
+                            state = state,
+                            trackScope = ActivityTrack.SCOUTS_BSA,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
+                    }
                     "GATE_DESK" -> {
                         V1000CsvDeltaAndUnitCertificatesCard(
                             state = state,
@@ -401,31 +478,58 @@ fun OrganizationSectionsHost(
                             onShowToast = onShowToast,
                         )
                     }
-                    "FIRST_AID" -> FirstAidJudgeSection(
-                        state = state,
-                        stopwatchRunning = stopwatchRunning,
-                        remainingSec = remainingSec,
-                        multiStandings = multiStandings,
-                        onToggleRun = { stopwatchRunning = !stopwatchRunning },
-                        onResetClock = { newDur ->
-                            stopwatchRunning = false
-                            remainingSec = newDur
-                            EventTimerNotificationHelper.cancelFirstAidProblemCountdown(context)
-                        },
-                        onUpdateState = onUpdateState,
-                        onShowToast = onShowToast,
-                    )
-                    "KLONDIKE" -> V700KlondikeScorerCard(
-                        state = state,
-                        onUpdateState = onUpdateState,
-                        onShowToast = onShowToast,
-                    )
-                    "CUSTOM_COMP" -> V800CustomCompetitionCard(
-                        state = state,
-                        trackScope = ActivityTrack.SCOUTS_BSA,
-                        onUpdateState = onUpdateState,
-                        onShowToast = onShowToast,
-                    )
+                    "FIRST_AID" -> {
+                        FirstAidJudgeSection(
+                            state = state,
+                            stopwatchRunning = stopwatchRunning,
+                            remainingSec = remainingSec,
+                            multiStandings = multiStandings,
+                            onToggleRun = { stopwatchRunning = !stopwatchRunning },
+                            onResetClock = { newDur ->
+                                stopwatchRunning = false
+                                remainingSec = newDur
+                                EventTimerNotificationHelper.cancelFirstAidProblemCountdown(context)
+                            },
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
+                        V1200ChiefJudgeAuditAndTieBreakerCard(
+                            state = state,
+                            defaultScope = ChiefJudgeAuditScope.FIRST_AID_MEET,
+                            onShowToast = onShowToast,
+                        )
+                    }
+                    "KLONDIKE" -> {
+                        V700KlondikeScorerCard(
+                            state = state,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
+                        V1200TimedOrienteeringGridCard(
+                            state = state,
+                            trackScope = ActivityTrack.SCOUTS_BSA,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
+                        V1200ChiefJudgeAuditAndTieBreakerCard(
+                            state = state,
+                            defaultScope = ChiefJudgeAuditScope.KLONDIKE_DERBY,
+                            onShowToast = onShowToast,
+                        )
+                    }
+                    "CUSTOM_COMP" -> {
+                        V800CustomCompetitionCard(
+                            state = state,
+                            trackScope = ActivityTrack.SCOUTS_BSA,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
+                        V1200ChiefJudgeAuditAndTieBreakerCard(
+                            state = state,
+                            defaultScope = ChiefJudgeAuditScope.CUSTOM_COMPETITION,
+                            onShowToast = onShowToast,
+                        )
+                    }
                     else -> {
                         V900LiveNwsVenueWeatherCard(
                             state = state,
@@ -458,7 +562,7 @@ fun OrganizationSectionsHost(
                     photoResId = R.drawable.photo_trail_bridge,
                     eyebrow = "Organization 3 • Frontier District Day Camp",
                     title = "Day Camp Supplemental Support",
-                    subtitle = "Archery/BB/Slingshot Range Throughput • SAFE Pre-Flight • Pavilion Shelter Roll-Call & Bell Schedule",
+                    subtitle = "Archery/BB/Slingshot Range Throughput • P2P Mesh • Station QR Placards & Supply Burn-Rate",
                     stats = listOf(
                         "Roles Filled" to "$dcFilled/$dcNeeded",
                         "Day Camp Team" to "$dcTeam",
@@ -471,8 +575,9 @@ fun OrganizationSectionsHost(
                     items = listOf(
                         "CAMP_ROLES" to "Camp Playbook & Roles",
                         "SAFE_RANGE" to "Range, SAFE & EAP",
+                        "FIELD_MESH" to "P2P Mesh, Trail & Burn",
                         "GATE_DESK" to "CSV, Snacks & Certs",
-                        "BELL_SCHEDULE" to "Camp Bell Schedule",
+                        "BELL_SCHEDULE" to "Bell & QR Placards",
                         "CUSTOM_COMP" to "Custom Scorecard",
                     ),
                     selectedKey = dayCampSub,
@@ -506,6 +611,26 @@ fun OrganizationSectionsHost(
                         )
                         V1100FieldMarshalToolbarCard(onShowToast = onShowToast)
                     }
+                    "FIELD_MESH" -> {
+                        V1200NearbyMeshSyncCard(
+                            state = state,
+                            trackScope = ActivityTrack.DAY_CAMP,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
+                        V1200TimedOrienteeringGridCard(
+                            state = state,
+                            trackScope = ActivityTrack.DAY_CAMP,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
+                        V1200SupplyBurnRateLogCard(
+                            state = state,
+                            trackScope = ActivityTrack.DAY_CAMP,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
+                    }
                     "GATE_DESK" -> {
                         V1000CsvDeltaAndUnitCertificatesCard(
                             state = state,
@@ -520,11 +645,18 @@ fun OrganizationSectionsHost(
                             onShowToast = onShowToast,
                         )
                     }
-                    "BELL_SCHEDULE" -> StationRotationSection(
-                        state = state,
-                        onUpdateState = onUpdateState,
-                        onShowToast = onShowToast,
-                    )
+                    "BELL_SCHEDULE" -> {
+                        StationRotationSection(
+                            state = state,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
+                        V1200WeatherproofStationPlacardsCard(
+                            state = state,
+                            trackScope = ActivityTrack.DAY_CAMP,
+                            onShowToast = onShowToast,
+                        )
+                    }
                     "CUSTOM_COMP" -> V800CustomCompetitionCard(
                         state = state,
                         trackScope = ActivityTrack.DAY_CAMP,
@@ -572,7 +704,7 @@ fun OrganizationSectionsHost(
                     photoResId = R.drawable.photo_trail_bridge,
                     eyebrow = "Organization 4 • Frontier District Committee & Team",
                     title = "Frontier District Command & Support Team",
-                    subtitle = "Key 3 & Chairs • Field Marshal Strobe/Whistle • Live Board & Shelter Roll-Call • Tote Calibration Radar",
+                    subtitle = "Key 3 & Chairs • Zero-Signal P2P Mesh • Live Board & Shelter Roll-Call • Tote & Supply Burn Radar",
                     stats = listOf(
                         "District Chairs" to "$districtChairsCount",
                         "Support Team" to "$confirmedTeam/${state.teamMembers.size}",
@@ -585,8 +717,8 @@ fun OrganizationSectionsHost(
                     items = listOf(
                         "COMMITTEE" to "Committee, Voice & RT",
                         "SUPPORT_TEAM" to "Volunteer QR & Team",
-                        "LIVE_BOARD" to "Live Board & Marshal",
-                        "VENUES_TOTES" to "Venues, Totes & Calibration",
+                        "LIVE_BOARD" to "P2P Mesh, Live Board & Marshal",
+                        "VENUES_TOTES" to "Venues, Totes & Supply Burn",
                     ),
                     selectedKey = districtSub,
                     onSelect = { districtSub = it },
@@ -608,7 +740,16 @@ fun OrganizationSectionsHost(
                         )
                     }
                     "LIVE_BOARD" -> {
+                        V1200NearbyMeshSyncCard(
+                            state = state,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
                         V1100FieldMarshalToolbarCard(onShowToast = onShowToast)
+                        V1200WeatherproofStationPlacardsCard(
+                            state = state,
+                            onShowToast = onShowToast,
+                        )
                         V1100ShelterAccountabilityRollCallCard(
                             state = state,
                             isWeatherHoldActive = activeWeatherHold != null,
@@ -648,6 +789,11 @@ fun OrganizationSectionsHost(
                     }
                     "VENUES_TOTES" -> {
                         V1100GearToteExpirationRadarCard(
+                            state = state,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
+                        V1200SupplyBurnRateLogCard(
                             state = state,
                             onUpdateState = onUpdateState,
                             onShowToast = onShowToast,
@@ -731,7 +877,7 @@ fun OrganizationSectionsHost(
                     photoResId = R.drawable.photo_compass_topo,
                     eyebrow = "Organization 5 • Hawk Mountain Council & Beaver Center",
                     title = "Council Staff, 18m Locks, COI, SAFE & Accounting",
-                    subtitle = "5027 Pottsville Pike, Reading, PA 19605 • (610) 926-3406 • SAFE/Program (ext. 1225/1233) • COI (ext. 1218) • Acct (ext. 1212)",
+                    subtitle = "5027 Pottsville Pike, Reading, PA 19605 • (610) 926-3406 • SAFE/Program (ext. 1225/1233) • Shop (ext. 1210) • Acct (ext. 1212)",
                     stats = listOf(
                         "Beaver Staff" to "$councilStaffCount",
                         "18m Locks" to "$lockedCount/${districtActs.size}",
@@ -744,7 +890,7 @@ fun OrganizationSectionsHost(
                     items = listOf(
                         "BEAVER_STAFF" to "Staff, COI, SAFE & EAP",
                         "HORIZON_18M" to "18m Date Locks",
-                        "SHOP_ACCOUNTING" to "Scout Shop & Accounting",
+                        "SHOP_ACCOUNTING" to "Scout Shop, Burn & Accounting",
                         "BINDER_MEETINGS" to "Master Binder & Meetings",
                     ),
                     selectedKey = councilSub,
@@ -777,6 +923,11 @@ fun OrganizationSectionsHost(
                         )
                     }
                     "SHOP_ACCOUNTING" -> {
+                        V1200SupplyBurnRateLogCard(
+                            state = state,
+                            onUpdateState = onUpdateState,
+                            onShowToast = onShowToast,
+                        )
                         V1000GateDepositAndTransmittalCard(
                             state = state,
                             trackScope = null,
