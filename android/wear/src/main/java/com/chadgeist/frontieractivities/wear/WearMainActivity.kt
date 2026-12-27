@@ -2110,7 +2110,7 @@ fun FrontierPixelWatch4App() {
                 }
             }
 
-            // 7A. 2nd Wednesday Frontier District Roundtable Countdown & Deadline Pulse (Frontier District)
+            // 7A. 2nd Wednesday Frontier District Roundtable Check-In & Deadline Pulse (Frontier District)
             if (activeOrgFilter in setOf("FRONTIER_DISTRICT", "ALL")) {
                 item {
                     WatchDeckCard(
@@ -2140,6 +2140,62 @@ fun FrontierPixelWatch4App() {
                             textAlign = TextAlign.Center,
                             modifier = Modifier.fillMaxWidth(),
                         )
+                        if (snapshot.pendingCoLeadCount > 0) {
+                            Text(
+                                text = "🔗 ${snapshot.pendingCoLeadCount} Co-Lead Update(s) Ready in Phone Inbox",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = WatchAmber,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        if (snapshot.roundtableUnits.isNotEmpty()) {
+                            val todayIso = java.time.LocalDate.now().toString()
+                            snapshot.roundtableUnits.take(8).forEach { ru ->
+                                val checkedRecently = !ru.needsPersonalInvite
+                                CompactChip(
+                                    onClick = {
+                                        WatchHaptics.tick(context)
+                                        val updatedUnits = snapshot.roundtableUnits.map {
+                                            if (it.unitLabel == ru.unitLabel) {
+                                                it.copy(needsPersonalInvite = false, lastTouchDate = todayIso)
+                                            } else it
+                                        }
+                                        snapshot = WatchStoreAndSync.saveSnapshotObject(
+                                            context,
+                                            snapshot.copy(roundtableUnits = updatedUnits),
+                                        )
+                                        scope.launch {
+                                            val ok = WatchStoreAndSync.sendCommandToPhone(
+                                                context,
+                                                JSONObject()
+                                                    .put("action", "ROUNDTABLE_UNIT_CHECKIN")
+                                                    .put("unitLabel", ru.unitLabel),
+                                            )
+                                            showWristFeedback(
+                                                if (ok) "🤝 ${ru.unitLabel} Checked In @ RT ✓"
+                                                else "${ru.unitLabel} Logged on Watch"
+                                            )
+                                        }
+                                    },
+                                    label = {
+                                        Text(
+                                            text = if (checkedRecently) "✓ ${ru.unitLabel} (Reached)" else "🤝 Tap RT Check-In: ${ru.unitLabel}",
+                                            fontSize = 10.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    },
+                                    colors = if (checkedRecently) {
+                                        ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh)
+                                    } else {
+                                        ChipDefaults.primaryChipColors(backgroundColor = WatchAmber, contentColor = Color.Black)
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
                     }
                 }
             }

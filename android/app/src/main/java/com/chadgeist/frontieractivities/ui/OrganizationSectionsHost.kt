@@ -321,6 +321,50 @@ fun OrganizationSectionsHost(
                                 onShowToast = onShowToast,
                             )
                         }
+                        LifecycleAccordionCard(
+                            cardId = "cub-guide",
+                            title = "📖 2-Page Unit Leader & Parent Event Guide PDF",
+                            subtitle = "Compiles venue GPS, fee deadlines, packing list, schedule & Registration QR",
+                            badge = "2-Page PDF",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1300TwoPageLeaderGuideCard(
+                                state = state,
+                                trackScope = ActivityTrack.CUB_SCOUTS,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
+                            cardId = "cub-advancement",
+                            title = "🎖️ Cub Adventure & Requirement Tagging",
+                            subtitle = "Tag fulfilled Cub Adventures with Advancement Chair Dudley Edward Snyder",
+                            badge = "${cubActs.sumOf { it.advancementTags.size }} Tagged",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1300AdvancementTaggingCard(
+                                state = state,
+                                trackScope = ActivityTrack.CUB_SCOUTS,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
+                            cardId = "cub-crossover",
+                            title = "🌉 Webelos / AOL Crossover Camporee Bridge",
+                            subtitle = "Pair Pack dens with Host Troops for Camporees & First Aid visits (ext. 1221)",
+                            badge = "${state.crossoverBridges.size} Pairings",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1300WebelosCrossoverBridgeCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
                     }
 
                     EventLifecycleStage.SAFETY -> {
@@ -650,6 +694,50 @@ fun OrganizationSectionsHost(
                             V1000CommissaryShoppingScalerCard(
                                 state = state,
                                 trackScope = ActivityTrack.SCOUTS_BSA,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
+                            cardId = "bsa-guide",
+                            title = "📖 2-Page Scoutmaster & Patrol Leader Guide PDF",
+                            subtitle = "Compiles venue GPS, fee deadlines, patrol packing list, schedule & QR",
+                            badge = "2-Page PDF",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1300TwoPageLeaderGuideCard(
+                                state = state,
+                                trackScope = ActivityTrack.SCOUTS_BSA,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
+                            cardId = "bsa-advancement",
+                            title = "🎖️ Rank & Merit Badge Requirement Tagging",
+                            subtitle = "Tag First Aid MB, Orienteering MB & Rank tie-ins with Dudley Edward Snyder",
+                            badge = "${bsaActs.sumOf { it.advancementTags.size }} Tagged",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1300AdvancementTaggingCard(
+                                state = state,
+                                trackScope = ActivityTrack.SCOUTS_BSA,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
+                            cardId = "bsa-crossover",
+                            title = "🌉 Webelos / AOL Host-Troop Camporee Bridge",
+                            subtitle = "Coordinate Troop hosting for visiting Webelos & Arrow of Light dens (ext. 1221)",
+                            badge = "${state.crossoverBridges.size} Pairings",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1300WebelosCrossoverBridgeCard(
+                                state = state,
                                 onUpdateState = onUpdateState,
                                 onShowToast = onShowToast,
                             )
@@ -996,6 +1084,36 @@ fun OrganizationSectionsHost(
                                 onShowToast = onShowToast,
                             )
                         }
+                        LifecycleAccordionCard(
+                            cardId = "camp-guide",
+                            title = "📖 2-Page Day Camp Family & Leader Guide PDF",
+                            subtitle = "Compiles camp GPS, daily packing list, range schedule & QR",
+                            badge = "2-Page PDF",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1300TwoPageLeaderGuideCard(
+                                state = state,
+                                trackScope = ActivityTrack.DAY_CAMP,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
+                            cardId = "camp-advancement",
+                            title = "🎖️ Shooting Sports & Camp Adventure Tagging",
+                            subtitle = "Tag Archery, BB, Slingshot & Nature requirements with Dudley Snyder",
+                            badge = "${dcActs.sumOf { it.advancementTags.size }} Tagged",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1300AdvancementTaggingCard(
+                                state = state,
+                                trackScope = ActivityTrack.DAY_CAMP,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
                     }
 
                     EventLifecycleStage.SAFETY -> {
@@ -1270,6 +1388,53 @@ fun OrganizationSectionsHost(
                             )
                         }
                         LifecycleAccordionCard(
+                            cardId = "dist-colead",
+                            title = "🔗 Scoped Single-Event Co-Lead Share Portal",
+                            subtitle = "Delegate ONE event's checklist & Run-of-Show via ?coLeadBoard=CODE into your approval inbox",
+                            badge = state.coLeadBoard.pendingUpdates.count { it.status == CoLeadProposalStatus.PENDING }
+                                .let { pending ->
+                                    if (pending > 0) "$pending Inbox"
+                                    else if (state.coLeadBoard.isOpen && state.coLeadBoard.boardCode.isNotBlank()) state.coLeadBoard.boardCode
+                                    else "Delegate"
+                                },
+                            isHighlighted = state.coLeadBoard.pendingUpdates.any { it.status == CoLeadProposalStatus.PENDING },
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1300CoLeadSharePortalCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
+                            cardId = "dist-outreach",
+                            title = "🤝 Unit Outreach & Roundtable Check-In Log",
+                            subtitle = "Log 2nd-Wed Roundtable unit check-ins & 30-day invite gaps with Andrew Rimby",
+                            badge = "${state.unitOutreachLogs.size} Touches",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1300UnitOutreachRadarCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
+                            cardId = "dist-slides-deck",
+                            title = "📊 16:9 Roundtable & Committee Slide Deck",
+                            subtitle = "Export 4-slide widescreen presentation PDF (1-click Google Slides on Web HQ)",
+                            badge = "4 Slides",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1300RoundtableSlideDeckExporterCard(
+                                state = state,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
                             cardId = "dist-rt-slide",
                             title = "📽️ 2nd-Wednesday Roundtable Projector Slide",
                             subtitle = "Full-screen announcement slide & QR poster for monthly Roundtable",
@@ -1458,6 +1623,20 @@ fun OrganizationSectionsHost(
                     }
 
                     else -> {
+                        LifecycleAccordionCard(
+                            cardId = "dist-thankyou",
+                            title = "💌 Post-Event Volunteer Thank-You & Hours Dispatcher",
+                            subtitle = "1-tap personalized thank-you Gmail drafts & logged service hours",
+                            badge = "${state.teamMembers.sumOf { it.serviceHours }}h Logged",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1300VolunteerThankYouBatchCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
                         LifecycleAccordionCard(
                             cardId = "dist-totes",
                             title = "🧰 District Gear Totes, NFC Tags & Unit Loans",

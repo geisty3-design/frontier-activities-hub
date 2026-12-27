@@ -1,7 +1,7 @@
 rules_version = '2';
 
 // ===============================================================
-// Assumed Data Model (Frontier Activities Hub v7.0.0)
+// Assumed Data Model (Frontier Activities Hub v13.0.0)
 // ===============================================================
 //
 // This security rules file assumes the following data structures:
@@ -10,7 +10,7 @@ rules_version = '2';
 //    Document ID: {workspaceId} (must equal request.auth.uid, 1..128 chars)
 //    Fields (strictly 4 required fields, no extraneous fields permitted):
 //      - ownerId: string (required, immutable on update, 1..128 chars, must equal request.auth.uid and workspaceId) - Firebase Auth UID of the workspace owner
-//      - payloadJson: string (required, mutable, 2..600000 chars) - JSON-serialized zero-youth-PII ActivitiesHubState (v7.0.0) workspace
+//      - payloadJson: string (required, mutable, 2..600000 chars) - JSON-serialized zero-youth-PII ActivitiesHubState (v13.0.0) workspace
 //      - schemaVersion: int (required, mutable, 1..100) - Workspace JSON schema version integer
 //      - updatedAt: string (required, mutable, 10..40 chars, ISO-8601 timestamp) - ISO-8601 UTC timestamp of last workspace modification
 //
@@ -105,6 +105,39 @@ rules_version = '2';
 //      - contactNote: string (required, mutable, 0..160 chars) - Adult email/phone visible ONLY to boardOwnerId and claimantUid
 //      - updatedAt: string (required, mutable, 10..40 chars, ISO-8601 timestamp) - ISO-8601 UTC timestamp of claim
 //
+// 8. Collection: publicCoLeadBoards
+//    Explicitly requested zero-login-wall read-only "Scoped Single-Event Co-Lead Share Link"
+//    (?coLeadBoard=<CODE>) for a trusted Support Team Event Co-Lead holding unguessable {boardCode}
+//    to view the delegated single event's non-PII checklist, Run-of-Show, and advancement tags before
+//    signing in to submit updates. Contains strictly zero PII (only non-PII event title, date, venue,
+//    role label, and checklist/Run-of-Show JSON).
+//    Document ID: {boardCode} (must match ^[A-Z0-9]{8,16}$)
+//    Fields (strictly 10 required fields, no extraneous fields permitted):
+//      - ownerId: string (required, immutable on update, 1..128 chars, must equal request.auth.uid on create and update) - Firebase Auth UID of the publishing District Activities Chair
+//      - boardCode: string (required, immutable on update, 8..16 chars matching ^[A-Z0-9]{8,16}$, must equal {boardCode}) - Unguessable Co-Lead portal code
+//      - activityId: string (required, mutable, 1..120 chars) - Scoped single activity identifier
+//      - eventTitle: string (required, mutable, 1..120 chars) - Non-PII display title of the delegated single event
+//      - eventDateLabel: string (required, mutable, 0..60 chars) - Human-readable event date label
+//      - venueLabel: string (required, mutable, 0..160 chars) - Non-PII venue name and location summary
+//      - coLeadRoleLabel: string (required, mutable, 0..120 chars) - Delegated role label (e.g. "Event Co-Lead")
+//      - planJson: string (required, mutable, 2..40000 chars) - JSON-serialized non-PII checklist, Run-of-Show, and advancement tags for the scoped single event
+//      - isOpen: bool (required, mutable) - Whether an Event Co-Lead holding {boardCode} may currently view the scoped plan and submit authenticated updates
+//      - updatedAt: string (required, mutable, 10..40 chars, ISO-8601 timestamp) - ISO-8601 UTC timestamp of last board broadcast
+//
+// 9. Subcollection: publicCoLeadBoards/{boardCode}/coLeadUpdates
+//    Authenticated Event Co-Lead proposed checklist/Run-of-Show updates on ?coLeadBoard=<CODE>, feeding
+//    strictly into the Chair's private approval inbox (readable ONLY by boardOwnerId and submitterUid).
+//    Document ID: {updateId} (1..128 chars)
+//    Fields (strictly 8 required fields, no extraneous fields permitted):
+//      - boardOwnerId: string (required, immutable on update, 1..128 chars, must match parent PublicCoLeadBoard ownerId on create)
+//      - submitterUid: string (required, immutable on update, 1..128 chars, must equal request.auth.uid on create)
+//      - coLeadName: string (required, mutable, 1..80 chars) - Adult Event Co-Lead display name
+//      - itemKind: string (required, immutable on update, enum in ['CHECKLIST_TOGGLE', 'NEW_TASK', 'ROS_DONE', 'FIELD_NOTE'])
+//      - targetItemId: string (required, mutable, 0..120 chars) - Target checklist or Run-of-Show item ID (empty string when NEW_TASK or FIELD_NOTE)
+//      - summaryText: string (required, mutable, 1..240 chars) - Proposed task title, checkoff label, or field note summary
+//      - proposedDone: bool (required, mutable) - Proposed completion state boolean
+//      - updatedAt: string (required, mutable, 10..40 chars, ISO-8601 timestamp) - ISO-8601 UTC timestamp of proposal
+//
 // ===============================================================
 // Access Matrix
 // ===============================================================
@@ -158,7 +191,21 @@ rules_version = '2';
 //    - update: authenticated claiming volunteer or board owner when parent volunteer board exists and isOpen == true, immutable ['boardOwnerId', 'claimantUid'], and valid VolunteerShiftClaim schema
 //    - delete: authenticated board owner, or claiming volunteer while parent volunteer board is open (isOpen == true)
 //
-// 8. Default Catch-All (/{document=**}):
+// 8. publicCoLeadBoards/{boardCode}
+//    - get: explicitly requested zero-login-wall read-only single-doc fetch by unguessable {boardCode} (^[A-Z0-9]{8,16}$) for Event Co-Leads ONLY when resource == null, or (resource.data.boardCode == boardCode && resource.data.isOpen == true), or authenticated owner (resource.data.ownerId == request.auth.uid); zero PII stored
+//    - list: denied (if false; strictly prevents enumerating or scraping co-lead boards)
+//    - create: authenticated owner creating a co-lead board with valid PublicCoLeadBoard schema, ownerId == request.auth.uid, and boardCode == {boardCode}
+//    - update: authenticated board owner (resource.data.ownerId == request.auth.uid) on existing doc with valid PublicCoLeadBoard schema, ownerId == request.auth.uid, boardCode == {boardCode}, and immutable ['ownerId', 'boardCode']
+//    - delete: authenticated board owner (resource.data.ownerId == request.auth.uid) on existing doc
+//
+// 9. publicCoLeadBoards/{boardCode}/coLeadUpdates/{updateId}
+//    - get: authenticated board owner (boardOwnerId == request.auth.uid) or submitting co-lead (submitterUid == request.auth.uid), safely handling resource == null
+//    - list: authenticated board owner (where('boardOwnerId', '==', uid)) or submitting co-lead (where('submitterUid', '==', uid))
+//    - create: authenticated co-lead when parent co-lead board exists and isOpen == true, boardOwnerId matches parent board ownerId, submitterUid == request.auth.uid, and valid CoLeadUpdate schema
+//    - update: authenticated submitting co-lead or board owner when parent co-lead board exists and isOpen == true, immutable ['boardOwnerId', 'submitterUid', 'itemKind'], and valid CoLeadUpdate schema
+//    - delete: authenticated board owner, or submitting co-lead while parent co-lead board is open (isOpen == true)
+//
+// 10. Default Catch-All (/{document=**}):
 //    - read, write: denied (if false)
 //
 // ===============================================================
@@ -240,6 +287,15 @@ service cloud.firestore {
     function isPublicVolunteerBoardOpen(boardCode) {
       return exists(publicVolunteerBoardPath(boardCode))
         && get(publicVolunteerBoardPath(boardCode)).data.get('isOpen', false) == true;
+    }
+
+    function publicCoLeadBoardPath(boardCode) {
+      return /databases/$(database)/documents/publicCoLeadBoards/$(boardCode);
+    }
+
+    function isPublicCoLeadBoardOpen(boardCode) {
+      return exists(publicCoLeadBoardPath(boardCode))
+        && get(publicCoLeadBoardPath(boardCode)).data.get('isOpen', false) == true;
     }
 
     // ===============================================================
@@ -475,6 +531,77 @@ service cloud.firestore {
         && data.yptExpirationDate.size() <= 20
         && data.contactNote is string
         && data.contactNote.size() <= 160
+        && isValidIsoTimestamp(data.updatedAt);
+    }
+
+    function isValidPublicCoLeadBoard(data) {
+      let allowedKeys = [
+        'ownerId',
+        'boardCode',
+        'activityId',
+        'eventTitle',
+        'eventDateLabel',
+        'venueLabel',
+        'coLeadRoleLabel',
+        'planJson',
+        'isOpen',
+        'updatedAt'
+      ];
+      return hasRequiredFields(data, allowedKeys)
+        && hasOnlyAllowedFields(data, allowedKeys)
+        && data.ownerId is string
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && isValidRoomCode(data.boardCode)
+        && data.activityId is string
+        && data.activityId.size() >= 1
+        && data.activityId.size() <= 120
+        && data.eventTitle is string
+        && data.eventTitle.size() >= 1
+        && data.eventTitle.size() <= 120
+        && data.eventDateLabel is string
+        && data.eventDateLabel.size() <= 60
+        && data.venueLabel is string
+        && data.venueLabel.size() <= 160
+        && data.coLeadRoleLabel is string
+        && data.coLeadRoleLabel.size() <= 120
+        && data.planJson is string
+        && data.planJson.size() >= 2
+        && data.planJson.size() <= 40000
+        && data.isOpen is bool
+        && isValidIsoTimestamp(data.updatedAt);
+    }
+
+    function isValidCoLeadUpdate(data) {
+      let allowedKeys = [
+        'boardOwnerId',
+        'submitterUid',
+        'coLeadName',
+        'itemKind',
+        'targetItemId',
+        'summaryText',
+        'proposedDone',
+        'updatedAt'
+      ];
+      return hasRequiredFields(data, allowedKeys)
+        && hasOnlyAllowedFields(data, allowedKeys)
+        && data.boardOwnerId is string
+        && data.boardOwnerId.size() >= 1
+        && data.boardOwnerId.size() <= 128
+        && data.submitterUid is string
+        && data.submitterUid.size() >= 1
+        && data.submitterUid.size() <= 128
+        && data.coLeadName is string
+        && data.coLeadName.size() >= 1
+        && data.coLeadName.size() <= 80
+        && data.itemKind is string
+        && data.itemKind in ['CHECKLIST_TOGGLE', 'NEW_TASK', 'ROS_DONE', 'FIELD_NOTE']
+        && data.targetItemId is string
+        && data.targetItemId.size() <= 120
+        && data.summaryText is string
+        && data.summaryText.size() >= 1
+        && data.summaryText.size() <= 240
+        && data.proposedDone is bool
         && isValidIsoTimestamp(data.updatedAt);
     }
 
@@ -757,6 +884,95 @@ service cloud.firestore {
             || (
               resource.data.get('claimantUid', '') == request.auth.uid
               && isPublicVolunteerBoardOpen(boardCode)
+            )
+          );
+      }
+    }
+
+    // Explicitly requested zero-login-wall, zero-PII read-only Scoped Single-Event Co-Lead Share Link (?coLeadBoard=<CODE>)
+    match /publicCoLeadBoards/{boardCode} {
+      allow get: if isValidRoomCode(boardCode)
+        && (
+          resource == null
+          || (
+            resource.data.get('boardCode', '') == boardCode
+            && resource.data.get('isOpen', false) == true
+          )
+          || (
+            isAuthenticated()
+            && resource.data.get('ownerId', '') == request.auth.uid
+          )
+        );
+
+      allow list: if false;
+
+      allow create: if isAuthenticated()
+        && isValidRoomCode(boardCode)
+        && isValidPublicCoLeadBoard(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.boardCode == boardCode;
+
+      allow update: if isAuthenticated()
+        && isValidRoomCode(boardCode)
+        && resource != null
+        && resource.data.get('ownerId', '') == request.auth.uid
+        && isValidPublicCoLeadBoard(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.boardCode == boardCode
+        && areImmutableFieldsUnchanged(['ownerId', 'boardCode']);
+
+      allow delete: if isAuthenticated()
+        && isValidRoomCode(boardCode)
+        && resource != null
+        && resource.data.get('ownerId', '') == request.auth.uid;
+
+      // Authenticated Event Co-Lead proposed checklist/Run-of-Show updates (isolated strictly to boardOwnerId & submitterUid)
+      match /coLeadUpdates/{updateId} {
+        allow get: if isAuthenticated()
+          && isValidRoomCode(boardCode)
+          && isValidSubmissionId(updateId)
+          && (
+            resource == null
+            || resource.data.get('boardOwnerId', '') == request.auth.uid
+            || resource.data.get('submitterUid', '') == request.auth.uid
+          );
+
+        allow list: if isAuthenticated()
+          && isValidRoomCode(boardCode)
+          && (
+            resource.data.boardOwnerId == request.auth.uid
+            || resource.data.submitterUid == request.auth.uid
+          );
+
+        allow create: if isAuthenticated()
+          && isValidRoomCode(boardCode)
+          && isValidSubmissionId(updateId)
+          && isPublicCoLeadBoardOpen(boardCode)
+          && isValidCoLeadUpdate(request.resource.data)
+          && request.resource.data.boardOwnerId == get(publicCoLeadBoardPath(boardCode)).data.get('ownerId', '')
+          && request.resource.data.submitterUid == request.auth.uid;
+
+        allow update: if isAuthenticated()
+          && isValidRoomCode(boardCode)
+          && isValidSubmissionId(updateId)
+          && resource != null
+          && (
+            resource.data.get('submitterUid', '') == request.auth.uid
+            || resource.data.get('boardOwnerId', '') == request.auth.uid
+          )
+          && isPublicCoLeadBoardOpen(boardCode)
+          && areImmutableFieldsUnchanged(['boardOwnerId', 'submitterUid', 'itemKind'])
+          && isValidCoLeadUpdate(request.resource.data);
+
+        allow delete: if isAuthenticated()
+          && isValidRoomCode(boardCode)
+          && isValidSubmissionId(updateId)
+          && resource != null
+          && (
+            resource.data.get('boardOwnerId', '') == request.auth.uid
+            || (
+              resource.data.get('submitterUid', '') == request.auth.uid
+              && isPublicCoLeadBoardOpen(boardCode)
             )
           );
       }

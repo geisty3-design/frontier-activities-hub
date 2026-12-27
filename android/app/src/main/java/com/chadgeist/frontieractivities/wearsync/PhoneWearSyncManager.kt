@@ -337,6 +337,23 @@ object PhoneWearSyncManager {
                 })
             }
         })
+        root.put(
+            "pendingCoLeadCount",
+            state.coLeadBoard.pendingUpdates.count {
+                it.status == com.chadgeist.frontieractivities.util.CoLeadProposalStatus.PENDING
+            },
+        )
+        val outreachRadar = com.chadgeist.frontieractivities.util.V1300CommandSuite
+            .computeUnitOutreachRadar(state, today)
+        root.put("roundtableUnits", JSONArray().apply {
+            outreachRadar.take(24).forEach { row ->
+                put(JSONObject().apply {
+                    put("unitLabel", row.unitLabel)
+                    put("needsPersonalInvite", row.needsPersonalInvite)
+                    put("lastTouchDate", row.lastTouchDate)
+                })
+            }
+        })
 
         return root.toString()
     }
@@ -813,6 +830,26 @@ object PhoneWearSyncManager {
                     updatedState = state.copy(orienteeringRuns = updatedRuns),
                     stateChanged = true,
                     summaryLabel = "Stamped Finish for ${target.unitLabel} ${target.patrolOrTeamName} (Watch 4) 🏁",
+                )
+            }
+
+            "ROUNDTABLE_UNIT_CHECKIN" -> {
+                val unitLabel = obj.optString("unitLabel", "").trim()
+                if (unitLabel.isBlank()) {
+                    return WatchCommandOutcome(state, stateChanged = false)
+                }
+                val entry = com.chadgeist.frontieractivities.util.UnitOutreachTouchpoint(
+                    id = "uot-watch-$nowEpochMs",
+                    unitLabel = unitLabel,
+                    channel = com.chadgeist.frontieractivities.util.OutreachTouchChannel.ROUNDTABLE,
+                    outcome = com.chadgeist.frontieractivities.util.OutreachTouchOutcome.CHECKED_IN_RT,
+                    loggedDate = LocalDate.now().toString(),
+                    notes = "Checked in at 2nd-Wed Roundtable via Pixel Watch 4",
+                )
+                WatchCommandOutcome(
+                    updatedState = state.copy(unitOutreachLogs = listOf(entry) + state.unitOutreachLogs),
+                    stateChanged = true,
+                    summaryLabel = "Logged $unitLabel Checked In @ Roundtable (Watch 4) ✓",
                 )
             }
 

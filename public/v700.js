@@ -326,6 +326,7 @@ export function applyUnitSubmissionToState(st, sub, targetActivityId) {
 export const WORKSPACE_SCOPES = [
   'https://www.googleapis.com/auth/documents',
   'https://www.googleapis.com/auth/spreadsheets',
+  'https://www.googleapis.com/auth/presentations',
   'https://www.googleapis.com/auth/drive.file',
   'https://www.googleapis.com/auth/calendar.events',
   'https://www.googleapis.com/auth/calendar.calendarlist.readonly',
@@ -4164,12 +4165,658 @@ export function buildWebStationPlacardPrintHtml(st = {}, act = null, mode = 'ROT
             </div>
           </div>
         </div>
-        <div class="ftr">Page ${idx + 1} of ${specs.length} • Frontier Activities Hub v12.0.0 • Clipboard / Laminating Door Sign</div>
+        <div class="ftr">Page ${idx + 1} of ${specs.length} • Frontier Activities Hub • Clipboard / Laminating Door Sign</div>
       </div>
     </section>
   `).join('')}
 </body></html>`;
 }
+
+// =========================================================================
+// v13.0.0 — UNIT LEADER GUIDES, ADVANCEMENT TIE-INS, CO-LEAD PORTALS & SLIDES
+// =========================================================================
+
+const escV13 = (v = '') =>
+  String(v ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+
+export const ADVANCEMENT_PRESETS_BY_TRACK = {
+  CUB_SCOUTS: [
+    'Race Time Adventure (Pinewood / Regatta)',
+    'Bobcat Character & Leadership',
+    'Paws on the Path / Cub Outdoors',
+    'Range & Target Activities (Archery / BB / Slingshot)',
+    "Let's Go Fishing Adventure",
+    'STEM / Modular Design & Rocketry',
+    'Summertime Fun Elective',
+  ],
+  SCOUTS_BSA: [
+    'First Aid MB (Reqs 1–7 Practical Triage)',
+    'Tenderfoot–First Class First Aid Skills',
+    'Emergency Preparedness MB Tie-In',
+    'Orienteering MB (Compass & Staggered Course)',
+    'Camping MB (Patrol Site & Gear Readiness)',
+    'Pioneering & Knots / Lashings',
+    'Wilderness Survival Shelter & Fire',
+  ],
+  DAY_CAMP: [
+    'Cub Archery Shooting Sports Award',
+    'Cub BB Gun Shooting Sports Award',
+    'Cub Slingshot / Wrist Rocket Pin',
+    'Nature, Leave No Trace & Trail Conservation',
+    'Scoutcraft Knots & Camp Gadgets',
+    'First Aid & Outdoor Hydration Safety',
+  ],
+};
+
+export function defaultWebPackingListForTrack(track = 'CUB_SCOUTS', isOvernight = false) {
+  if (track === 'SCOUTS_BSA' && isOvernight) {
+    return [
+      'Scout Ten Essentials, filled water bottle (1L+) & rain gear',
+      'Patrol First Aid Kit, compass, headlamp & extra batteries',
+      'Season-rated sleeping bag, ground pad & dry wool/fleece layers',
+      'Unit roster (headcount only at HQ) + AHMR Parts A & B held by unit leader',
+      'Patrol flag, clipboard, pencil & waterproof bag for station scorecard',
+    ];
+  }
+  if (track === 'SCOUTS_BSA') {
+    return [
+      'Field Uniform / Activity Uniform + weather-appropriate outer layers',
+      'Patrol First Aid Trauma/Splinting Kit (gauze, cravats, SAM/board splints, blankets)',
+      'Filled water bottle, trail snack/lunch & compass',
+      'Patrol flag & clipboard for 5-station rotation',
+      'Unit Two-Deep Leadership & AHMR Parts A & B held on-site by unit leader',
+    ];
+  }
+  if (track === 'DAY_CAMP') {
+    return [
+      'Closed-toe athletic shoes (strictly no sandals/crocs on camp trails or ranges)',
+      'Labeled refillable water bottle, sunscreen, hat & packed nut-aware lunch',
+      'Rain poncho & daypack',
+      'Den walking totem / flag & buddy tags',
+      'Unit / Camp AHMR Parts A & B verified at morning check-in',
+    ];
+  }
+  return [
+    'Cub Scout Six Essentials (water bottle, first aid kit, sun protection, whistle, light, snack)',
+    'Closed-toe shoes & weather-ready jacket/hat',
+    'Inspected car / regatta craft (if racing — <= 5.00 oz dry graphite only)',
+    'Pack check-in summary (Youth + Adult headcounts) & AHMR Parts A & B with Cubmaster',
+    'Folding camp chair (optional for family spectators)',
+  ];
+}
+
+export function generateCoLeadBoardCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const arr = new Uint8Array(8);
+  window.crypto.getRandomValues(arr);
+  return 'CL' + Array.from(arr, (b) => chars[b % chars.length]).join('');
+}
+
+export function buildPublicCoLeadPlanJson(activity) {
+  if (!activity) {
+    return JSON.stringify({ checklist: [], runOfShow: [], advancementTags: [] });
+  }
+  const payload = {
+    activityId: String(activity.id || '').slice(0, 120),
+    track: String(activity.track || 'CUB_SCOUTS'),
+    checklist: (activity.checklist || []).slice(0, 40).map((c) => ({
+      id: String(c.id || ''),
+      title: String(c.title || '').slice(0, 180),
+      done: Boolean(c.done),
+    })),
+    runOfShow: (activity.runOfShow || []).slice(0, 30).map((r) => ({
+      id: String(r.id || ''),
+      timeLabel: String(r.timeLabel || '').slice(0, 40),
+      title: String(r.title || '').slice(0, 160),
+      ownerRole: String(r.ownerRole || '').slice(0, 80),
+      done: Boolean(r.done),
+    })),
+    advancementTags: (activity.advancementTags || []).slice(0, 20).map((t) => String(t || '').slice(0, 120)),
+  };
+  return JSON.stringify(payload).slice(0, 39500);
+}
+
+export function applyWebCoLeadProposal(st, proposalId) {
+  const board = st.coLeadBoard || { pendingUpdates: [] };
+  const target = (board.pendingUpdates || []).find((p) => p.id === proposalId);
+  if (!target) return false;
+  const actId = target.activityId || board.focusedActivityId;
+  const act = (st.activities || []).find((a) => a.id === actId);
+  if (act) {
+    if (target.itemKind === 'CHECKLIST_TOGGLE') {
+      act.checklist = (act.checklist || []).map((ck) =>
+        ck.id === target.targetItemId ? { ...ck, done: Boolean(target.proposedDone) } : ck
+      );
+    } else if (target.itemKind === 'NEW_TASK') {
+      act.checklist = Array.isArray(act.checklist) ? act.checklist : [];
+      if (!act.checklist.some((ck) => String(ck.title || '').toLowerCase() === String(target.summaryText || '').toLowerCase())) {
+        act.checklist.push({
+          id: `cl-task-${Date.now()}`,
+          title: String(target.summaryText || '').slice(0, 180),
+          done: false,
+        });
+      }
+    } else if (target.itemKind === 'ROS_DONE') {
+      act.runOfShow = (act.runOfShow || []).map((rb) =>
+        rb.id === target.targetItemId ? { ...rb, done: Boolean(target.proposedDone) } : rb
+      );
+    } else {
+      const noteLine = `[Co-Lead ${target.coLeadName || 'Update'}] ${target.summaryText}`;
+      if (!String(act.promoNotes || '').includes(noteLine)) {
+        act.promoNotes = [act.promoNotes, noteLine].filter(Boolean).join('\n');
+      }
+    }
+  }
+  board.pendingUpdates = (board.pendingUpdates || []).map((p) =>
+    p.id === proposalId ? { ...p, status: 'APPROVED' } : p
+  );
+  st.coLeadBoard = board;
+  return true;
+}
+
+export function dismissWebCoLeadProposal(st, proposalId) {
+  if (!st.coLeadBoard) return;
+  st.coLeadBoard.pendingUpdates = (st.coLeadBoard.pendingUpdates || []).map((p) =>
+    p.id === proposalId ? { ...p, status: 'DISMISSED' } : p
+  );
+}
+
+export function buildWebAdvancementBrief(st, trackScope = null) {
+  const yr = st.selectedCycleYear || 2027;
+  const acts = (st.activities || [])
+    .filter((a) => a.cycleYear === yr)
+    .filter((a) => !trackScope || a.track === trackScope);
+  const lines = [
+    `FRONTIER DISTRICT ADVANCEMENT & MERIT BADGE TIE-IN BRIEF (${yr})`,
+    `To: Dudley Edward Snyder, Frontier Advancement Committee Chair`,
+    `From: ${st.profile?.name || 'Chad D. Geist'}, ${st.profile?.roleTitle || 'Frontier District Activities Lead'}`,
+    `────────────────────────────────────────────────────`,
+  ];
+  if (!acts.length) {
+    lines.push(`• No ${yr} events entered in this track yet.`);
+  } else {
+    acts.forEach((a) => {
+      lines.push(`• ${a.title} (${a.targetDate || 'Date TBD'} @ ${a.venue || 'Venue TBD'}):`);
+      const tags = Array.isArray(a.advancementTags) ? a.advancementTags : [];
+      if (!tags.length) lines.push(`  - No requirements tagged yet.`);
+      else tags.forEach((t) => lines.push(`  ✓ ${t}`));
+    });
+  }
+  return lines.join('\n');
+}
+
+export function computeWebUnitOutreachRadar(st) {
+  const todayMs = Date.now();
+  const logs = Array.isArray(st.unitOutreachLogs) ? st.unitOutreachLogs : [];
+  const units = Array.isArray(st.frontierUnits) ? [...st.frontierUnits] : [];
+  return units
+    .sort((a, b) => String(a.unitType || '').localeCompare(String(b.unitType || '')) || String(a.unitLabel || '').localeCompare(String(b.unitLabel || '')))
+    .map((u) => {
+      const key = String(u.unitLabel || '').trim().toLowerCase();
+      const matches = logs
+        .filter((l) => String(l.unitLabel || '').trim().toLowerCase() === key)
+        .sort((a, b) => String(b.loggedDate || '').localeCompare(String(a.loggedDate || '')));
+      const latest = matches[0] || null;
+      const parsedMs = latest?.loggedDate && /^\d{4}-\d{2}-\d{2}$/.test(latest.loggedDate)
+        ? new Date(`${latest.loggedDate}T12:00:00`).getTime()
+        : null;
+      const daysSince = parsedMs ? Math.max(0, Math.round((todayMs - parsedMs) / 86400000)) : null;
+      const needsPersonalInvite =
+        !latest ||
+        latest.outcome === 'NEEDS_FOLLOWUP' ||
+        (daysSince !== null && daysSince >= 30);
+      return {
+        unitId: u.id,
+        unitLabel: u.unitLabel,
+        unitType: u.unitType || 'PACK',
+        lastTouchDate: latest?.loggedDate || '',
+        daysSinceTouch: daysSince,
+        lastOutcome: latest?.outcome || '',
+        needsPersonalInvite,
+      };
+    });
+}
+
+export function buildWebCommissionerOutreachBrief(st) {
+  const radar = computeWebUnitOutreachRadar(st);
+  const reached = radar.filter((r) => !r.needsPersonalInvite);
+  const needs = radar.filter((r) => r.needsPersonalInvite);
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const outcomeLabel = (code) =>
+    code === 'CHECKED_IN_RT' ? 'Checked In @ RT ✓'
+    : code === 'VERBAL_COMMIT' ? 'Verbal Event Commit'
+    : code === 'LEFT_FLYER' ? 'Shared Leader Guide'
+    : 'Needs Commissioner Nudge';
+
+  const lines = [
+    `FRONTIER DISTRICT ROUNDTABLE & UNIT OUTREACH PULSE (${todayIso})`,
+    `To: Andrew Rimby, Frontier District Commissioner`,
+    `From: ${st.profile?.name || 'Chad D. Geist'}, ${st.profile?.roleTitle || 'Frontier District Activities Lead'}`,
+    `────────────────────────────────────────────────────`,
+    `RECENTLY CONNECTED UNITS (${reached.length}):`,
+  ];
+  if (!reached.length) lines.push('• None logged in the last 30 days.');
+  else reached.forEach((r) => lines.push(`• ${r.unitLabel}: ${outcomeLabel(r.lastOutcome)} (${r.lastTouchDate})`));
+  lines.push('');
+  lines.push(`UNITS NEEDING COMMISSIONER / ACTIVITIES PERSONAL INVITE (${needs.length}):`);
+  if (!needs.length) lines.push('• 100% of listed Frontier Packs & Troops reached in the last 30 days!');
+  else needs.forEach((r) => lines.push(`• ${r.unitLabel} (${r.lastTouchDate ? `Last touch ${r.lastTouchDate}, ${r.daysSinceTouch}d ago` : 'No touchpoint logged yet'})`));
+  return lines.join('\n');
+}
+
+export function buildWebCrossoverBridgeBrief(st) {
+  const yr = st.selectedCycleYear || 2027;
+  const bridges = Array.isArray(st.crossoverBridges) ? st.crossoverBridges : [];
+  const lines = [
+    `FRONTIER WEBELOS / ARROW OF LIGHT CROSSOVER CAMPOREE BRIDGE (${yr})`,
+    `To: Elizabeth Jane Witters (Membership Chair) & Sarah Sechrist (Unit Growth Exec, ext. 1221)`,
+    `From: ${st.profile?.name || 'Chad D. Geist'}, ${st.profile?.roleTitle || 'Frontier District Activities Lead'}`,
+    `Strictly Aggregate Pack <-> Troop Pairings • Zero Youth PII`,
+    `────────────────────────────────────────────────────`,
+  ];
+  if (!bridges.length) {
+    lines.push('• No Pack-to-Troop crossover camporee pairings logged yet.');
+  } else {
+    const totY = bridges.reduce((s, b) => s + (Number(b.estimatedWebelosYouth) || 0), 0);
+    const totD = bridges.reduce((s, b) => s + (Number(b.denCount) || 1), 0);
+    lines.push(`Summary: ${bridges.length} Pairing(s) • ${totD} Den(s) • ${totY} Est. Webelos/AOL Scouts`);
+    lines.push('');
+    bridges.forEach((b) => {
+      const evTitle = (st.activities || []).find((a) => a.id === b.activityId)?.title || 'District Outdoor Event';
+      lines.push(`• ${b.packLabel} -> Hosted by ${b.hostTroopLabel} @ ${evTitle} [${b.status || 'PAIRED'}]`);
+      lines.push(`  ${b.denCount || 1} Den(s) • ${b.estimatedWebelosYouth || 0} Youth / ${b.estimatedAdults || 0} Adults${b.campingNotes ? ` • ${b.campingNotes}` : ''}`);
+    });
+  }
+  return lines.join('\n');
+}
+
+export function buildWebVolunteerThankYouDrafts(st, activity = null) {
+  const members = Array.isArray(st.teamMembers) ? st.teamMembers : [];
+  const eligible = members.filter(
+    (m) => m.stage === 'CONFIRMED' || m.stage === 'APPOINTED' || (Number(m.serviceHours) || 0) > 0 || (Number(m.eventsServedCount) || 0) > 0
+  );
+  const eventName = activity?.title || `${st.profile?.districtName || 'Frontier District'} Youth Activities (${st.selectedCycleYear || 2027})`;
+  const eventDate = activity?.targetDate ? ` (${activity.targetDate})` : '';
+  return eligible.map((m) => {
+    const hrs = Number(m.serviceHours) || 0;
+    const evCnt = Math.max(1, Number(m.eventsServedCount) || 0);
+    const subject = `Thank You for Serving Frontier District Scouts — ${eventName}!`;
+    const body = [
+      `Hi ${m.name},`,
+      '',
+      `Thank you so much for volunteering on our Frontier District Ad-Hoc Activities Support Team for ${eventName}${eventDate} as ${m.roleTitle}!`,
+      '',
+      `OFFICIAL VOLUNTEER SERVICE SUMMARY`,
+      `• Role Served: ${m.roleTitle} (${m.focusTrack || 'Frontier District'})`,
+      `• Logged Frontier Service Hours: ${hrs} hr(s) across ${evCnt} event(s)`,
+      `• District & Council: ${st.profile?.districtName || 'Frontier District'} • ${st.profile?.councilName || 'Hawk Mountain Council'}`,
+      '',
+      `Scouts and unit leaders across Frontier District had a safe, memorable experience thanks to your time and leadership.`,
+      '',
+      `Yours in Scouting,`,
+      st.profile?.name || 'Chad D. Geist',
+      `${st.profile?.roleTitle || 'Frontier District Activities Lead'}, ${st.profile?.districtName || 'Frontier District'}`,
+    ].join('\n');
+    return {
+      memberId: m.id,
+      volunteerName: m.name,
+      email: m.email || '',
+      phone: m.phone || '',
+      roleTitle: m.roleTitle || 'Support Team Volunteer',
+      serviceHours: hrs,
+      eventsServedCount: evCnt,
+      subject,
+      body,
+    };
+  });
+}
+
+export function buildWebLeaderGuidePrintHtml(st, activity, baseOrigin = '') {
+  const act = activity || {
+    title: 'Frontier District Event',
+    track: 'CUB_SCOUTS',
+    cycleYear: st.selectedCycleYear || 2027,
+    seasonLabel: 'Season',
+    targetDate: '',
+    venue: '',
+    feePerYouth: 0,
+    advancementTags: [],
+    runOfShow: [],
+  };
+  const gps = lookupVenueGps(act.venue || '');
+  const qrUrl =
+    act.registrationUrl ||
+    (st.publicEventBoard?.isLive && st.publicEventBoard?.boardCode
+      ? `${baseOrigin}/?eventBoard=${encodeURIComponent(st.publicEventBoard.boardCode)}`
+      : baseOrigin || 'https://frontier-activities-hub-160011858577.us-east1.run.app');
+  const advList = Array.isArray(act.advancementTags) && act.advancementTags.length
+    ? act.advancementTags
+    : (ADVANCEMENT_PRESETS_BY_TRACK[act.track] || ADVANCEMENT_PRESETS_BY_TRACK.CUB_SCOUTS).slice(0, 4);
+  const packList = String(act.packingListNotes || '')
+    .split('\n')
+    .map((x) => x.trim().replace(/^[-•]\s*/, ''))
+    .filter(Boolean);
+  const finalPack = packList.length ? packList : defaultWebPackingListForTrack(act.track, Boolean(act.isOvernightEvent));
+  const logisticsList = String(act.checkInLogisticsNotes || '')
+    .split('\n')
+    .map((x) => x.trim())
+    .filter(Boolean);
+  const finalLogistics = logisticsList.length
+    ? logisticsList
+    : [
+        'Check in ONE adult unit leader at Frontier HQ Canopy with aggregate Youth + Adult headcounts.',
+        'Strictly Zero Youth PII collected at District HQ — keep AHMR Medical Forms Parts A & B with your unit.',
+        'Unload gear/trailers in designated drop zone, then park personal vehicles in main lot.',
+      ];
+  const ros = Array.isArray(act.runOfShow) && act.runOfShow.length
+    ? act.runOfShow.map((b) => `${b.timeLabel || 'TBD'} — ${b.title}${b.ownerRole ? ` (${b.ownerRole})` : ''}`)
+    : [
+        '7:45 AM — Volunteer Support Team Arrival & SAFE Range/Station Pre-Flight',
+        '8:15 AM — HQ Unit Leader Check-In & Patch/Scorecard Packet Pickup',
+        '8:50 AM — Opening Flags, Safety Briefing & Rotation Bell Check',
+        '9:05 AM — Morning Program Stations / Heats Begin',
+        '12:15 PM — Scorecard Turn-In, Lunch / Cracker-Barrel & Chief Judge Audit',
+        '1:00 PM — Closing Flags, Participation Streamers, Awards & Leave-No-Trace',
+      ];
+  const feeText = Number(act.feePerYouth) > 0 ? `$${Number(act.feePerYouth).toFixed(2)} / Scout` : 'See Black Pug / Council Registration Link';
+
+  return `<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"/><title>${escV13(act.title)} — 2-Page Unit Leader &amp; Parent Event Guide</title>
+<style>
+  @page { size: letter portrait; margin: 0.4in; }
+  body { font-family: system-ui, -apple-system, sans-serif; color: #0f172a; margin: 0; }
+  .sheet { min-height: 9.8in; box-sizing: border-box; display: flex; flex-direction: column; justify-content: space-between; page-break-after: always; }
+  .sheet:last-child { page-break-after: auto; }
+  .hdr { background: #0b2e3a; color: #fff; padding: 16px 20px; border-radius: 12px; }
+  .hdr .eye { font-size: 11px; font-weight: 800; letter-spacing: 0.7px; color: #a7f3d0; }
+  .hdr h1 { margin: 5px 0 4px; font-size: 22px; }
+  .hdr .sub { font-size: 12.5px; color: #dbeafe; }
+  .box { background: #f8fafc; border: 1.5px solid #cbd5e1; border-radius: 12px; padding: 14px 18px; margin-top: 12px; }
+  .box h2 { margin: 0 0 8px; font-size: 13px; color: #0b4454; text-transform: uppercase; letter-spacing: 0.4px; }
+  .facts-grid { display: grid; grid-template-columns: 1fr auto; gap: 16px; align-items: center; }
+  .kv { margin: 5px 0; font-size: 13px; }
+  ul.clean { margin: 4px 0; padding-left: 18px; }
+  ul.clean li { margin: 5px 0; font-size: 13px; line-height: 1.38; }
+  .qr-wrap { border: 2px solid #0b2e3a; border-radius: 10px; padding: 8px; background: #fff; text-align: center; }
+  .ftr { font-size: 10.5px; color: #64748b; text-align: center; border-top: 1px solid #e2e8f0; padding-top: 8px; margin-top: 10px; }
+</style></head><body>
+  <section class="sheet">
+    <div>
+      <div class="hdr">
+        <div class="eye">HAWK MOUNTAIN COUNCIL • FRONTIER DISTRICT UNIT LEADER &amp; PARENT EVENT GUIDE</div>
+        <h1>${escV13(act.title)}</h1>
+        <div class="sub">${escV13(act.track)} • ${escV13(act.seasonLabel || '')} ${escV13(act.cycleYear || '')} • ${act.isOvernightEvent ? 'Overnight Short-Term Camp' : 'Single-Day District Activity'}</div>
+      </div>
+      <div class="box">
+        <h2>1. Event Snapshot, Venue WGS84 GPS &amp; Registration QR</h2>
+        <div class="facts-grid">
+          <div>
+            <div class="kv"><strong>Event Date:</strong> ${escV13(act.targetDate || 'Date TBA')} (${escV13(act.dateLockStatus || 'NEEDS_DATE')})</div>
+            <div class="kv"><strong>Venue:</strong> ${escV13(act.venue || 'Frontier District Venue TBA')}</div>
+            <div class="kv"><strong>WGS84 GPS:</strong> ${gps.hqLat.toFixed(4)}, ${gps.hqLon.toFixed(4)} • Parking: ${gps.parkingLat.toFixed(4)}, ${gps.parkingLon.toFixed(4)}</div>
+            <div class="kv"><strong>Youth Fee:</strong> ${escV13(feeText)}</div>
+            <div class="kv"><strong>Nearest Hospital ER:</strong> ${escV13(gps.erName)}</div>
+          </div>
+          <div class="qr-wrap">
+            ${renderWebQrSvg(qrUrl, 128)}
+            <div style="font-size:10px;font-weight:700;margin-top:4px;">Scan Reg / Live Board</div>
+          </div>
+        </div>
+      </div>
+      <div class="box">
+        <h2>2. Advancement, Cub Adventures &amp; Merit Badge Value (Dudley Edward Snyder)</h2>
+        <ul class="clean">${advList.map((t) => `<li>✓ ${escV13(t)}</li>`).join('')}</ul>
+      </div>
+      <div class="box">
+        <h2>3. HQ Check-In, Parking &amp; Unit Leader Briefing</h2>
+        <ul class="clean">
+          ${finalLogistics.map((ln) => `<li>${escV13(ln)}</li>`).join('')}
+          ${act.promoNotes ? `<li>${escV13(act.promoNotes)}</li>` : ''}
+        </ul>
+      </div>
+    </div>
+    <div class="ftr">Page 1 of 2 • Frontier District Activities (${escV13(st.profile?.name || 'Chad D. Geist')}) • Beaver Family Service Center (610) 926-3406</div>
+  </section>
+
+  <section class="sheet">
+    <div>
+      <div class="hdr">
+        <div class="eye">PAGE 2 • PACKING CHECKLIST, RUN-OF-SHOW TIMELINE &amp; SCOUTING AMERICA SAFE</div>
+        <h1>${escV13(act.title)} — Schedule &amp; Gear</h1>
+      </div>
+      <div class="box">
+        <h2>4. Scout &amp; Unit Packing Checklist</h2>
+        <ul class="clean" style="list-style:none;padding-left:4px;">
+          ${finalPack.map((p) => `<li>☐ &nbsp;${escV13(p)}</li>`).join('')}
+        </ul>
+      </div>
+      <div class="box">
+        <h2>5. Event-Day Run-of-Show Timeline</h2>
+        <ul class="clean">${ros.map((r) => `<li>${escV13(r)}</li>`).join('')}</ul>
+      </div>
+      <div class="box">
+        <h2>6. Scouting America SAFE, Weather Hold &amp; Emergency Contacts</h2>
+        <ul class="clean">
+          <li><strong>Two-Deep Leadership &amp; YPT:</strong> Registered 21+ two-deep adult leadership &amp; no 1-on-1 contact enforced at all stations.</li>
+          <li><strong>30-Minute GTSS Weather Hold:</strong> On thunder/lightning, outdoor bays pause 30 minutes; muster by unit at designated Rain Shelter.</li>
+          <li><strong>Event Radio Net:</strong> FRS/GMRS Ch 1 = Event HQ • Ch 3 = Medical / First Aid Tent • Life-Threatening Emergency: Dial 911 first.</li>
+          <li><strong>Beaver Family Service Center:</strong> (610) 926-3406 • Frontier DE Abby Rose Wertman ext. 1233 • Program Andrew Nam ext. 1225</li>
+        </ul>
+      </div>
+    </div>
+    <div class="ftr">Page 2 of 2 • Ready-to-Send Unit Leader &amp; Parent Event Guide • Strictly Zero Youth PII</div>
+  </section>
+</body></html>`;
+}
+
+export function buildWebWidescreenSlideSpecs(st, rt = { nextDate: '2nd Wednesday', daysUntil: 0 }) {
+  const yr = st.selectedCycleYear || 2027;
+  const yrActs = (st.activities || [])
+    .filter((a) => a.cycleYear === yr)
+    .sort((a, b) => String(a.targetDate || '9999-99-99').localeCompare(String(b.targetDate || '9999-99-99')));
+  const totalYouth = yrActs.reduce((s, a) => s + (Number(a.checkedInYouth) || 0), 0);
+  const confirmedTeam = (st.teamMembers || []).filter((m) => m.stage === 'CONFIRMED' || m.stage === 'APPOINTED').length;
+  const totalHours = (st.teamMembers || []).reduce((s, m) => s + (Number(m.serviceHours) || 0), 0);
+  const radar = computeWebUnitOutreachRadar(st);
+  const bridges = Array.isArray(st.crossoverBridges) ? st.crossoverBridges : [];
+
+  const slide1Bullets = yrActs.length
+    ? yrActs.slice(0, 6).map((a) => {
+        const fee = Number(a.feePerYouth) > 0 ? ` • $${Number(a.feePerYouth).toFixed(2)}/Scout` : '';
+        return `[${a.track}] ${a.title} — ${a.targetDate || 'Date TBA'} @ ${a.venue || 'Venue TBA'}${fee}`;
+      })
+    : [
+        `No ${yr} events added yet — click Sync Calendar or + Add Event.`,
+        `Next 2nd-Wednesday Frontier Roundtable: ${rt.nextDate}`,
+        'Submit proposed district dates >= 18 months ahead to Abby Rose Wertman (ext. 1233).',
+      ];
+
+  const advBullets = yrActs
+    .filter((a) => Array.isArray(a.advancementTags) && a.advancementTags.length)
+    .slice(0, 5)
+    .map((a) => `${a.title}: ${a.advancementTags.slice(0, 3).join(' • ')}`);
+  if (!advBullets.length) {
+    advBullets.push('Tag Cub Adventures & Scouts BSA Merit Badge tie-ins in 1. Plan & Schedule (with Dudley Edward Snyder).');
+  }
+
+  const outreachBullets = [
+    `Listed Frontier Units: ${(st.frontierUnits || []).length} • Reached in Last 30d: ${radar.filter((r) => !r.needsPersonalInvite).length}/${radar.length}`,
+    `Checked-In Youth Across ${yr} Events: ${totalYouth} Scouts (Zero Youth PII)`,
+  ];
+  if (bridges.length) {
+    const bYouth = bridges.reduce((s, b) => s + (Number(b.estimatedWebelosYouth) || 0), 0);
+    outreachBullets.push(`Webelos / AOL Crossover Bridges: ${bridges.length} Pack<->Troop pairing(s) (${bYouth} Webelos/AOL)`);
+    bridges.slice(0, 3).forEach((b) => outreachBullets.push(`  • ${b.packLabel} hosted by ${b.hostTroopLabel} (${b.status || 'PAIRED'})`));
+  } else {
+    outreachBullets.push('Webelos / AOL Crossover Camporee Bridge ready for Pack <-> Troop guest pairings (ext. 1221).');
+  }
+
+  const volBullets = [
+    `Confirmed / Appointed Support Team: ${confirmedTeam} Volunteer(s) • ${totalHours} Service Hours Logged`,
+  ];
+  if (st.volunteerShiftBoard?.isOpen && st.volunteerShiftBoard?.boardCode) {
+    volBullets.push(`Volunteer Shift Signup Portal Code: ${st.volunteerShiftBoard.boardCode}`);
+  }
+  if (st.publicEventBoard?.isLive && st.publicEventBoard?.boardCode) {
+    volBullets.push(`Unit Leader Live Event Board Code: ${st.publicEventBoard.boardCode}`);
+  }
+  if (st.coLeadBoard?.isOpen && st.coLeadBoard?.boardCode) {
+    volBullets.push(`Active Co-Lead Share Portal: ${st.coLeadBoard.boardCode} (${st.coLeadBoard.coLeadRoleLabel || 'Event Co-Lead'})`);
+  }
+  volBullets.push('Beaver Family Service Center: (610) 926-3406 • DE Abby ext. 1233 • Shop Victoria ext. 1210 • Acct Linda ext. 1212');
+
+  return [
+    {
+      slideNumber: 1,
+      eyebrow: 'FRONTIER DISTRICT ACTIVITIES • HAWK MOUNTAIN COUNCIL',
+      title: `${yr} District Activities Schedule & Roundtable Update`,
+      bullets: slide1Bullets,
+      footerNote: `Lead: ${st.profile?.name || 'Chad D. Geist'} • Next 2nd-Wed Roundtable: ${rt.nextDate}`,
+    },
+    {
+      slideNumber: 2,
+      eyebrow: 'ADVANCEMENT & PROGRAM VALUE • DUDLEY EDWARD SNYDER',
+      title: 'Rank, Adventure & Merit Badge Requirements Fulfilled',
+      bullets: advBullets,
+      footerNote: 'Download the 2-Page Unit Leader & Parent Event Guide PDF for packing lists & schedules.',
+    },
+    {
+      slideNumber: 3,
+      eyebrow: 'COMMISSIONER OUTREACH & WEBELOS/AOL CROSSOVER',
+      title: 'Unit Participation, Roundtable Check-Ins & Troop Hosting',
+      bullets: outreachBullets,
+      footerNote: 'With Andrew Rimby (Commissioner), Elizabeth Jane Witters (Membership) & Sarah Sechrist (ext. 1221)',
+    },
+    {
+      slideNumber: 4,
+      eyebrow: 'AD-HOC SUPPORT TEAM & LIVE QR PORTALS',
+      title: 'Volunteer Shifts, Station Leadership & Council Contacts',
+      bullets: volBullets,
+      footerNote: '5027 Pottsville Pike, Reading, PA 19605 • Strictly Zero Youth PII',
+    },
+  ];
+}
+
+export async function createRoundtableGoogleSlidesDeck(clientId, deckTitle, slideSpecs = []) {
+  const created = await fetchWorkspaceApi('https://slides.googleapis.com/v1/presentations', clientId, {
+    method: 'POST',
+    body: JSON.stringify({ title: deckTitle }),
+  });
+  const presentationId = created?.presentationId;
+  if (!presentationId) throw new Error('Google Slides API did not return a presentationId.');
+
+  const defaultFirstSlideId = created?.slides?.[0]?.objectId || '';
+  const requests = [];
+  slideSpecs.forEach((sl, idx) => {
+    const slideId = `fah_slide_${idx + 1}`;
+    const titleBoxId = `fah_title_${idx + 1}`;
+    const bodyBoxId = `fah_body_${idx + 1}`;
+    requests.push({
+      createSlide: {
+        objectId: slideId,
+        insertionIndex: idx,
+        slideLayoutReference: { predefinedLayout: 'BLANK' },
+      },
+    });
+    requests.push({
+      createShape: {
+        objectId: titleBoxId,
+        shapeType: 'TEXT_BOX',
+        elementProperties: {
+          pageObjectId: slideId,
+          size: { width: { magnitude: 640, unit: 'PT' }, height: { magnitude: 68, unit: 'PT' } },
+          transform: { scaleX: 1, scaleY: 1, translateX: 40, translateY: 24, unit: 'PT' },
+        },
+      },
+    });
+    requests.push({
+      insertText: {
+        objectId: titleBoxId,
+        insertionIndex: 0,
+        text: `${sl.eyebrow}\n${sl.title}`,
+      },
+    });
+    requests.push({
+      createShape: {
+        objectId: bodyBoxId,
+        shapeType: 'TEXT_BOX',
+        elementProperties: {
+          pageObjectId: slideId,
+          size: { width: { magnitude: 640, unit: 'PT' }, height: { magnitude: 280, unit: 'PT' } },
+          transform: { scaleX: 1, scaleY: 1, translateX: 40, translateY: 102, unit: 'PT' },
+        },
+      },
+    });
+    requests.push({
+      insertText: {
+        objectId: bodyBoxId,
+        insertionIndex: 0,
+        text: `${(sl.bullets || []).map((b) => `• ${b}`).join('\n')}\n\n${sl.footerNote || ''}`,
+      },
+    });
+  });
+
+  if (defaultFirstSlideId) {
+    requests.push({ deleteObject: { objectId: defaultFirstSlideId } });
+  }
+
+  if (requests.length) {
+    await fetchWorkspaceApi(
+      `https://slides.googleapis.com/v1/presentations/${encodeURIComponent(presentationId)}:batchUpdate`,
+      clientId,
+      { method: 'POST', body: JSON.stringify({ requests }) }
+    );
+  }
+  return `https://docs.google.com/presentation/d/${encodeURIComponent(presentationId)}/edit`;
+}
+
+export function buildWebSlideDeckPrintHtml(st, rt, baseOrigin = '') {
+  const slides = buildWebWidescreenSlideSpecs(st, rt);
+  const qrUrl =
+    (st.volunteerShiftBoard?.isOpen && st.volunteerShiftBoard?.boardCode
+      ? `${baseOrigin}/?volunteerBoard=${encodeURIComponent(st.volunteerShiftBoard.boardCode)}`
+      : st.publicEventBoard?.isLive && st.publicEventBoard?.boardCode
+        ? `${baseOrigin}/?eventBoard=${encodeURIComponent(st.publicEventBoard.boardCode)}`
+        : baseOrigin || 'https://frontier-activities-hub-160011858577.us-east1.run.app');
+
+  return `<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"/><title>Frontier Roundtable &amp; Committee 16:9 Slide Deck</title>
+<style>
+  @page { size: 11in 6.1875in; margin: 0; }
+  body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #081a21; color: #f1f8fa; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .slide { width: 11in; height: 6.1875in; box-sizing: border-box; padding: 36px 48px; background: #081a21; border-top: 8px solid #10b981; display: flex; flex-direction: column; justify-content: space-between; page-break-after: always; }
+  .slide:last-child { page-break-after: auto; }
+  .eye { color: #6ee7b7; font-size: 13px; font-weight: 800; letter-spacing: 0.8px; }
+  h1 { margin: 6px 0 14px; font-size: 28px; color: #ffffff; }
+  .panel { background: #0f2a34; border: 1.5px solid #1f4b5c; border-radius: 16px; padding: 22px 26px; flex: 1; display: flex; gap: 24px; align-items: flex-start; justify-content: space-between; }
+  ul { margin: 0; padding-left: 22px; font-size: 17px; line-height: 1.55; }
+  li { margin-bottom: 8px; }
+  .qr-card { background: #fff; color: #081a21; padding: 12px; border-radius: 14px; text-align: center; flex-shrink: 0; }
+  .ftr { font-size: 12.5px; color: #9bbac4; margin-top: 12px; display: flex; justify-content: space-between; }
+</style></head><body>
+  ${slides.map((sl) => `
+    <section class="slide">
+      <div>
+        <div class="eye">${escV13(sl.eyebrow)}</div>
+        <h1>${escV13(sl.title)}</h1>
+      </div>
+      <div class="panel">
+        <ul>${sl.bullets.map((b) => `<li>${escV13(b)}</li>`).join('')}</ul>
+        ${sl.slideNumber === 4 ? `<div class="qr-card">${renderWebQrSvg(qrUrl, 168)}<div style="font-size:11px;font-weight:800;margin-top:6px;">Scan Live Portal</div></div>` : ''}
+      </div>
+      <div class="ftr">
+        <span>${escV13(sl.footerNote)}</span>
+        <span>Slide ${sl.slideNumber} of ${slides.length}</span>
+      </div>
+    </section>
+  `).join('')}
+</body></html>`;
+}
+
 
 
 

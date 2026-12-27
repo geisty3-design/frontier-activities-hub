@@ -147,6 +147,12 @@ data class WatchOrienteeringRunStub(
     val netTimeLabel: String = "00:00",
 )
 
+data class WatchOutreachUnitStub(
+    val unitLabel: String,
+    val needsPersonalInvite: Boolean = true,
+    val lastTouchDate: String = "",
+)
+
 data class WatchSnapshot(
     val updatedAtEpochMs: Long,
     val selectedCycleYear: Int,
@@ -174,6 +180,8 @@ data class WatchSnapshot(
     val shelterRollCalls: List<WatchShelterEntryStub> = emptyList(),
     val derbyPitQueue: List<WatchDerbyPitStub> = emptyList(),
     val orienteeringRuns: List<WatchOrienteeringRunStub> = emptyList(),
+    val pendingCoLeadCount: Int = 0,
+    val roundtableUnits: List<WatchOutreachUnitStub> = emptyList(),
 )
 
 object WatchStoreAndSync {
@@ -442,6 +450,24 @@ object WatchStoreAndSync {
             }
         }
 
+        val rtUnitsList = buildList {
+            val arr = root.optJSONArray("roundtableUnits")
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val uLab = o.optString("unitLabel", "").trim()
+                    if (uLab.isBlank()) continue
+                    add(
+                        WatchOutreachUnitStub(
+                            unitLabel = uLab,
+                            needsPersonalInvite = o.optBoolean("needsPersonalInvite", true),
+                            lastTouchDate = o.optString("lastTouchDate", ""),
+                        )
+                    )
+                }
+            }
+        }
+
         return WatchSnapshot(
             updatedAtEpochMs = root.optLong("updatedAtEpochMs", def.updatedAtEpochMs),
             selectedCycleYear = root.optInt("selectedCycleYear", def.selectedCycleYear),
@@ -498,6 +524,8 @@ object WatchStoreAndSync {
             shelterRollCalls = shelterList,
             derbyPitQueue = pitQueueList,
             orienteeringRuns = trailRunList,
+            pendingCoLeadCount = root.optInt("pendingCoLeadCount", 0),
+            roundtableUnits = rtUnitsList,
         )
     }
 
@@ -648,6 +676,16 @@ object WatchStoreAndSync {
                     put("patrolOrTeamName", r.patrolOrTeamName)
                     put("status", r.status)
                     put("netTimeLabel", r.netTimeLabel)
+                })
+            }
+        })
+        put("pendingCoLeadCount", s.pendingCoLeadCount)
+        put("roundtableUnits", JSONArray().apply {
+            s.roundtableUnits.forEach { u ->
+                put(JSONObject().apply {
+                    put("unitLabel", u.unitLabel)
+                    put("needsPersonalInvite", u.needsPersonalInvite)
+                    put("lastTouchDate", u.lastTouchDate)
                 })
             }
         })

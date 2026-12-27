@@ -328,6 +328,9 @@ object CloudSyncManager {
                 budgetNotes = p.budgetNotes.ifBlank { s.budgetNotes },
                 unitParticipation = s.unitParticipation + p.unitParticipation,
                 safePreflightChecks = (p.safePreflightChecks + s.safePreflightChecks).distinct(),
+                advancementTags = (p.advancementTags + s.advancementTags).distinct(),
+                packingListNotes = p.packingListNotes.ifBlank { s.packingListNotes },
+                checkInLogisticsNotes = p.checkInLogisticsNotes.ifBlank { s.checkInLogisticsNotes },
                 aarKeep = p.aarKeep.ifBlank { s.aarKeep },
                 aarFix = p.aarFix.ifBlank { s.aarFix },
                 aarNotes = p.aarNotes.ifBlank { s.aarNotes },
@@ -406,6 +409,17 @@ object CloudSyncManager {
         val mergedOrienteering = (primary.orienteeringRuns + secondary.orienteeringRuns)
             .distinctBy { "${it.activityId}::${it.unitLabel.trim().lowercase()}::${it.patrolOrTeamName.trim().lowercase()}" }
         val mergedSupplyBurn = (primary.supplyBurnLog + secondary.supplyBurnLog).distinctBy { it.id }
+        val mergedCoLeadBoard = if (primary.coLeadBoard.boardCode.isNotBlank()) {
+            primary.coLeadBoard.copy(
+                pendingUpdates = (primary.coLeadBoard.pendingUpdates + secondary.coLeadBoard.pendingUpdates).distinctBy { it.id }
+            )
+        } else {
+            secondary.coLeadBoard.copy(
+                pendingUpdates = (primary.coLeadBoard.pendingUpdates + secondary.coLeadBoard.pendingUpdates).distinctBy { it.id }
+            )
+        }
+        val mergedOutreachLogs = (primary.unitOutreachLogs + secondary.unitOutreachLogs).distinctBy { it.id }
+        val mergedCrossoverBridges = (primary.crossoverBridges + secondary.crossoverBridges).distinctBy { it.id }
 
         return primary.copy(
             schemaVersion = 6,
@@ -454,6 +468,9 @@ object CloudSyncManager {
             derbyPitQueue = mergedDerbyPit,
             orienteeringRuns = mergedOrienteering,
             supplyBurnLog = mergedSupplyBurn,
+            coLeadBoard = mergedCoLeadBoard,
+            unitOutreachLogs = mergedOutreachLogs,
+            crossoverBridges = mergedCrossoverBridges,
             meetingNotes = mergedNotes,
         )
     }
@@ -882,6 +899,146 @@ object CloudSyncManager {
                 pulledFromCloud = false,
                 message = "Offline — local changes saved (${e.message ?: "no signal"})",
             )
+        }
+    }
+
+    suspend fun publishCoLeadBoard(
+        context: Context,
+        state: ActivitiesHubState,
+        boardCode: String,
+        focusedActivityId: String,
+        coLeadRoleLabel: String,
+        isOpen: Boolean,
+    ): Result<com.chadgeist.frontieractivities.util.CoLeadShareBoardState> = withContext(Dispatchers.IO) {
+        runCatching {
+            val authPair = fetchFreshIdTokenBlocking(context)
+                ?: error("Connect your Google account in Settings first to share a Single-Event Co-Lead Portal.")
+            val (uid, idToken) = authPair
+            val cleanCode = boardCode.trim().uppercase()
+            val act = state.activities.firstOrNull { it.id == focusedActivityId }
+                ?: state.activities.firstOrNull { it.cycleYear == state.selectedCycleYear }
+                ?: state.activities.firstOrNull()
+                ?: error("Add or sync an event first before sharing a Single-Event Co-Lead link.")
+            val nowIso = Instant.now().toString()
+            val planJson = com.chadgeist.frontieractivities.util.V1300CommandSuite.buildPublicCoLeadPlanJson(act)
+            val url =
+                "https://firestore.googleapis.com/v1/projects/$GCP_PROJECT_ID/databases/$FIRESTORE_DB_ID/documents/publicCoLeadBoards/$cleanCode"
+            val body = JSONObject().apply {
+                put("fields", JSONObject().apply {
+                    put("ownerId", JSONObject().put("stringValue", uid))
+                    put("boardCode", JSONObject().put("stringValue", cleanCode))
+                    put("activityId", JSONObject().put("stringValue", act.id.take(120)))
+                    put("eventTitle", JSONObject().put("stringValue", act.title.take(120).ifBlank { "Frontier District Event" }))
+                    put("eventDateLabel", JSONObject().put("stringValue", act.targetDate.take(60)))
+                    put("venueLabel", JSONObject().put("stringValue", act.venue.ifBlank { state.profile.districtName }.take(160)))
+                    put("coLeadRoleLabel", JSONObject().put("stringValue", coLeadRoleLabel.ifBlank { "Event Co-Lead" }.take(120)))
+                    put("planJson", JSONObject().put("stringValue", planJson))
+                    put("isOpen", JSONObject().put("booleanValue", isOpen))
+                    put("updatedAt", JSONObject().put("stringValue", nowIso))
+                })
+            }
+            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                requestMethod = "PATCH"
+                connectTimeout = 10_000
+                readTimeout = 10_000
+                doOutput = true
+                setRequestProperty("Authorization", "Bearer $idToken")
+                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            }
+            try {
+                conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+                if (conn.responseCode !in 200..299) {
+                    error("Co-Lead Board HTTP ${conn.responseCode}")
+                }
+                state.coLeadBoard.copy(
+                    boardCode = cleanCode,
+                    focusedActivityId = act.id,
+                    coLeadRoleLabel = coLeadRoleLabel.ifBlank { "Event Co-Lead" },
+                    isOpen = isOpen,
+                    lastSyncedIso = nowIso,
+                )
+            } finally {
+                conn.disconnect()
+            }
+        }
+    }
+
+    suspend fun pullCoLeadUpdates(
+        context: Context,
+        localState: ActivitiesHubState,
+    ): CloudSyncOutcome = withContext(Dispatchers.IO) {
+        val boardCode = localState.coLeadBoard.boardCode.trim().uppercase()
+        if (boardCode.isBlank()) {
+            return@withContext CloudSyncOutcome(false, null, false, "Open a Single-Event Co-Lead Share Link first.")
+        }
+        val authPair = fetchFreshIdTokenBlocking(context)
+            ?: return@withContext CloudSyncOutcome(false, null, false, "Connect account in Settings first.")
+        val (uid, idToken) = authPair
+
+        val queryUrl =
+            "https://firestore.googleapis.com/v1/projects/$GCP_PROJECT_ID/databases/$FIRESTORE_DB_ID/documents/publicCoLeadBoards/$boardCode:runQuery"
+        val queryBody = JSONObject().apply {
+            put("structuredQuery", JSONObject().apply {
+                put("from", org.json.JSONArray().put(JSONObject().put("collectionId", "coLeadUpdates")))
+                put("where", JSONObject().put("fieldFilter", JSONObject().apply {
+                    put("field", JSONObject().put("fieldPath", "boardOwnerId"))
+                    put("op", "EQUAL")
+                    put("value", JSONObject().put("stringValue", uid))
+                }))
+            })
+        }
+        val conn = (URL(queryUrl).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 10_000
+            readTimeout = 10_000
+            doOutput = true
+            setRequestProperty("Authorization", "Bearer $idToken")
+            setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+        }
+        try {
+            conn.outputStream.use { it.write(queryBody.toString().toByteArray(Charsets.UTF_8)) }
+            if (conn.responseCode !in 200..299) {
+                return@withContext CloudSyncOutcome(false, null, false, "Could not query Co-Lead Updates (${conn.responseCode})")
+            }
+            val arr = org.json.JSONArray(conn.inputStream.bufferedReader().use { it.readText() })
+            val existingById = localState.coLeadBoard.pendingUpdates.associateBy { it.id }
+            val pulled = mutableListOf<com.chadgeist.frontieractivities.util.CoLeadProposalItem>()
+            for (i in 0 until arr.length()) {
+                val docObj = arr.optJSONObject(i)?.optJSONObject("document") ?: continue
+                val updId = docObj.optString("name", "clu-$i").substringAfterLast('/')
+                val f = docObj.optJSONObject("fields") ?: continue
+                val summary = f.optJSONObject("summaryText")?.optString("stringValue", "").orEmpty().trim()
+                if (summary.isBlank()) continue
+                val prev = existingById[updId]
+                pulled += com.chadgeist.frontieractivities.util.CoLeadProposalItem(
+                    id = updId,
+                    activityId = localState.coLeadBoard.focusedActivityId,
+                    coLeadName = f.optJSONObject("coLeadName")?.optString("stringValue", "Event Co-Lead").orEmpty().ifBlank { "Event Co-Lead" },
+                    itemKind = f.optJSONObject("itemKind")?.optString("stringValue", com.chadgeist.frontieractivities.util.CoLeadProposalKind.FIELD_NOTE).orEmpty(),
+                    targetItemId = f.optJSONObject("targetItemId")?.optString("stringValue", "").orEmpty(),
+                    summaryText = summary,
+                    proposedDone = f.optJSONObject("proposedDone")?.optBoolean("booleanValue", true) ?: true,
+                    status = prev?.status ?: com.chadgeist.frontieractivities.util.CoLeadProposalStatus.PENDING,
+                    updatedAtIso = f.optJSONObject("updatedAt")?.optString("stringValue", "").orEmpty(),
+                )
+            }
+            val mergedUpdates = (pulled + localState.coLeadBoard.pendingUpdates).distinctBy { it.id }
+            val nextState = localState.copy(
+                coLeadBoard = localState.coLeadBoard.copy(
+                    pendingUpdates = mergedUpdates,
+                    lastSyncedIso = Instant.now().toString(),
+                )
+            )
+            CloudSyncOutcome(
+                success = true,
+                updatedState = nextState,
+                pulledFromCloud = true,
+                message = "Pulled ${pulled.size} Co-Lead proposal(s)",
+            )
+        } catch (e: Exception) {
+            CloudSyncOutcome(false, null, false, "Co-Lead portal offline: ${e.message ?: "no signal"}")
+        } finally {
+            conn.disconnect()
         }
     }
 }

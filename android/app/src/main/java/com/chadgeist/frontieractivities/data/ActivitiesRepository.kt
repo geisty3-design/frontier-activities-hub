@@ -646,6 +646,11 @@ object ActivitiesSeedAndCodec {
                             })
                         }
                     })
+                    put("advancementTags", JSONArray().apply {
+                        a.advancementTags.forEach { put(it) }
+                    })
+                    put("packingListNotes", a.packingListNotes)
+                    put("checkInLogisticsNotes", a.checkInLogisticsNotes)
                 })
             }
         })
@@ -1341,6 +1346,20 @@ object ActivitiesSeedAndCodec {
             }
         })
 
+        root.put("coLeadBoard", com.chadgeist.frontieractivities.util.V1300CommandSuite.encodeCoLeadBoardJson(state.coLeadBoard))
+
+        root.put("unitOutreachLogs", JSONArray().apply {
+            state.unitOutreachLogs.forEach { uo ->
+                put(com.chadgeist.frontieractivities.util.V1300CommandSuite.encodeOutreachLogJson(uo))
+            }
+        })
+
+        root.put("crossoverBridges", JSONArray().apply {
+            state.crossoverBridges.forEach { cb ->
+                put(com.chadgeist.frontieractivities.util.V1300CommandSuite.encodeCrossoverBridgeJson(cb))
+            }
+        })
+
         return root.toString(2)
     }
 
@@ -1505,6 +1524,15 @@ object ActivitiesSeedAndCodec {
                         }
                     } ?: emptyList()
 
+                    val advancementTags = o.optJSONArray("advancementTags")?.let { aArr ->
+                        buildList {
+                            for (j in 0 until aArr.length()) {
+                                val v = aArr.optString(j, "").trim()
+                                if (v.isNotBlank()) add(v)
+                            }
+                        }
+                    } ?: emptyList()
+
                     add(
                         DistrictActivity(
                             id = o.optString("id", "act-$i"),
@@ -1537,6 +1565,9 @@ object ActivitiesSeedAndCodec {
                             safePreflightChecks = safeChecks,
                             checklist = checklist,
                             runOfShow = runOfShow,
+                            advancementTags = advancementTags,
+                            packingListNotes = o.optString("packingListNotes", ""),
+                            checkInLogisticsNotes = o.optString("checkInLogisticsNotes", ""),
                             aarKeep = o.optString("aarKeep", ""),
                             aarFix = o.optString("aarFix", ""),
                             aarNotes = o.optString("aarNotes", ""),
@@ -2630,6 +2661,28 @@ object ActivitiesSeedAndCodec {
             }
         } ?: emptyList()
 
+        val coLeadBoard = com.chadgeist.frontieractivities.util.V1300CommandSuite.decodeCoLeadBoardJson(
+            root.optJSONObject("coLeadBoard")
+        )
+
+        val unitOutreachLogs = root.optJSONArray("unitOutreachLogs")?.let { arr ->
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    com.chadgeist.frontieractivities.util.V1300CommandSuite.decodeOutreachLogJson(o, i)?.let { add(it) }
+                }
+            }
+        } ?: emptyList()
+
+        val crossoverBridges = root.optJSONArray("crossoverBridges")?.let { arr ->
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    com.chadgeist.frontieractivities.util.V1300CommandSuite.decodeCrossoverBridgeJson(o, i)?.let { add(it) }
+                }
+            }
+        } ?: emptyList()
+
         val decodedRaw = ActivitiesHubState(
             schemaVersion = rawSchemaVersion,
             updatedAtEpochMs = root.optLong("updatedAtEpochMs", System.currentTimeMillis()),
@@ -2674,6 +2727,9 @@ object ActivitiesSeedAndCodec {
             orienteeringConfig = orienteeringConfig,
             orienteeringRuns = orienteeringRuns,
             supplyBurnLog = supplyBurnLog,
+            coLeadBoard = coLeadBoard,
+            unitOutreachLogs = unitOutreachLogs,
+            crossoverBridges = crossoverBridges,
             dayCampSupport = dayCampSupport,
             meetingNotes = meetingNotes,
             actionItems = actionItems,

@@ -46,6 +46,7 @@ const ADULT_CRED_TAGS = [
 const urlParams = new URLSearchParams(window.location.search);
 const eventBoardParam = (urlParams.get('eventBoard') || '').trim().toUpperCase();
 const volunteerBoardParam = (urlParams.get('volunteerBoard') || '').trim().toUpperCase();
+const coLeadBoardParam = (urlParams.get('coLeadBoard') || '').trim().toUpperCase();
 const guestRoomParam = (urlParams.get('judgeRoom') || '').trim().toUpperCase();
 const rawStationParam = (urlParams.get('station') || 'Station 1').trim();
 let guestStationSelected = VALID_STATIONS.includes(rawStationParam) ? rawStationParam : 'Station 1';
@@ -503,6 +504,16 @@ function buildDefaultState() {
     voiceFieldMemos: [],
     customCompetitions: [],
     lostAndFoundItems: [],
+    coLeadBoard: {
+      boardCode: '',
+      focusedActivityId: '',
+      coLeadRoleLabel: 'Event Co-Lead',
+      isOpen: false,
+      lastSyncedIso: '',
+      pendingUpdates: [],
+    },
+    unitOutreachLogs: [],
+    crossoverBridges: [],
   };
 }
 
@@ -582,11 +593,38 @@ let unsubPublicVolunteer = null;
 let volunteerMyClaims = [];
 let unsubVolunteerMyClaims = null;
 
-// Chair subscriptions for incoming Volunteer Shift Claims & Unit Board Submissions
+// Scoped Single-Event Co-Lead Share Portal state (?coLeadBoard=CODE — Zero Login Wall to View; Google Sign-In to Propose Updates)
+let publicCoLeadDoc = null;
+let publicCoLeadLoaded = false;
+let unsubPublicCoLead = null;
+let coLeadMyUpdates = [];
+let unsubCoLeadMyUpdates = null;
+
+// Chair subscriptions for incoming Volunteer Shift Claims, Unit Board Submissions & Co-Lead Proposals
 let unsubChairVolClaims = null;
 let subscribedChairVolCode = '';
 let unsubChairUnitSubs = null;
 let subscribedChairEventCode = '';
+let unsubChairCoLead = null;
+let subscribedChairCoLeadCode = '';
+
+function buildPublicCoLeadBoardFirestoreDoc(uid, state, boardCode, focusedActivityId, coLeadRoleLabel, isOpen) {
+  const yr = state.selectedCycleYear || 2027;
+  const yrActs = (state.activities || []).filter((a) => a.cycleYear === yr);
+  const act = (state.activities || []).find((a) => a.id === focusedActivityId) || yrActs[0] || (state.activities || [])[0] || null;
+  return {
+    ownerId: uid,
+    boardCode,
+    activityId: String(act?.id || focusedActivityId || 'frontier-event').slice(0, 120),
+    eventTitle: String(act?.title || 'Frontier District Delegated Event').slice(0, 120),
+    eventDateLabel: String(act?.targetDate || `${yr} Cycle`).slice(0, 60),
+    venueLabel: String(act?.venue || 'Frontier District').slice(0, 160),
+    coLeadRoleLabel: String(coLeadRoleLabel || 'Event Co-Lead').slice(0, 120),
+    planJson: V700.buildPublicCoLeadPlanJson(act),
+    isOpen: Boolean(isOpen),
+    updatedAt: new Date().toISOString(),
+  };
+}
 
 function buildPublicEventBoardFirestoreDoc(uid, state, boardCode, focusedActivityId, isLive) {
   const yr = state.selectedCycleYear || 2027;
@@ -799,6 +837,32 @@ function initPublicVolunteerBoardListener() {
   );
 }
 
+function initPublicCoLeadBoardListener() {
+  if (!db || !/^[A-Z0-9]{8,16}$/.test(coLeadBoardParam)) {
+    publicCoLeadLoaded = true;
+    publicCoLeadDoc = null;
+    render();
+    return;
+  }
+  if (unsubPublicCoLead) {
+    unsubPublicCoLead();
+    unsubPublicCoLead = null;
+  }
+  unsubPublicCoLead = onSnapshot(
+    doc(db, 'publicCoLeadBoards', coLeadBoardParam),
+    (snap) => {
+      publicCoLeadDoc = snap.exists() ? snap.data() : null;
+      publicCoLeadLoaded = true;
+      render();
+    },
+    () => {
+      publicCoLeadDoc = null;
+      publicCoLeadLoaded = true;
+      render();
+    }
+  );
+}
+
 function handleFirestoreError(error, operationType, path) {
   const u = auth?.currentUser;
   const errInfo = {
@@ -828,7 +892,7 @@ function showBanner(html, isIframeFallback = false) {
 }
 
 function syncChairLiveRoomSubscription() {
-  if (!db || !currentUser || guestRoomParam || eventBoardParam || volunteerBoardParam) return;
+  if (!db || !currentUser || guestRoomParam || eventBoardParam || volunteerBoardParam || coLeadBoardParam) return;
   const code = String(appState.firstAidMeet?.liveRoom?.roomCode || '').trim().toUpperCase();
   if (/^[A-Z0-9]{8,16}$/.test(code)) {
     if (subscribedChairRoomCode !== code || !unsubChairRoom) {
@@ -908,6 +972,65 @@ function syncChairLiveRoomSubscription() {
       );
     }
   }
+
+  // Subscribe to incoming Scoped Single-Event Co-Lead Proposals where boardOwnerId == currentUser.uid
+  const cCode = String(appState.coLeadBoard?.boardCode || '').trim().toUpperCase();
+  if (/^[A-Z0-9]{8,16}$/.test(cCode)) {
+    if (subscribedChairCoLeadCode !== cCode || !unsubChairCoLead) {
+      if (unsubChairCoLead) unsubChairCoLead();
+      subscribedChairCoLeadCode = cCode;
+      const cq = query(
+        collection(db, 'publicCoLeadBoards', cCode, 'coLeadUpdates'),
+        where('boardOwnerId', '==', currentUser.uid)
+      );
+      unsubChairCoLead = onSnapshot(
+        cq,
+        (snap) => {
+          const existingById = new Map((appState.coLeadBoard?.pendingUpdates || []).map((p) => [p.id, p]));
+          let changed = false;
+          const merged = [...(appState.coLeadBoard?.pendingUpdates || [])];
+          snap.docs.forEach((d) => {
+            const raw = d.data() || {};
+            const prev = existingById.get(d.id);
+            const nextItem = {
+              id: d.id,
+              activityId: appState.coLeadBoard?.focusedActivityId || '',
+              coLeadName: raw.coLeadName || 'Event Co-Lead',
+              itemKind: raw.itemKind || 'FIELD_NOTE',
+              targetItemId: raw.targetItemId || '',
+              summaryText: raw.summaryText || '',
+              proposedDone: Boolean(raw.proposedDone),
+              updatedAt: raw.updatedAt || '',
+              status: prev?.status || 'PENDING',
+            };
+            const idx = merged.findIndex((x) => x.id === d.id);
+            if (idx === -1) {
+              merged.unshift(nextItem);
+              changed = true;
+            } else if (
+              merged[idx].summaryText !== nextItem.summaryText ||
+              merged[idx].proposedDone !== nextItem.proposedDone
+            ) {
+              merged[idx] = { ...nextItem, status: merged[idx].status || 'PENDING' };
+              changed = true;
+            }
+          });
+          if (changed) {
+            appState.coLeadBoard = {
+              ...(appState.coLeadBoard || {}),
+              pendingUpdates: merged,
+            };
+            render();
+          }
+        },
+        () => {}
+      );
+    }
+  } else if (unsubChairCoLead) {
+    unsubChairCoLead();
+    unsubChairCoLead = null;
+    subscribedChairCoLeadCode = '';
+  }
 }
 
 async function initGuestJudgePortal(user) {
@@ -948,7 +1071,7 @@ async function initGuestJudgePortal(user) {
 }
 
 async function initFirebase() {
-  if (window.self !== window.top && !eventBoardParam && !volunteerBoardParam) {
+  if (window.self !== window.top && !eventBoardParam && !volunteerBoardParam && !coLeadBoardParam) {
     showBanner('Previewing inside an embedded frame — open in a full tab to use Google Sign-In.', true);
   }
   fetch('/api/maps-config')
@@ -974,15 +1097,20 @@ async function initFirebase() {
   if (volunteerBoardParam) {
     initPublicVolunteerBoardListener();
   }
+  if (coLeadBoardParam) {
+    initPublicCoLeadBoardListener();
+  }
 
   onAuthStateChanged(auth, async (user) => {
     if (unsubWorkspace) { unsubWorkspace(); unsubWorkspace = null; }
     if (unsubChairRoom) { unsubChairRoom(); unsubChairRoom = null; subscribedChairRoomCode = ''; }
     if (unsubChairVolClaims) { unsubChairVolClaims(); unsubChairVolClaims = null; subscribedChairVolCode = ''; }
     if (unsubChairUnitSubs) { unsubChairUnitSubs(); unsubChairUnitSubs = null; subscribedChairEventCode = ''; }
+    if (unsubChairCoLead) { unsubChairCoLead(); unsubChairCoLead = null; subscribedChairCoLeadCode = ''; }
     if (unsubGuestJudge) { unsubGuestJudge(); unsubGuestJudge = null; }
     if (unsubUnitMySubs) { unsubUnitMySubs(); unsubUnitMySubs = null; }
     if (unsubVolunteerMyClaims) { unsubVolunteerMyClaims(); unsubVolunteerMyClaims = null; }
+    if (unsubCoLeadMyUpdates) { unsubCoLeadMyUpdates(); unsubCoLeadMyUpdates = null; }
 
     currentUser = user;
     const authBtn = document.getElementById('authBtn');
@@ -995,6 +1123,7 @@ async function initFirebase() {
       guestMySubmissions = [];
       unitMySubmissions = [];
       volunteerMyClaims = [];
+      coLeadMyUpdates = [];
       render();
       return;
     }
@@ -1022,6 +1151,19 @@ async function initFirebase() {
       );
       unsubVolunteerMyClaims = onSnapshot(vq, (snap) => {
         volunteerMyClaims = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        render();
+      }, () => {});
+      render();
+      return;
+    }
+
+    if (coLeadBoardParam && /^[A-Z0-9]{8,16}$/.test(coLeadBoardParam)) {
+      const cq = query(
+        collection(db, 'publicCoLeadBoards', coLeadBoardParam, 'coLeadUpdates'),
+        where('submitterUid', '==', user.uid)
+      );
+      unsubCoLeadMyUpdates = onSnapshot(cq, (snap) => {
+        coLeadMyUpdates = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
         render();
       }, () => {});
       render();
@@ -1084,6 +1226,13 @@ async function initFirebase() {
                   shifts: parsed.volunteerShiftBoard?.shifts?.length ? parsed.volunteerShiftBoard.shifts : def.volunteerShiftBoard.shifts,
                   pendingClaims: Array.isArray(parsed.volunteerShiftBoard?.pendingClaims) ? parsed.volunteerShiftBoard.pendingClaims : [],
                 },
+                coLeadBoard: {
+                  ...def.coLeadBoard,
+                  ...(parsed.coLeadBoard || {}),
+                  pendingUpdates: Array.isArray(parsed.coLeadBoard?.pendingUpdates) ? parsed.coLeadBoard.pendingUpdates : [],
+                },
+                unitOutreachLogs: Array.isArray(parsed.unitOutreachLogs) ? parsed.unitOutreachLogs : [],
+                crossoverBridges: Array.isArray(parsed.crossoverBridges) ? parsed.crossoverBridges : [],
                 klondikeDerby: { ...def.klondikeDerby, ...(parsed.klondikeDerby || {}) },
                 cubSpringDerby: { ...def.cubSpringDerby, ...(parsed.cubSpringDerby || {}) },
                 unitBoardSubmissions: Array.isArray(parsed.unitBoardSubmissions) ? parsed.unitBoardSubmissions : [],
@@ -1189,6 +1338,18 @@ async function ensureSignedInAndSave(mutatorFn) {
         isOpen: true,
         updatedAt: new Date().toISOString(),
       }).catch(() => {});
+    }
+    const cCode = String(appState.coLeadBoard?.boardCode || '').trim().toUpperCase();
+    if (appState.coLeadBoard?.isOpen && /^[A-Z0-9]{8,16}$/.test(cCode)) {
+      const coDoc = buildPublicCoLeadBoardFirestoreDoc(
+        user.uid,
+        appState,
+        cCode,
+        appState.coLeadBoard.focusedActivityId,
+        appState.coLeadBoard.coLeadRoleLabel,
+        true
+      );
+      await setDoc(doc(db, 'publicCoLeadBoards', cCode), coDoc).catch(() => {});
     }
   } catch (err) {
     handleFirestoreError(err, 'write', wsPath);
@@ -2021,7 +2182,200 @@ function renderUnitLeaderEventBoard() {
   document.getElementById('ubSubmitAarBtn').onclick = () => submitUnitBoardItem('UNIT_AAR');
 }
 
+function renderCoLeadSharePortal() {
+  document.getElementById('navDock').style.display = 'none';
+  document.getElementById('gymTvBtn').style.display = 'none';
+  document.getElementById('csvBtn').style.display = 'none';
+  document.getElementById('heroEyebrow').textContent = `Frontier District • Scoped Single-Event Co-Lead Share Portal (Zero Youth PII)`;
+
+  const canvas = document.getElementById('mainCanvas');
+  if (!publicCoLeadLoaded) {
+    document.getElementById('heroTitle').textContent = `Loading Co-Lead Portal ${coLeadBoardParam}...`;
+    document.getElementById('kpiStrip').innerHTML = '';
+    canvas.innerHTML = `<div class="card"><div class="muted">Connecting to delegated Frontier District Co-Lead event plan...</div></div>`;
+    return;
+  }
+
+  if (!publicCoLeadDoc || !publicCoLeadDoc.isOpen) {
+    document.getElementById('heroTitle').textContent = `Co-Lead Portal ${coLeadBoardParam} Closed`;
+    document.getElementById('heroSub').textContent = 'This delegated single-event Co-Lead Share Portal is currently closed or not yet published.';
+    document.getElementById('kpiStrip').innerHTML = `
+      <div class="kpi"><div class="kpi-label">Portal Code</div><div class="kpi-val">${escapeHtml(coLeadBoardParam)}</div></div>
+      <div class="kpi"><div class="kpi-label">Status</div><div class="kpi-val">Closed</div></div>
+    `;
+    canvas.innerHTML = `
+      <div class="card">
+        <h3>Co-Lead Portal Not Active</h3>
+        <p class="muted">Ask Frontier District Activities Chair <strong>Chad Geist</strong> to open the Scoped Single-Event Co-Lead Share Link in Frontier District &rarr; 1. Plan &amp; Schedule.</p>
+      </div>
+    `;
+    return;
+  }
+
+  let plan = { checklist: [], runOfShow: [], advancementTags: [] };
+  try { plan = JSON.parse(publicCoLeadDoc.planJson || '{}') || plan; } catch { plan = { checklist: [], runOfShow: [], advancementTags: [] }; }
+  const checklist = Array.isArray(plan.checklist) ? plan.checklist : [];
+  const ros = Array.isArray(plan.runOfShow) ? plan.runOfShow : [];
+  const advTags = Array.isArray(plan.advancementTags) ? plan.advancementTags : [];
+
+  document.getElementById('heroTitle').textContent = publicCoLeadDoc.eventTitle || 'Delegated Frontier District Event';
+  document.getElementById('heroSub').textContent = `${publicCoLeadDoc.coLeadRoleLabel || 'Event Co-Lead'} • ${publicCoLeadDoc.eventDateLabel || 'Date TBA'} • ${publicCoLeadDoc.venueLabel || 'Frontier District'} • View immediately (sign in with Google to send updates to Chair's approval inbox)`;
+  document.getElementById('kpiStrip').innerHTML = `
+    <div class="kpi"><div class="kpi-label">Portal Code</div><div class="kpi-val">${escapeHtml(coLeadBoardParam)}</div></div>
+    <div class="kpi"><div class="kpi-label">Delegated Role</div><div class="kpi-val">${escapeHtml(publicCoLeadDoc.coLeadRoleLabel || 'Event Co-Lead')}</div></div>
+    <div class="kpi"><div class="kpi-label">Checklist</div><div class="kpi-val">${checklist.filter((c) => c.done).length}/${checklist.length}</div></div>
+    <div class="kpi"><div class="kpi-label">Run-of-Show</div><div class="kpi-val">${ros.filter((r) => r.done).length}/${ros.length}</div></div>
+    <div class="kpi"><div class="kpi-label">Your Proposals</div><div class="kpi-val">${coLeadMyUpdates.length}</div></div>
+  `;
+
+  canvas.innerHTML = `
+    <div class="grid-2">
+      <div class="card">
+        <div class="row-between">
+          <h3>Delegated Event Checklist (${checklist.length})</h3>
+          <span class="pill good">Scoped to 1 Event</span>
+        </div>
+        <p class="muted">Tap any task to propose marking it Done / Reopened in Activities Chair <strong>Chad Geist</strong>'s approval inbox (never touches budgets or other district events).</p>
+        <label class="muted">Your Co-Lead Display Name
+          <input id="clPortalName" maxlength="80" value="${escapeHtml(currentUser?.displayName || publicCoLeadDoc.coLeadRoleLabel || 'Event Co-Lead')}" placeholder="Your Name" />
+        </label>
+        <div style="display:grid;gap:8px;">
+          ${checklist.length ? checklist.map((ck) => `
+            <div class="subtile row-between" style="gap:8px;">
+              <span>${ck.done ? '✓' : '○'} <strong>${escapeHtml(ck.title)}</strong></span>
+              <button type="button" class="pill ${ck.done ? '' : 'good'}" data-cl-toggle-chk="${escapeHtml(ck.id)}" data-cl-title="${escapeHtml(ck.title)}" data-cl-next="${ck.done ? '0' : '1'}">${ck.done ? 'Propose Reopen' : 'Propose Done ✓'}</button>
+            </div>
+          `).join('') : `<div class="muted">No checklist items published on this event yet — propose a new task on the right.</div>`}
+        </div>
+
+        ${advTags.length ? `
+          <div class="subtile" style="margin-top:8px;">
+            <strong>Advancement &amp; Merit Badge Tie-Ins</strong>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
+              ${advTags.map((t) => `<span class="pill good">✓ ${escapeHtml(t)}</span>`).join('')}
+            </div>
+          </div>
+        ` : ''}
+      </div>
+
+      <div class="card">
+        <h3>Run-of-Show &amp; Propose Co-Lead Update</h3>
+        <div style="display:grid;gap:6px;">
+          ${ros.length ? ros.map((rb) => `
+            <div class="subtile row-between" style="gap:8px;">
+              <span><strong>${escapeHtml(rb.timeLabel || 'TBD')}</strong> — ${escapeHtml(rb.title)}${rb.ownerRole ? ` <span class="muted">(${escapeHtml(rb.ownerRole)})</span>` : ''}</span>
+              <button type="button" class="pill ${rb.done ? '' : 'good'}" data-cl-toggle-ros="${escapeHtml(rb.id)}" data-cl-title="${escapeHtml(`${rb.timeLabel || ''} ${rb.title}`.trim())}" data-cl-next="${rb.done ? '0' : '1'}">${rb.done ? 'Reopen' : 'Mark Done ✓'}</button>
+            </div>
+          `).join('') : `<div class="muted">Run-of-Show timeline not added yet.</div>`}
+        </div>
+
+        <div class="subtile" style="margin-top:8px;display:grid;gap:8px;">
+          <strong>Propose New Checklist Task or Field Note</strong>
+          <select id="clPortalKind">
+            <option value="NEW_TASK">➕ Propose New Checklist Task</option>
+            <option value="FIELD_NOTE">📝 Send Co-Lead Logistics / Status Note</option>
+          </select>
+          <input id="clPortalSummary" maxlength="240" placeholder="e.g. Confirmed 4 lane judges & spare dry graphite at Pit Table" />
+          <button type="button" class="primary" id="clSubmitProposalBtn">${currentUser ? '✓ Send Update to Chair Approval Inbox' : 'Sign in with Google & Send Update'}</button>
+        </div>
+
+        ${coLeadMyUpdates.length ? `
+          <div style="margin-top:10px;display:grid;gap:6px;">
+            <strong>Your Sent Co-Lead Updates (${coLeadMyUpdates.length})</strong>
+            ${coLeadMyUpdates.map((u) => `
+              <div class="subtile row-between">
+                <span><span class="pill">${escapeHtml(u.itemKind)}</span> ${escapeHtml(u.summaryText)}</span>
+                <button type="button" data-del-cl-upd="${escapeHtml(u.id)}">Withdraw</button>
+              </div>
+            `).join('')}
+          </div>
+        ` : ''}
+      </div>
+    </div>
+  `;
+
+  async function sendCoLeadProposal({ itemKind, targetItemId = '', summaryText, proposedDone = true }) {
+    if (!auth) return;
+    if (!auth.currentUser) {
+      try { await signInWithPopup(auth, new GoogleAuthProvider()); } catch { showBanner('Sign in with Google to send your Co-Lead update to the Event Chair.', true); return; }
+    }
+    const user = auth.currentUser;
+    if (!user || !publicCoLeadDoc?.isOpen) return;
+    const cleanSummary = String(summaryText || '').trim().slice(0, 240);
+    if (!cleanSummary) return;
+    const coLeadName = (document.getElementById('clPortalName')?.value.trim() || user.displayName || publicCoLeadDoc.coLeadRoleLabel || 'Event Co-Lead').slice(0, 80);
+    const slug = `${itemKind}-${targetItemId || cleanSummary.slice(0, 24)}`.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 64);
+    const updId = `${user.uid.slice(0, 16)}-${slug}-${Date.now().toString(36).slice(-4)}`.slice(0, 110);
+    try {
+      await setDoc(doc(db, 'publicCoLeadBoards', coLeadBoardParam, 'coLeadUpdates', updId), {
+        boardOwnerId: publicCoLeadDoc.ownerId,
+        submitterUid: user.uid,
+        coLeadName,
+        itemKind,
+        targetItemId: String(targetItemId || '').slice(0, 120),
+        summaryText: cleanSummary,
+        proposedDone: Boolean(proposedDone),
+        updatedAt: new Date().toISOString(),
+      });
+      const inp = document.getElementById('clPortalSummary');
+      if (inp && (itemKind === 'NEW_TASK' || itemKind === 'FIELD_NOTE')) inp.value = '';
+      showBanner(`Sent Co-Lead proposal ("${escapeHtml(cleanSummary)}") to Event Chair's approval inbox ✓`);
+    } catch (err) {
+      handleFirestoreError(err, 'write', `publicCoLeadBoards/${coLeadBoardParam}/coLeadUpdates/${updId}`);
+    }
+  }
+
+  document.getElementById('clSubmitProposalBtn').onclick = () => {
+    const itemKind = document.getElementById('clPortalKind')?.value === 'FIELD_NOTE' ? 'FIELD_NOTE' : 'NEW_TASK';
+    const summaryText = document.getElementById('clPortalSummary')?.value || '';
+    sendCoLeadProposal({ itemKind, targetItemId: '', summaryText, proposedDone: false });
+  };
+
+  canvas.querySelectorAll('[data-cl-toggle-chk]').forEach((btn) => {
+    btn.onclick = () => {
+      const targetItemId = btn.dataset.clToggleChk;
+      const nextDone = btn.dataset.clNext === '1';
+      const title = btn.dataset.clTitle || 'Checklist Task';
+      sendCoLeadProposal({
+        itemKind: 'CHECKLIST_TOGGLE',
+        targetItemId,
+        summaryText: `${nextDone ? 'Complete' : 'Reopen'}: ${title}`,
+        proposedDone: nextDone,
+      });
+    };
+  });
+
+  canvas.querySelectorAll('[data-cl-toggle-ros]').forEach((btn) => {
+    btn.onclick = () => {
+      const targetItemId = btn.dataset.clToggleRos;
+      const nextDone = btn.dataset.clNext === '1';
+      const title = btn.dataset.clTitle || 'Run-of-Show Block';
+      sendCoLeadProposal({
+        itemKind: 'ROS_DONE',
+        targetItemId,
+        summaryText: `${nextDone ? 'Completed' : 'Reopen'} ROS: ${title}`,
+        proposedDone: nextDone,
+      });
+    };
+  });
+
+  canvas.querySelectorAll('[data-del-cl-upd]').forEach((btn) => {
+    btn.onclick = async () => {
+      const uid = btn.dataset.delClUpd;
+      try {
+        await deleteDoc(doc(db, 'publicCoLeadBoards', coLeadBoardParam, 'coLeadUpdates', uid));
+      } catch (err) {
+        handleFirestoreError(err, 'delete', `publicCoLeadBoards/${coLeadBoardParam}/coLeadUpdates/${uid}`);
+      }
+    };
+  });
+}
+
 function render() {
+  if (coLeadBoardParam) {
+    renderCoLeadSharePortal();
+    return;
+  }
   if (volunteerBoardParam) {
     renderVolunteerShiftPortal();
     return;
@@ -3318,6 +3672,378 @@ function render() {
     );
   };
 
+  const openWorkspaceConfirm = ({ title, summary, confirmLabel, onConfirm }) => {
+    const wsDialog = document.getElementById('workspaceConfirmDialog');
+    document.getElementById('wsConfirmTitle').textContent = title;
+    document.getElementById('wsConfirmSummary').textContent = summary;
+    document.getElementById('wsConfirmBtn').textContent = confirmLabel;
+    document.getElementById('wsCancelTopBtn').onclick = () => wsDialog.close();
+    document.getElementById('wsCancelBtn').onclick = () => wsDialog.close();
+    document.getElementById('wsConfirmBtn').onclick = async () => {
+      wsDialog.close();
+      await onConfirm();
+    };
+    wsDialog.showModal();
+  };
+
+  const renderLeaderGuideDrawerHtml = (trackScope, drawerId, scopedActs = []) => {
+    const pool = scopedActs.length ? scopedActs : yrActs;
+    const selKey = `__fahV13GuideAct_${trackScope}`;
+    const chosenAct = pool.find((a) => a.id === window[selKey]) || pool[0] || null;
+    if (!chosenAct) {
+      return drawerHtml(
+        drawerId,
+        '📖 2-Page Unit Leader &amp; Parent Event Guide PDF Compiler',
+        `<span class="pill">2-Page PDF</span>`,
+        `<div class="muted">Add or sync an event first to compile a ready-to-send 2-page Unit Leader &amp; Parent Event Guide PDF (venue GPS, ER, packing list, Run-of-Show, advancement tags &amp; registration QR).</div>`
+      );
+    }
+    const defaultPacking = V700.defaultWebPackingListForTrack(chosenAct.track, Boolean(chosenAct.isOvernightEvent)).join('\n');
+    const packingVal = chosenAct.packingListNotes || defaultPacking;
+    const logisticsVal = chosenAct.checkInLogisticsNotes || '';
+
+    const body = `
+      <div class="row-between" style="flex-wrap:wrap;gap:8px;">
+        <div class="muted">Compiles a clean 2-page ready-to-email PDF packet with WGS84 GPS, Hospital ER, fee cutoffs, advancement value, packing checklist, Run-of-Show &amp; vector Registration / Live Board QR.</div>
+        ${pool.length > 1 ? `
+          <select data-v13-guide-act="${escapeHtml(trackScope)}" data-drawer="${escapeHtml(drawerId)}" style="max-width:270px;">
+            ${pool.map((a) => `<option value="${escapeHtml(a.id)}" ${a.id === chosenAct.id ? 'selected' : ''}>${escapeHtml(a.title)} (${escapeHtml(a.targetDate || 'Date TBA')})</option>`).join('')}
+          </select>
+        ` : ''}
+      </div>
+      <div class="grid-2">
+        <label class="muted">Scout &amp; Unit Packing Checklist (1 item per line)
+          <textarea rows="4" data-v13-packing-act="${escapeHtml(chosenAct.id)}" data-drawer="${escapeHtml(drawerId)}" placeholder="Water bottle, AHMR Parts A &amp; B...">${escapeHtml(packingVal)}</textarea>
+        </label>
+        <label class="muted">HQ Check-In, Parking &amp; Trailer Drop Notes (1 bullet per line)
+          <textarea rows="4" data-v13-logistics-act="${escapeHtml(chosenAct.id)}" data-drawer="${escapeHtml(drawerId)}" placeholder="Check in ONE adult leader at Frontier HQ Canopy with aggregate Youth + Adult counts (Zero Youth PII)...">${escapeHtml(logisticsVal)}</textarea>
+        </label>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="primary" data-v13-print-guide="${escapeHtml(chosenAct.id)}" data-drawer="${escapeHtml(drawerId)}">🖨️ Print / Save 2-Page Unit Leader &amp; Parent Guide PDF</button>
+      </div>
+    `;
+    return drawerHtml(
+      drawerId,
+      '📖 2-Page Unit Leader &amp; Parent Event Guide PDF Compiler',
+      `<span class="pill good">2-Page PDF + QR</span>`,
+      body
+    );
+  };
+
+  const renderAdvancementDrawerHtml = (trackScope, drawerId, scopedActs = []) => {
+    const pool = scopedActs.length ? scopedActs : yrActs;
+    const selKey = `__fahV13AdvAct_${trackScope}`;
+    const chosenAct = pool.find((a) => a.id === window[selKey]) || pool[0] || null;
+    const advContact = contacts.find((c) => c.id === 'frontier-advancement-chair') || {};
+    if (!chosenAct) {
+      return drawerHtml(
+        drawerId,
+        '🎖️ Advancement, Adventure &amp; Merit Badge Tagging (Dudley Edward Snyder)',
+        `<span class="pill">0 Tagged</span>`,
+        `<div class="muted">Add or sync an event first to tag Cub Scout Adventures, Scouts BSA Rank/Merit Badge requirements, or Day Camp range awards.</div>`
+      );
+    }
+    const activeTags = Array.isArray(chosenAct.advancementTags) ? chosenAct.advancementTags : [];
+    const presets = V700.ADVANCEMENT_PRESETS_BY_TRACK[chosenAct.track] || V700.ADVANCEMENT_PRESETS_BY_TRACK[trackScope] || V700.ADVANCEMENT_PRESETS_BY_TRACK.CUB_SCOUTS;
+    const allChips = Array.from(new Set([...presets, ...activeTags]));
+    const briefTxt = V700.buildWebAdvancementBrief(appState, trackScope);
+    const gmailUrl = V700.buildGmailComposeUrl({
+      to: advContact.email || '',
+      subject: `[Frontier District] ${yr} Advancement & Merit Badge Tie-Ins (${chosenAct.title})`,
+      body: briefTxt,
+    });
+
+    const body = `
+      <div class="row-between" style="flex-wrap:wrap;gap:8px;">
+        <div class="muted">Tag requirements fulfilled at <strong>${escapeHtml(chosenAct.title)}</strong> — automatically appears on the 2-Page Unit Leader Guide PDF, Roundtable Slide Deck &amp; brief for Advancement Chair <strong>Dudley Edward Snyder</strong>.</div>
+        ${pool.length > 1 ? `
+          <select data-v13-adv-act="${escapeHtml(trackScope)}" data-drawer="${escapeHtml(drawerId)}" style="max-width:270px;">
+            ${pool.map((a) => `<option value="${escapeHtml(a.id)}" ${a.id === chosenAct.id ? 'selected' : ''}>${escapeHtml(a.title)}</option>`).join('')}
+          </select>
+        ` : ''}
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        ${allChips.map((tag) => {
+          const on = activeTags.includes(tag);
+          return `<button type="button" class="pill ${on ? 'good' : ''}" data-v13-toggle-adv="${escapeHtml(tag)}" data-act-id="${escapeHtml(chosenAct.id)}" data-drawer="${escapeHtml(drawerId)}">${on ? '✓ ' : '+ '}${escapeHtml(tag)}</button>`;
+        }).join('')}
+      </div>
+      <div style="display:grid;grid-template-columns:1fr auto;gap:8px;">
+        <input id="v13CustomAdv_${escapeHtml(drawerId)}" maxlength="120" placeholder="Add custom Adventure, Rank, or Merit Badge requirement..." />
+        <button type="button" class="primary" data-v13-add-adv="${escapeHtml(drawerId)}" data-act-id="${escapeHtml(chosenAct.id)}">+ Add Requirement</button>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="btn-link primary" href="${escapeHtml(gmailUrl)}" target="_blank" rel="noopener noreferrer">✉️ Gmail Brief to Dudley Snyder</a>
+        <button type="button" data-v13-copy-adv="${escapeHtml(trackScope)}">📋 Copy Advancement Brief</button>
+      </div>
+    `;
+    return drawerHtml(
+      drawerId,
+      '🎖️ Advancement, Adventure &amp; Merit Badge Tagging (Dudley Edward Snyder)',
+      `<span class="pill ${activeTags.length ? 'good' : ''}">${activeTags.length} Tagged</span>`,
+      body
+    );
+  };
+
+  const renderCrossoverBridgeDrawerHtml = (drawerId, scopedActs = []) => {
+    const bridges = Array.isArray(appState.crossoverBridges) ? appState.crossoverBridges : [];
+    const totalWebelos = bridges.reduce((s, b) => s + (Number(b.estimatedWebelosYouth) || 0), 0);
+    const membContact = contacts.find((c) => c.id === 'frontier-membership-chair') || {};
+    const growthContact = contacts.find((c) => c.id === 'hmc-unit-growth') || {};
+    const toEmails = [membContact.email, growthContact.email].filter(Boolean).join(',');
+    const briefTxt = V700.buildWebCrossoverBridgeBrief(appState);
+    const gmailUrl = V700.buildGmailComposeUrl({
+      to: toEmails,
+      subject: `[Frontier District] ${yr} Webelos / Arrow of Light Crossover Camporee Pairings`,
+      body: briefTxt,
+    });
+    const actPool = scopedActs.length ? scopedActs : yrActs;
+
+    const body = `
+      <div class="muted">Pair visiting Cub Packs (Webelos / Arrow of Light Dens) with host Scouts BSA Troops for Fall First Aid Meet spectating, Klondike visits, or Spring Camporee — strictly aggregate unit/den counts (<strong>Zero Youth PII</strong>) for <strong>Elizabeth Jane Witters</strong> &amp; <strong>Sarah Sechrist (ext. 1221)</strong>.</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr 1.2fr;gap:8px;">
+        <input id="v13BrPack_${escapeHtml(drawerId)}" list="v13PacksList_${escapeHtml(drawerId)}" placeholder="Cub Pack (e.g. Pack 412)" />
+        <datalist id="v13PacksList_${escapeHtml(drawerId)}">${packsOnly.map((p) => `<option value="${escapeHtml(p.unitLabel)}"></option>`).join('')}</datalist>
+        <input id="v13BrTroop_${escapeHtml(drawerId)}" list="v13TroopsList_${escapeHtml(drawerId)}" placeholder="Host Troop (e.g. Troop 415)" />
+        <datalist id="v13TroopsList_${escapeHtml(drawerId)}">${troopsOnly.map((t) => `<option value="${escapeHtml(t.unitLabel)}"></option>`).join('')}</datalist>
+        <select id="v13BrAct_${escapeHtml(drawerId)}">
+          <option value="">District Outdoor Event / Camporee</option>
+          ${actPool.map((a) => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.title)}</option>`).join('')}
+        </select>
+      </div>
+      <div style="display:grid;grid-template-columns:0.6fr 0.7fr 0.7fr 1.4fr auto;gap:8px;align-items:end;">
+        <label class="muted">Dens<input id="v13BrDens_${escapeHtml(drawerId)}" type="number" min="1" max="20" value="1" /></label>
+        <label class="muted">Webelos/AOL<input id="v13BrYouth_${escapeHtml(drawerId)}" type="number" min="0" max="200" value="8" /></label>
+        <label class="muted">Adults<input id="v13BrAdults_${escapeHtml(drawerId)}" type="number" min="0" max="100" value="3" /></label>
+        <label class="muted">Hosting Note (e.g. Saturday Lunch &amp; Patrol Demo)<input id="v13BrNotes_${escapeHtml(drawerId)}" placeholder="Hosting plan (Zero Youth PII)" /></label>
+        <button type="button" class="primary" data-v13-add-bridge="${escapeHtml(drawerId)}">+ Pair Units</button>
+      </div>
+      ${bridges.length === 0 ? `<div class="muted">No Pack-to-Troop crossover camporee pairings logged yet.</div>` : `
+        <div style="display:grid;gap:6px;">
+          ${bridges.map((b) => {
+            const evTitle = (appState.activities || []).find((a) => a.id === b.activityId)?.title || 'District Event';
+            const cls = b.status === 'ATTENDED' || b.status === 'CONFIRMED' ? 'good' : 'warn';
+            return `
+              <div class="subtile row-between" style="flex-wrap:wrap;gap:8px;">
+                <div>
+                  <strong>${escapeHtml(b.packLabel)} &rarr; Hosted by ${escapeHtml(b.hostTroopLabel)}</strong> <span class="muted">@ ${escapeHtml(evTitle)}</span>
+                  <div class="muted">${Number(b.denCount) || 1} Den(s) • ${Number(b.estimatedWebelosYouth) || 0} Webelos/AOL • ${Number(b.estimatedAdults) || 0} Adults${b.campingNotes ? ` • ${escapeHtml(b.campingNotes)}` : ''}</div>
+                </div>
+                <div style="display:flex;gap:6px;align-items:center;">
+                  <button type="button" class="pill ${cls}" data-v13-cycle-bridge="${escapeHtml(b.id)}" data-drawer="${escapeHtml(drawerId)}">${escapeHtml(b.status || 'PAIRED')} ↻</button>
+                  <button type="button" data-v13-del-bridge="${escapeHtml(b.id)}" data-drawer="${escapeHtml(drawerId)}">✕</button>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="btn-link primary" href="${escapeHtml(gmailUrl)}" target="_blank" rel="noopener noreferrer">✉️ Gmail Membership Crossover Brief (ext. 1221)</a>
+        <button type="button" data-v13-copy-bridge="1">📋 Copy Crossover Brief</button>
+      </div>
+    `;
+    return drawerHtml(
+      drawerId,
+      '🌉 Webelos / Arrow of Light Crossover Camporee Bridge (ext. 1221)',
+      `<span class="pill ${bridges.length ? 'good' : ''}">${bridges.length} Pairing(s)${totalWebelos ? ` • ${totalWebelos} AOL` : ''}</span>`,
+      body
+    );
+  };
+
+  const renderCoLeadPortalDrawerHtml = (drawerId, scopedActs = []) => {
+    const cl = appState.coLeadBoard || { boardCode: '', focusedActivityId: '', coLeadRoleLabel: 'Event Co-Lead', isOpen: false, pendingUpdates: [] };
+    const pool = scopedActs.length ? scopedActs : (appState.activities || []);
+    const focusId = cl.focusedActivityId || pool[0]?.id || '';
+    const portalUrl = cl.boardCode ? `${baseOrigin}/?coLeadBoard=${encodeURIComponent(cl.boardCode)}` : '';
+    const pendingList = (cl.pendingUpdates || []).filter((p) => (p.status || 'PENDING') === 'PENDING');
+
+    const body = `
+      <div class="muted">Delegate <strong>one specific event's</strong> non-PII checklist &amp; Run-of-Show to a trusted Support Team Event Co-Lead (<code>?coLeadBoard=CODE</code>) without exposing district-wide budgets or other events. Co-Lead checkoffs land in your approval inbox below.</div>
+      <div style="display:grid;grid-template-columns:1.2fr 1fr auto;gap:8px;align-items:center;">
+        <select id="v13CoLeadActSel">
+          ${pool.length ? pool.map((a) => `<option value="${escapeHtml(a.id)}" ${a.id === focusId ? 'selected' : ''}>${escapeHtml(a.title)} (${escapeHtml(a.targetDate || 'Date TBA')})</option>`).join('') : `<option value="">Add an event first</option>`}
+        </select>
+        <input id="v13CoLeadRoleInp" maxlength="120" value="${escapeHtml(cl.coLeadRoleLabel || 'Event Co-Lead')}" placeholder="Delegated Role (e.g. Pinewood Derby Co-Lead)" />
+        <button type="button" class="primary" id="v13PublishCoLeadBtn" ${pool.length ? '' : 'disabled'}>${cl.isOpen && cl.boardCode ? `Refresh Portal (${escapeHtml(cl.boardCode)})` : 'Open Co-Lead Share Link'}</button>
+      </div>
+      ${cl.boardCode ? `
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <span class="pill ${cl.isOpen ? 'good' : 'warn'}">${cl.isOpen ? `ACTIVE • ${escapeHtml(cl.boardCode)}` : `CLOSED • ${escapeHtml(cl.boardCode)}`}</span>
+          <button type="button" id="v13CopyCoLeadBtn">📋 Copy Co-Lead Link</button>
+          ${cl.isOpen ? `<a class="btn-link" href="${escapeHtml(portalUrl)}" target="_blank" rel="noopener noreferrer">Open Co-Lead Portal</a>` : ''}
+          ${cl.isOpen ? `<button type="button" id="v13CloseCoLeadBtn">Lock Portal</button>` : ''}
+        </div>
+      ` : ''}
+      <div class="subtile" style="display:grid;gap:8px;">
+        <div class="row-between">
+          <strong>Chair Approval Inbox (${pendingList.length} Pending Proposal${pendingList.length === 1 ? '' : 's'})</strong>
+          <span class="muted">Synced with Pixel &amp; Pixel Watch 4</span>
+        </div>
+        ${pendingList.length === 0 ? `<div class="muted">No pending Co-Lead updates awaiting your approval.</div>` : pendingList.map((p) => `
+          <div class="row-between" style="flex-wrap:wrap;gap:8px;padding:6px 8px;border-radius:8px;background:rgba(255,255,255,0.03);">
+            <div>
+              <strong>${escapeHtml(p.coLeadName || 'Event Co-Lead')}</strong> • <span class="pill">${escapeHtml(p.itemKind)}</span>
+              <div>${escapeHtml(p.summaryText)}</div>
+            </div>
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="emerald" data-v13-approve-cl="${escapeHtml(p.id)}" data-drawer="${escapeHtml(drawerId)}">✓ Approve &amp; Apply</button>
+              <button type="button" data-v13-dismiss-cl="${escapeHtml(p.id)}" data-drawer="${escapeHtml(drawerId)}">Dismiss</button>
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    `;
+    return drawerHtml(
+      drawerId,
+      '🤝 Scoped Single-Event Co-Lead Share Portal &amp; Approval Inbox',
+      `<span class="pill ${pendingList.length ? 'warn' : cl.isOpen ? 'good' : ''}">${pendingList.length ? `${pendingList.length} Pending` : cl.isOpen && cl.boardCode ? `OPEN • ${escapeHtml(cl.boardCode)}` : 'Ready'}</span>`,
+      body
+    );
+  };
+
+  const renderUnitOutreachDrawerHtml = (drawerId) => {
+    const radar = V700.computeWebUnitOutreachRadar(appState);
+    const reachedCount = radar.filter((r) => !r.needsPersonalInvite).length;
+    const needsCount = radar.filter((r) => r.needsPersonalInvite).length;
+    const commishContact = contacts.find((c) => c.id === 'district-commissioner') || {};
+    const briefTxt = V700.buildWebCommissionerOutreachBrief(appState);
+    const gmailUrl = V700.buildGmailComposeUrl({
+      to: commishContact.email || '',
+      subject: `[Frontier District] Roundtable Check-In & 30-Day Unit Outreach Pulse`,
+      body: briefTxt,
+    });
+
+    const body = `
+      <div class="row-between" style="flex-wrap:wrap;gap:8px;">
+        <div class="muted">1-tap 2nd-Wednesday Roundtable unit check-ins &amp; 30-day outreach gap radar for District Commissioner <strong>Andrew Rimby</strong> (also controllable from your <strong>Pixel Watch 4</strong> wrist deck!).</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <a class="btn-link primary" href="${escapeHtml(gmailUrl)}" target="_blank" rel="noopener noreferrer">✉️ Gmail Pulse to Andrew Rimby</a>
+          <button type="button" id="v13CopyOutreachBtn">📋 Copy Commissioner Brief</button>
+        </div>
+      </div>
+      ${radar.length === 0 ? `<div class="muted">Add Frontier Cub Packs or Scouts BSA Troops in 1. Plan &amp; Schedule (or import a Council CSV) to track Roundtable check-ins &amp; 30-day outreach gaps.</div>` : `
+        <div style="display:grid;gap:6px;">
+          ${radar.map((r) => `
+            <div class="subtile row-between" style="flex-wrap:wrap;gap:8px;">
+              <div>
+                <strong>${escapeHtml(r.unitLabel)}</strong>
+                <span class="muted"> • ${r.lastTouchDate ? `Last touch: ${escapeHtml(r.lastTouchDate)} (${r.daysSinceTouch ?? 0}d ago)` : 'No touchpoint logged yet'}</span>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                <span class="pill ${r.needsPersonalInvite ? 'warn' : 'good'}">${r.needsPersonalInvite ? 'Needs Invite' : 'Connected ✓'}</span>
+                <button type="button" class="emerald" data-v13-touch-unit="${escapeHtml(r.unitLabel)}" data-outcome="CHECKED_IN_RT" data-drawer="${escapeHtml(drawerId)}">✓ RT Check-In</button>
+                <button type="button" data-v13-touch-unit="${escapeHtml(r.unitLabel)}" data-outcome="VERBAL_COMMIT" data-drawer="${escapeHtml(drawerId)}">🤝 Commit</button>
+                <button type="button" data-v13-touch-unit="${escapeHtml(r.unitLabel)}" data-outcome="LEFT_FLYER" data-drawer="${escapeHtml(drawerId)}">📄 Guide Sent</button>
+                <button type="button" data-v13-touch-unit="${escapeHtml(r.unitLabel)}" data-outcome="NEEDS_FOLLOWUP" data-drawer="${escapeHtml(drawerId)}">🔔 Follow-Up</button>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      `}
+    `;
+    return drawerHtml(
+      drawerId,
+      '📣 Unit Outreach Touchpoint &amp; Roundtable Check-In Radar (Andrew Rimby)',
+      `<span class="pill ${needsCount === 0 && radar.length ? 'good' : needsCount ? 'warn' : ''}">${reachedCount}/${radar.length} Reached (30d)</span>`,
+      body
+    );
+  };
+
+  const renderSlidesDeckDrawerHtml = (drawerId) => {
+    const slides = V700.buildWebWidescreenSlideSpecs(appState, rt);
+    const lastSlidesUrl = window.__fahLastSlidesUrl || '';
+    const gSvg = V700.getGoogleGButtonSvg();
+
+    const body = `
+      <div class="row-between" style="flex-wrap:wrap;gap:8px;">
+        <div class="muted">Generates a 4-slide 16:9 widescreen presentation covering your ${yr} Schedule, Advancement Value, Commissioner Outreach / Webelos Crossover, and Support Team QR Portals directly in <strong>Google Slides</strong> or as a printable 16:9 PDF deck.</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <button type="button" id="v13CreateGoogleSlidesBtn" class="gsi-material-button" style="display:inline-flex;align-items:center;gap:8px;padding:8px 14px;border-radius:10px;border:1px solid #3c5a67;background:#0c222b;color:#f1f8fa;font-weight:700;cursor:pointer;">
+            ${gSvg}<span>Export 4-Slide Deck to Google Slides</span>
+          </button>
+          <button type="button" class="primary" id="v13PrintSlideDeckBtn">🖨️ Print / Save 16:9 Widescreen PDF</button>
+          ${lastSlidesUrl ? `<a class="btn-link primary" href="${escapeHtml(lastSlidesUrl)}" target="_blank" rel="noopener noreferrer">Open Google Slides</a>` : ''}
+        </div>
+      </div>
+      <div id="slidesResultNotice" class="alert-banner" role="alert" style="display:none;"></div>
+      <div class="grid-2">
+        ${slides.map((sl) => `
+          <div class="subtile">
+            <div class="eyebrow">Slide ${sl.slideNumber} • ${escapeHtml(sl.eyebrow)}</div>
+            <strong>${escapeHtml(sl.title)}</strong>
+            <ul style="margin:6px 0 0;padding-left:18px;font-size:12.5px;" class="muted">
+              ${sl.bullets.slice(0, 4).map((b) => `<li>${escapeHtml(b)}</li>`).join('')}
+            </ul>
+          </div>
+        `).join('')}
+      </div>
+    `;
+    return drawerHtml(
+      drawerId,
+      '📽️ 1-Click Google Slides &amp; 16:9 Widescreen Roundtable Deck Exporter',
+      `<span class="pill good">Google Slides + 16:9 PDF</span>`,
+      body
+    );
+  };
+
+  const renderVolunteerThankYouDrawerHtml = (drawerId, scopedActs = []) => {
+    const pool = scopedActs.length ? scopedActs : yrActs;
+    const selKey = `__fahV13ThanksAct_${drawerId}`;
+    const chosenAct = pool.find((a) => a.id === window[selKey]) || pool[0] || null;
+    const drafts = V700.buildWebVolunteerThankYouDrafts(appState, chosenAct);
+    const allEmails = Array.from(new Set(drafts.map((d) => d.email.trim()).filter((e) => e.includes('@'))));
+    const totalHrs = drafts.reduce((s, d) => s + (Number(d.serviceHours) || 0), 0);
+    const bccAllUrl = allEmails.length
+      ? `https://mail.google.com/mail/?view=cm&fs=1&bcc=${encodeURIComponent(allEmails.join(','))}&su=${encodeURIComponent(`Thank You Frontier District Activities Support Team!`)}&body=${encodeURIComponent(`Thank you to our entire Frontier District Activities Support Team (${drafts.length} volunteers • ${totalHrs} logged service hours) for serving Frontier District Scouts!\n\nYours in Scouting,\n${appState.profile?.name || 'Chad D. Geist'}\nFrontier District Activities Lead`)}`
+      : '';
+
+    const body = `
+      <div class="row-between" style="flex-wrap:wrap;gap:8px;">
+        <div class="muted">1-click personalized post-event volunteer appreciation drafts including each Support Team Scouter's role and official logged service hours.</div>
+        ${pool.length > 0 ? `
+          <select data-v13-thanks-act="${escapeHtml(drawerId)}" style="max-width:270px;">
+            <option value="">All ${yr} Frontier District Events</option>
+            ${pool.map((a) => `<option value="${escapeHtml(a.id)}" ${a.id === chosenAct?.id ? 'selected' : ''}>${escapeHtml(a.title)}</option>`).join('')}
+          </select>
+        ` : ''}
+      </div>
+      ${drafts.length === 0 ? `<div class="muted">Confirm Support Team volunteers or log volunteer service hours (+1 Event / +4h) in 1. Plan &amp; Schedule to generate personalized thank-you dispatches.</div>` : `
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          ${bccAllUrl ? `<a class="btn-link primary" href="${escapeHtml(bccAllUrl)}" target="_blank" rel="noopener noreferrer">✉️ BCC Group Thank-You (${allEmails.length})</a>` : ''}
+          <button type="button" data-v13-copy-all-thanks="${escapeHtml(drawerId)}">📋 Copy All ${drafts.length} Personalized Letters</button>
+        </div>
+        <div style="display:grid;gap:6px;">
+          ${drafts.map((d) => {
+            const indivGmail = V700.buildGmailComposeUrl({ to: d.email, subject: d.subject, body: d.body });
+            const smsHref = d.phone
+              ? `sms:${encodeURIComponent(String(d.phone).replace(/[^\d+]/g, ''))}?body=${encodeURIComponent(`Hi ${d.volunteerName} — thank you for serving as ${d.roleTitle} (${d.serviceHours}h logged) for Frontier District Scouts! — ${appState.profile?.name || 'Chad Geist'}`)}`
+              : '';
+            return `
+              <div class="subtile row-between" style="flex-wrap:wrap;gap:8px;">
+                <div>
+                  <strong>${escapeHtml(d.volunteerName)}</strong> — ${escapeHtml(d.roleTitle)}
+                  <div class="muted">Logged Service: <strong>${d.serviceHours}h</strong> across ${d.eventsServedCount} event(s)${d.email ? ` • ${escapeHtml(d.email)}` : ''}</div>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <a class="btn-link primary" href="${escapeHtml(indivGmail)}" target="_blank" rel="noopener noreferrer">✉️ Personalized Gmail</a>
+                  ${smsHref ? `<a class="btn-link" href="${escapeHtml(smsHref)}">💬 SMS</a>` : ''}
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `}
+    `;
+    return drawerHtml(
+      drawerId,
+      '💌 Post-Event Volunteer Thank-You &amp; Logged Hours Batch Dispatcher',
+      `<span class="pill ${drafts.length ? 'good' : ''}">${drafts.length} Volunteer(s) • ${totalHrs}h</span>`,
+      body
+    );
+  };
+
   // =========================================================================
   // 1. CUB SCOUTS (PACKS) WORKSPACE
   // =========================================================================
@@ -3435,6 +4161,9 @@ function render() {
     if (activeStage === 'PLAN') {
       cubStageHtml = `
         ${drawerHtml('cub-plan-events', `📅 ${yr} Cub Events, Budget Simulator &amp; Frontier Packs Roster`, `<span class="pill good">${cubActs.length} Events • ${packsOnly.length} Packs</span>`, cubPlanEventsBody)}
+        ${renderLeaderGuideDrawerHtml('CUB_SCOUTS', 'cub-v13-guide', cubActs)}
+        ${renderAdvancementDrawerHtml('CUB_SCOUTS', 'cub-v13-adv', cubActs)}
+        ${renderCrossoverBridgeDrawerHtml('cub-v13-crossover', cubActs)}
         ${renderCommissaryDrawerHtml('CUB_SCOUTS', 'cub-commissary', cubActs)}
       `;
     } else if (activeStage === 'SAFETY') {
@@ -3588,6 +4317,9 @@ function render() {
     if (activeStage === 'PLAN') {
       bsaStageHtml = `
         ${drawerHtml('bsa-plan-events', `📅 ${yr} Troop Events, Budget Simulator &amp; Troops Roster`, `<span class="pill good">${bsaActs.length} Events • ${troopsOnly.length} Troops</span>`, bsaPlanEventsBody)}
+        ${renderLeaderGuideDrawerHtml('SCOUTS_BSA', 'bsa-v13-guide', bsaActs)}
+        ${renderAdvancementDrawerHtml('SCOUTS_BSA', 'bsa-v13-adv', bsaActs)}
+        ${renderCrossoverBridgeDrawerHtml('bsa-v13-crossover', bsaActs)}
         ${renderCommissaryDrawerHtml('SCOUTS_BSA', 'bsa-commissary', bsaActs)}
       `;
     } else if (activeStage === 'SAFETY') {
@@ -3706,6 +4438,8 @@ function render() {
     if (activeStage === 'PLAN') {
       campStageHtml = `
         ${drawerHtml('camp-plan-events', `📅 ${yr} Day Camp Schedule &amp; Supplemental Station Staffing`, `<span class="pill good">${filledRoles}/${neededRoles} Filled</span>`, campPlanBody)}
+        ${renderLeaderGuideDrawerHtml('DAY_CAMP', 'camp-v13-guide', dayCampActs)}
+        ${renderAdvancementDrawerHtml('DAY_CAMP', 'camp-v13-adv', dayCampActs)}
         ${drawerHtml('camp-hosp', '🧊 Camp Hospitality, 5-Gal Water Igloo &amp; Allergy Calculator', `<span class="pill good">${hospPlan.waterGallons} gal • $${hospPlan.estimatedCostUsd.toFixed(2)}</span>`, hospDrawerBody)}
         ${renderCommissaryDrawerHtml('DAY_CAMP', 'camp-commissary', dayCampActs)}
       `;
@@ -4210,8 +4944,11 @@ function render() {
     let stageHtml = '';
     if (curStage === 'PLAN') {
       stageHtml = `
-        <div class="org-section-label">1. Plan &amp; Schedule — Committee Directory, Roundtable, Support Team &amp; Calendar Routing</div>
+        <div class="org-section-label">1. Plan &amp; Schedule — Committee Directory, Roundtable, Slides, Co-Lead Portal &amp; Outreach</div>
         ${drawerHtml('dist-plan-committee', '🧭 Frontier District Key 3, Committee Chairs &amp; 2nd-Wednesday Roundtable', `<span class="pill good">${frontierCommitteeContacts.length} Chairs • RT ${rt.daysUntil === 0 ? 'TONIGHT' : `in ${rt.daysUntil}d`}</span>`, committeeAndRtBody)}
+        ${renderUnitOutreachDrawerHtml('dist-v13-outreach')}
+        ${renderSlidesDeckDrawerHtml('dist-v13-slides')}
+        ${renderCoLeadPortalDrawerHtml('dist-v13-colead', yrActs)}
         ${drawerHtml('dist-vol', '🙋 Volunteer Self-Signup QR &amp; Ad-Hoc Activities Support Team', `<span class="pill good">${confirmedTeam} Confirmed • ${volClaims.filter((c) => !c.approvedIntoTeam).length} Pending</span>`, volTeamBody)}
         ${calRoutingDrawerHtml}
         ${alertsDrawerHtml}
@@ -4220,7 +4957,7 @@ function render() {
     } else if (curStage === 'SAFETY') {
       stageHtml = `
         <div class="org-section-label">2. Safety &amp; Setup — Venues, SAFE &amp; Range Ratios, Laminated EAP &amp; Station QR Placards</div>
-        ${renderNwsWeatherDrawerHtml('FRONTIER_DISTRICT', yrActs, 'dist-nws-wx')}
+        ${renderNwsWeatherDrawerHtml('FRONTIER_DISTRICT', 'dist-nws-wx', yrActs)}
         ${drawerHtml('dist-venues', '🛰 Frontier District Venues, Tactical Grid, WGS84 GPS &amp; ER Routes', `<span class="pill">${venues.length} Venues</span>`, venuesBody)}
         ${renderSafeAndRangeDrawerHtml('FRONTIER_DISTRICT', 'dist-w3-safe', yrActs)}
         ${renderStationPlacardsDrawerHtml('dist-placards', yrActs, 'ROTATIONS')}
@@ -4236,7 +4973,8 @@ function render() {
       `;
     } else {
       stageHtml = `
-        <div class="org-section-label">4. Closeout &amp; Restock — Gear Loans, Tote Calibration, Supply Burn, Lost &amp; Found &amp; Fieldhouse</div>
+        <div class="org-section-label">4. Closeout &amp; Restock — Volunteer Thank-Yous, Gear Loans, Tote Calibration, Burn &amp; Lost/Found</div>
+        ${renderVolunteerThankYouDrawerHtml('dist-v13-thanks', yrActs)}
         ${drawerHtml('dist-loans', '🧰 District Track &amp; Gear Loan Sign-Out Tracker (Track, Timer, Scale &amp; Totes)', `<span class="pill ${activeLoansCount ? 'warn' : 'good'}">${activeLoansCount} Out on Loan</span>`, gearLoansBody)}
         ${renderGearToteCalibrationDrawerHtml('dist-w3-totes')}
         ${renderSupplyBurnDrawerHtml('dist-w4-burn', yrActs)}
@@ -4823,6 +5561,7 @@ function render() {
         <div class="org-section-label">4. Closeout &amp; Restock — Scout Shop Procurement (ext. 1210), Supply Burn, Sheets/.fahbackup &amp; Master Binder</div>
         ${drawerHtml('hmc-proc', '🏅 Scout Shop Procurement (ext. 1210) &amp; Accounting Closeout Ledger (ext. 1212)', `<span class="pill good">$${totalReceipts.toFixed(2)} Receipts</span>`, procLedgerBody)}
         ${renderSupplyBurnDrawerHtml('hmc-w4-burn', yrActs)}
+        ${renderVolunteerThankYouDrawerHtml('hmc-v13-thanks', yrActs)}
         ${sheetsBackupDrawerHtml}
         ${drawerHtml('hmc-binder', '📑 5-Section Master Council Binder Publisher (Google Docs / Drive &amp; PDF)', `<span class="pill good">Google Docs + PDF</span>`, binderBody)}
       `;
@@ -4834,20 +5573,6 @@ function render() {
         ${stageHtml}
       </div>
     `;
-
-    const openWorkspaceConfirm = ({ title, summary, confirmLabel, onConfirm }) => {
-      const wsDialog = document.getElementById('workspaceConfirmDialog');
-      document.getElementById('wsConfirmTitle').textContent = title;
-      document.getElementById('wsConfirmSummary').textContent = summary;
-      document.getElementById('wsConfirmBtn').textContent = confirmLabel;
-      document.getElementById('wsCancelTopBtn').onclick = () => wsDialog.close();
-      document.getElementById('wsCancelBtn').onclick = () => wsDialog.close();
-      document.getElementById('wsConfirmBtn').onclick = async () => {
-        wsDialog.close();
-        await onConfirm();
-      };
-      wsDialog.showModal();
-    };
 
     const setSheetsBackupNotice = (htmlOrText, isHtml = false) => {
       const el = document.getElementById('sheetsBackupNotice');
@@ -4948,7 +5673,7 @@ function render() {
     const dlFahBtn = document.getElementById('downloadFahBackupBtn');
     if (dlFahBtn) {
       dlFahBtn.onclick = () => {
-        const json = V700.encodeWebFahBackupBundle(appState, '12.1.0');
+        const json = V700.encodeWebFahBackupBundle(appState, '13.0.0');
         const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
@@ -4971,7 +5696,7 @@ function render() {
           onConfirm: async () => {
             setSheetsBackupNotice('Uploading .fahbackup snapshot to Google Drive...');
             try {
-              const bundle = V700.encodeWebFahBackupBundle(appState, '12.1.0');
+              const bundle = V700.encodeWebFahBackupBundle(appState, '13.0.0');
               const uploaded = await V700.uploadFahBackupToGoogleDrive(mapsServerConfig?.googleClientId || '', fileName, bundle);
               setSheetsBackupNotice(
                 uploaded?.webViewLink
@@ -7565,6 +8290,351 @@ function render() {
       }
     };
   });
+
+  // =========================================================================
+  // v13.0.0: 2-Page Leader Guides, Advancement Tie-Ins, Co-Lead Share Portal,
+  // Unit Outreach Radar, Webelos/AOL Crossover Bridge, Google Slides Deck &
+  // Post-Event Volunteer Thank-You Batch Dispatcher
+  // =========================================================================
+  canvas.querySelectorAll('[data-v13-guide-act]').forEach((sel) => {
+    sel.onchange = () => {
+      window[`__fahV13GuideAct_${sel.dataset.v13GuideAct}`] = sel.value;
+      if (sel.dataset.drawer) openDrawers.add(sel.dataset.drawer);
+      render();
+    };
+  });
+
+  canvas.querySelectorAll('[data-v13-packing-act]').forEach((ta) => {
+    ta.onchange = () => {
+      const actId = ta.dataset.v13PackingAct;
+      if (ta.dataset.drawer) openDrawers.add(ta.dataset.drawer);
+      ensureSignedInAndSave((st) => {
+        const act = (st.activities || []).find((a) => a.id === actId);
+        if (act) act.packingListNotes = ta.value;
+      });
+    };
+  });
+
+  canvas.querySelectorAll('[data-v13-logistics-act]').forEach((ta) => {
+    ta.onchange = () => {
+      const actId = ta.dataset.v13LogisticsAct;
+      if (ta.dataset.drawer) openDrawers.add(ta.dataset.drawer);
+      ensureSignedInAndSave((st) => {
+        const act = (st.activities || []).find((a) => a.id === actId);
+        if (act) act.checkInLogisticsNotes = ta.value;
+      });
+    };
+  });
+
+  canvas.querySelectorAll('[data-v13-print-guide]').forEach((btn) => {
+    btn.onclick = () => {
+      const actId = btn.dataset.v13PrintGuide;
+      if (btn.dataset.drawer) openDrawers.add(btn.dataset.drawer);
+      const act = (appState.activities || []).find((a) => a.id === actId) || null;
+      const html = V700.buildWebLeaderGuidePrintHtml(appState, act, window.location.origin);
+      const win = window.open('', '_blank', 'width=900,height=980');
+      if (win) {
+        win.document.open();
+        win.document.write(html);
+        win.document.close();
+        win.focus();
+        setTimeout(() => win.print(), 240);
+      } else {
+        showBanner('Allow popups to print or save the 2-Page Unit Leader & Parent Event Guide PDF.', true);
+      }
+    };
+  });
+
+  canvas.querySelectorAll('[data-v13-adv-act]').forEach((sel) => {
+    sel.onchange = () => {
+      window[`__fahV13AdvAct_${sel.dataset.v13AdvAct}`] = sel.value;
+      if (sel.dataset.drawer) openDrawers.add(sel.dataset.drawer);
+      render();
+    };
+  });
+
+  canvas.querySelectorAll('[data-v13-toggle-adv]').forEach((btn) => {
+    btn.onclick = () => {
+      const tag = btn.dataset.v13ToggleAdv;
+      const actId = btn.dataset.actId;
+      if (btn.dataset.drawer) openDrawers.add(btn.dataset.drawer);
+      ensureSignedInAndSave((st) => {
+        const act = (st.activities || []).find((a) => a.id === actId);
+        if (!act) return;
+        const set = new Set(Array.isArray(act.advancementTags) ? act.advancementTags : []);
+        if (set.has(tag)) set.delete(tag);
+        else set.add(tag);
+        act.advancementTags = Array.from(set);
+      });
+    };
+  });
+
+  canvas.querySelectorAll('[data-v13-add-adv]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.dataset.v13AddAdv;
+      const actId = btn.dataset.actId;
+      const raw = document.getElementById(`v13CustomAdv_${dId}`)?.value.trim();
+      if (!raw) return;
+      openDrawers.add(dId);
+      ensureSignedInAndSave((st) => {
+        const act = (st.activities || []).find((a) => a.id === actId);
+        if (!act) return;
+        const list = Array.isArray(act.advancementTags) ? act.advancementTags : [];
+        if (!list.includes(raw)) act.advancementTags = [...list, raw.slice(0, 120)];
+      });
+    };
+  });
+
+  canvas.querySelectorAll('[data-v13-copy-adv]').forEach((btn) => {
+    btn.onclick = async () => {
+      const txt = V700.buildWebAdvancementBrief(appState, btn.dataset.v13CopyAdv || null);
+      await navigator.clipboard.writeText(txt).catch(() => {});
+      showBanner('Copied Advancement & Merit Badge Tie-In Brief for Dudley Edward Snyder ✓');
+    };
+  });
+
+  canvas.querySelectorAll('[data-v13-add-bridge]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.dataset.v13AddBridge;
+      const packRaw = document.getElementById(`v13BrPack_${dId}`)?.value.trim();
+      const troopRaw = document.getElementById(`v13BrTroop_${dId}`)?.value.trim();
+      if (!packRaw || !troopRaw) return;
+      const packLabel = /^pack\b/i.test(packRaw) ? packRaw : `Pack ${packRaw}`;
+      const hostTroopLabel = /^troop\b/i.test(troopRaw) ? troopRaw : `Troop ${troopRaw}`;
+      const activityId = document.getElementById(`v13BrAct_${dId}`)?.value || '';
+      const denCount = Math.min(20, Math.max(1, Number(document.getElementById(`v13BrDens_${dId}`)?.value) || 1));
+      const estimatedWebelosYouth = Math.min(200, Math.max(0, Number(document.getElementById(`v13BrYouth_${dId}`)?.value) || 0));
+      const estimatedAdults = Math.min(100, Math.max(0, Number(document.getElementById(`v13BrAdults_${dId}`)?.value) || 0));
+      const campingNotes = (document.getElementById(`v13BrNotes_${dId}`)?.value || '').trim().slice(0, 200);
+      openDrawers.add(dId);
+      ensureSignedInAndSave((st) => {
+        st.crossoverBridges = Array.isArray(st.crossoverBridges) ? st.crossoverBridges : [];
+        st.crossoverBridges.unshift({
+          id: `xbr-${Date.now()}`,
+          activityId,
+          packLabel,
+          hostTroopLabel,
+          denCount,
+          estimatedWebelosYouth,
+          estimatedAdults,
+          campingNotes,
+          status: 'PAIRED',
+        });
+      });
+      showBanner(`Paired ${packLabel} ↔ ${hostTroopLabel} (${denCount} Den(s), ${estimatedWebelosYouth} Webelos/AOL) ✓`);
+    };
+  });
+
+  canvas.querySelectorAll('[data-v13-cycle-bridge]').forEach((btn) => {
+    btn.onclick = () => {
+      const id = btn.dataset.v13CycleBridge;
+      if (btn.dataset.drawer) openDrawers.add(btn.dataset.drawer);
+      const order = ['PAIRED', 'INVITED', 'CONFIRMED', 'ATTENDED'];
+      ensureSignedInAndSave((st) => {
+        st.crossoverBridges = (st.crossoverBridges || []).map((b) =>
+          b.id === id ? { ...b, status: order[(order.indexOf(b.status || 'PAIRED') + 1) % order.length] } : b
+        );
+      });
+    };
+  });
+
+  canvas.querySelectorAll('[data-v13-del-bridge]').forEach((btn) => {
+    btn.onclick = () => {
+      const id = btn.dataset.v13DelBridge;
+      if (btn.dataset.drawer) openDrawers.add(btn.dataset.drawer);
+      ensureSignedInAndSave((st) => {
+        st.crossoverBridges = (st.crossoverBridges || []).filter((b) => b.id !== id);
+      });
+    };
+  });
+
+  canvas.querySelectorAll('[data-v13-copy-bridge]').forEach((btn) => {
+    btn.onclick = async () => {
+      const txt = V700.buildWebCrossoverBridgeBrief(appState);
+      await navigator.clipboard.writeText(txt).catch(() => {});
+      showBanner('Copied Webelos / AOL Crossover Camporee Brief ✓');
+    };
+  });
+
+  onId('v13PublishCoLeadBtn', async () => {
+    if (!auth) return;
+    if (!auth.currentUser) {
+      try { await signInWithPopup(auth, new GoogleAuthProvider()); } catch { showBanner('Sign in with Google first to publish a Scoped Co-Lead Share Link.', true); return; }
+    }
+    const user = auth.currentUser;
+    if (!user) return;
+    const focusedActivityId = document.getElementById('v13CoLeadActSel')?.value || yrActs[0]?.id || (appState.activities || [])[0]?.id || '';
+    const coLeadRoleLabel = (document.getElementById('v13CoLeadRoleInp')?.value.trim() || 'Event Co-Lead').slice(0, 120);
+    const existingCode = String(appState.coLeadBoard?.boardCode || '').trim().toUpperCase();
+    const code = /^[A-Z0-9]{8,16}$/.test(existingCode) ? existingCode : V700.generateCoLeadBoardCode();
+    openDrawers.add('dist-v13-colead');
+    try {
+      const coDoc = buildPublicCoLeadBoardFirestoreDoc(user.uid, appState, code, focusedActivityId, coLeadRoleLabel, true);
+      await setDoc(doc(db, 'publicCoLeadBoards', code), coDoc);
+      await ensureSignedInAndSave((st) => {
+        st.coLeadBoard = {
+          ...(st.coLeadBoard || {}),
+          boardCode: code,
+          focusedActivityId,
+          coLeadRoleLabel,
+          isOpen: true,
+          lastSyncedIso: new Date().toISOString(),
+          pendingUpdates: Array.isArray(st.coLeadBoard?.pendingUpdates) ? st.coLeadBoard.pendingUpdates : [],
+        };
+      });
+      showBanner(`Published Scoped Co-Lead Share Link (${code}) ✓`);
+    } catch (err) {
+      handleFirestoreError(err, 'write', `publicCoLeadBoards/${code}`);
+    }
+  });
+
+  onId('v13CopyCoLeadBtn', async () => {
+    const code = appState.coLeadBoard?.boardCode;
+    if (!code) return;
+    await navigator.clipboard.writeText(`${baseOrigin}/?coLeadBoard=${encodeURIComponent(code)}`).catch(() => {});
+    const b = document.getElementById('v13CopyCoLeadBtn');
+    if (b) b.textContent = 'Copied Link ✓';
+  });
+
+  onId('v13CloseCoLeadBtn', async () => {
+    const cl = appState.coLeadBoard || {};
+    if (!currentUser || !cl.boardCode) return;
+    openDrawers.add('dist-v13-colead');
+    try {
+      const closedDoc = buildPublicCoLeadBoardFirestoreDoc(currentUser.uid, appState, cl.boardCode, cl.focusedActivityId, cl.coLeadRoleLabel, false);
+      await setDoc(doc(db, 'publicCoLeadBoards', cl.boardCode), closedDoc);
+      await ensureSignedInAndSave((st) => {
+        if (st.coLeadBoard) st.coLeadBoard.isOpen = false;
+      });
+    } catch (err) {
+      handleFirestoreError(err, 'write', `publicCoLeadBoards/${cl.boardCode}`);
+    }
+  });
+
+  canvas.querySelectorAll('[data-v13-approve-cl]').forEach((btn) => {
+    btn.onclick = () => {
+      const pid = btn.dataset.v13ApproveCl;
+      if (btn.dataset.drawer) openDrawers.add(btn.dataset.drawer);
+      ensureSignedInAndSave((st) => {
+        V700.applyWebCoLeadProposal(st, pid);
+      });
+      showBanner('Approved & applied Co-Lead proposal onto event plan ✓');
+    };
+  });
+
+  canvas.querySelectorAll('[data-v13-dismiss-cl]').forEach((btn) => {
+    btn.onclick = () => {
+      const pid = btn.dataset.v13DismissCl;
+      if (btn.dataset.drawer) openDrawers.add(btn.dataset.drawer);
+      ensureSignedInAndSave((st) => {
+        V700.dismissWebCoLeadProposal(st, pid);
+      });
+    };
+  });
+
+  canvas.querySelectorAll('[data-v13-touch-unit]').forEach((btn) => {
+    btn.onclick = () => {
+      const unitLabel = btn.dataset.v13TouchUnit;
+      const outcome = btn.dataset.outcome || 'CHECKED_IN_RT';
+      if (btn.dataset.drawer) openDrawers.add(btn.dataset.drawer);
+      const todayStr = new Date().toISOString().slice(0, 10);
+      ensureSignedInAndSave((st) => {
+        st.unitOutreachLogs = Array.isArray(st.unitOutreachLogs) ? st.unitOutreachLogs : [];
+        st.unitOutreachLogs.unshift({
+          id: `out-${Date.now()}`,
+          unitLabel,
+          touchChannel: outcome === 'CHECKED_IN_RT' ? 'ROUNDTABLE' : 'DIRECT_OUTREACH',
+          outcome,
+          loggedDate: todayStr,
+          notes: '',
+        });
+      });
+      showBanner(`Logged ${unitLabel} touchpoint (${todayStr}) ✓`);
+    };
+  });
+
+  onId('v13CopyOutreachBtn', async () => {
+    const txt = V700.buildWebCommissionerOutreachBrief(appState);
+    await navigator.clipboard.writeText(txt).catch(() => {});
+    showBanner('Copied Roundtable & 30-Day Unit Outreach Brief for Andrew Rimby ✓');
+  });
+
+  onId('v13PrintSlideDeckBtn', () => {
+    openDrawers.add('dist-v13-slides');
+    const html = V700.buildWebSlideDeckPrintHtml(appState, rt, window.location.origin);
+    const win = window.open('', '_blank', 'width=1120,height=720');
+    if (win) {
+      win.document.open();
+      win.document.write(html);
+      win.document.close();
+      win.focus();
+      setTimeout(() => win.print(), 240);
+    } else {
+      showBanner('Allow popups to print or save the 16:9 Widescreen Roundtable Slide Deck PDF.', true);
+    }
+  });
+
+  onId('v13CreateGoogleSlidesBtn', () => {
+    openDrawers.add('dist-v13-slides');
+    const slideSpecs = V700.buildWebWidescreenSlideSpecs(appState, rt);
+    const deckTitle = `Frontier District Activities Roundtable & Committee Update (${yr})`;
+    openWorkspaceConfirm({
+      title: '📽️ Confirm Google Slides Presentation Creation',
+      summary: `Action: Create a new 16:9 Google Slides presentation in your Google Drive.\nTarget Presentation: "${deckTitle}"\nAffected Items: ${slideSpecs.length} widescreen slides (Schedule, Advancement Value, Commissioner Outreach & Crossover, Support Team QR Portals).`,
+      confirmLabel: `Confirm & Create ${slideSpecs.length}-Slide Deck`,
+      onConfirm: async () => {
+        const noticeEl = document.getElementById('slidesResultNotice');
+        if (noticeEl) {
+          noticeEl.style.display = 'flex';
+          noticeEl.textContent = 'Authorizing with Google Identity Services & building 4-slide Google Slides presentation...';
+        }
+        try {
+          const deckUrl = await V700.createRoundtableGoogleSlidesDeck(
+            mapsServerConfig?.googleClientId || '',
+            deckTitle,
+            slideSpecs
+          );
+          window.__fahLastSlidesUrl = deckUrl;
+          if (noticeEl) {
+            noticeEl.innerHTML = `<span><strong>4-Slide Roundtable Deck Created in Google Slides ✓</strong></span><a class="btn-link primary" href="${escapeHtml(deckUrl)}" target="_blank" rel="noopener noreferrer">Open Google Slides</a>`;
+          }
+        } catch (err) {
+          const msg = String(err?.message || err);
+          if (noticeEl) {
+            noticeEl.style.display = 'flex';
+            if (msg.includes('GOOGLE_CLIENT_ID_MISSING')) {
+              const plainDeck = slideSpecs.map((s) => `SLIDE ${s.slideNumber}: ${s.title}\n${s.bullets.map((b) => `• ${b}`).join('\n')}`).join('\n\n');
+              await navigator.clipboard.writeText(plainDeck).catch(() => {});
+              noticeEl.innerHTML = `<span><strong>Slide outline copied!</strong> Direct Google Slides API creation requires an OAuth Web Client ID (<code>GOOGLE_CLIENT_ID</code>); click <strong>Print / Save 16:9 Widescreen PDF</strong> right now or paste into a fresh deck:</span><a class="btn-link primary" href="https://slides.new" target="_blank" rel="noopener noreferrer">Open slides.new</a>`;
+            } else {
+              noticeEl.textContent = `Google Slides API notice: ${msg}`;
+            }
+          }
+        }
+      },
+    });
+  });
+
+  canvas.querySelectorAll('[data-v13-thanks-act]').forEach((sel) => {
+    sel.onchange = () => {
+      const dId = sel.dataset.v13ThanksAct;
+      window[`__fahV13ThanksAct_${dId}`] = sel.value;
+      openDrawers.add(dId);
+      render();
+    };
+  });
+
+  canvas.querySelectorAll('[data-v13-copy-all-thanks]').forEach((btn) => {
+    btn.onclick = async () => {
+      const dId = btn.dataset.v13CopyAllThanks;
+      const chosenId = window[`__fahV13ThanksAct_${dId}`] || '';
+      const act = (appState.activities || []).find((a) => a.id === chosenId) || null;
+      const drafts = V700.buildWebVolunteerThankYouDrafts(appState, act);
+      const joined = drafts.map((d) => `TO: ${d.volunteerName}${d.email ? ` <${d.email}>` : ''}\nSUBJECT: ${d.subject}\n\n${d.body}`).join('\n\n────────────────────────────────────────\n\n');
+      await navigator.clipboard.writeText(joined).catch(() => {});
+      showBanner(`Copied ${drafts.length} personalized volunteer thank-you letter(s) ✓`);
+    };
+  });
 }
 
 // Local P2P Mesh BroadcastChannel Relay (zero-internet same-device / multi-tab mesh testing)
@@ -8092,6 +9162,9 @@ document.getElementById('confirmAddEventBtn').onclick = () => {
       webGoogleCalendarEventId: '',
       webGoogleCalendarId: 'primary',
       unitParticipation: {},
+      advancementTags: [],
+      packingListNotes: '',
+      checkInLogisticsNotes: '',
       runOfShow: [],
       checklist: [
         { id: `c1-${Date.now()}`, title: 'Submit date ≥18m ahead w/ Council Activities Committee', done: false },
