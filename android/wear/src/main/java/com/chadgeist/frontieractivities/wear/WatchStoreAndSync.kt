@@ -153,6 +153,13 @@ data class WatchOutreachUnitStub(
     val lastTouchDate: String = "",
 )
 
+data class WatchLoadItemStub(
+    val id: String,
+    val itemName: String,
+    val vehicleZone: String = "TRACK_TRAILER",
+    val loadStage: String = "STAGED",
+)
+
 data class WatchSnapshot(
     val updatedAtEpochMs: Long,
     val selectedCycleYear: Int,
@@ -182,6 +189,7 @@ data class WatchSnapshot(
     val orienteeringRuns: List<WatchOrienteeringRunStub> = emptyList(),
     val pendingCoLeadCount: Int = 0,
     val roundtableUnits: List<WatchOutreachUnitStub> = emptyList(),
+    val loadManifest: List<WatchLoadItemStub> = emptyList(),
 )
 
 object WatchStoreAndSync {
@@ -468,6 +476,26 @@ object WatchStoreAndSync {
             }
         }
 
+        val loadManifestList = buildList {
+            val arr = root.optJSONArray("loadManifest")
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val id = o.optString("id", "").trim()
+                    val name = o.optString("itemName", "").trim()
+                    if (id.isBlank() || name.isBlank()) continue
+                    add(
+                        WatchLoadItemStub(
+                            id = id,
+                            itemName = name,
+                            vehicleZone = o.optString("vehicleZone", "TRACK_TRAILER"),
+                            loadStage = o.optString("loadStage", "STAGED"),
+                        )
+                    )
+                }
+            }
+        }
+
         return WatchSnapshot(
             updatedAtEpochMs = root.optLong("updatedAtEpochMs", def.updatedAtEpochMs),
             selectedCycleYear = root.optInt("selectedCycleYear", def.selectedCycleYear),
@@ -526,6 +554,7 @@ object WatchStoreAndSync {
             orienteeringRuns = trailRunList,
             pendingCoLeadCount = root.optInt("pendingCoLeadCount", 0),
             roundtableUnits = rtUnitsList,
+            loadManifest = loadManifestList,
         )
     }
 
@@ -686,6 +715,16 @@ object WatchStoreAndSync {
                     put("unitLabel", u.unitLabel)
                     put("needsPersonalInvite", u.needsPersonalInvite)
                     put("lastTouchDate", u.lastTouchDate)
+                })
+            }
+        })
+        put("loadManifest", JSONArray().apply {
+            s.loadManifest.forEach { lm ->
+                put(JSONObject().apply {
+                    put("id", lm.id)
+                    put("itemName", lm.itemName)
+                    put("vehicleZone", lm.vehicleZone)
+                    put("loadStage", lm.loadStage)
                 })
             }
         })

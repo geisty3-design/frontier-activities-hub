@@ -514,6 +514,11 @@ function buildDefaultState() {
     },
     unitOutreachLogs: [],
     crossoverBridges: [],
+    patchQuoteSheets: [],
+    inKindSponsorships: [],
+    vehicleLoadManifest: [],
+    carryoverCredits: [],
+    mileageLogs: [],
   };
 }
 
@@ -1233,6 +1238,11 @@ async function initFirebase() {
                 },
                 unitOutreachLogs: Array.isArray(parsed.unitOutreachLogs) ? parsed.unitOutreachLogs : [],
                 crossoverBridges: Array.isArray(parsed.crossoverBridges) ? parsed.crossoverBridges : [],
+                patchQuoteSheets: Array.isArray(parsed.patchQuoteSheets) ? parsed.patchQuoteSheets : [],
+                inKindSponsorships: Array.isArray(parsed.inKindSponsorships) ? parsed.inKindSponsorships : [],
+                vehicleLoadManifest: Array.isArray(parsed.vehicleLoadManifest) ? parsed.vehicleLoadManifest : [],
+                carryoverCredits: Array.isArray(parsed.carryoverCredits) ? parsed.carryoverCredits : [],
+                mileageLogs: Array.isArray(parsed.mileageLogs) ? parsed.mileageLogs : [],
                 klondikeDerby: { ...def.klondikeDerby, ...(parsed.klondikeDerby || {}) },
                 cubSpringDerby: { ...def.cubSpringDerby, ...(parsed.cubSpringDerby || {}) },
                 unitBoardSubmissions: Array.isArray(parsed.unitBoardSubmissions) ? parsed.unitBoardSubmissions : [],
@@ -4044,6 +4054,412 @@ function render() {
     );
   };
 
+  const renderPatchQuoteDrawerHtml = (drawerId) => {
+    const quotes = Array.isArray(appState.patchQuoteSheets) ? appState.patchQuoteSheets : [];
+    const shopContact = contacts.find((c) => c.id === 'hmc-scout-shop-reg') || {};
+    const body = `
+      <div class="muted">Compare 50 / 100 / 150 / 250 quantity price breaks with amortized setup &amp; shipping fees, attach a compressed patch artwork proof (&lt;10KB), check the -45d artwork approval gate, and push the winning tier directly into your Scout Shop Procurement Ledger for <strong>Victoria Krott (ext. 1210)</strong>.</div>
+      <div class="subtile" style="display:grid;gap:8px;">
+        <div style="display:grid;grid-template-columns:1.1fr 1fr 0.9fr;gap:8px;">
+          <input id="v14PqTitle" placeholder="Patch or Trophy Item (e.g. 2027 Pinewood Patch)" />
+          <input id="v14PqVendor" placeholder="Vendor Quoted (e.g. Moritz / Stadri)" />
+          <select id="v14PqAct">
+            <option value="">General / All Frontier Events</option>
+            ${yrActs.map((a) => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.title)} (${escapeHtml(a.targetDate || 'TBD')})</option>`).join('')}
+          </select>
+        </div>
+        <div style="display:grid;grid-template-columns:1.4fr 0.8fr 0.8fr;gap:8px;align-items:center;">
+          <input id="v14PqSpec" value="3&quot; 100% embroidered, merrowed border, plastic backing" placeholder="Specs" />
+          <input id="v14PqSetup" type="number" min="0" step="0.01" placeholder="Setup/Ship $" />
+          <input id="v14PqProofFile" type="file" accept="image/*" title="Optional patch artwork proof image" />
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(4,1fr) 0.9fr auto;gap:8px;align-items:end;">
+          <label class="muted">50 pcs $/ea<input id="v14Pq50" type="number" min="0" step="0.01" placeholder="0.00" /></label>
+          <label class="muted">100 pcs $/ea<input id="v14Pq100" type="number" min="0" step="0.01" placeholder="0.00" /></label>
+          <label class="muted">150 pcs $/ea<input id="v14Pq150" type="number" min="0" step="0.01" placeholder="0.00" /></label>
+          <label class="muted">250 pcs $/ea<input id="v14Pq250" type="number" min="0" step="0.01" placeholder="0.00" /></label>
+          <label class="muted">Target Tier
+            <select id="v14PqSelTier"><option value="50">50 pcs</option><option value="100" selected>100 pcs</option><option value="150">150 pcs</option><option value="250">250 pcs</option></select>
+          </label>
+          <button type="button" class="primary" id="v14AddPatchQuoteBtn">+ Save Quote</button>
+        </div>
+      </div>
+      ${quotes.length === 0 ? `<div class="muted">No patch or trophy vendor quotes logged yet.</div>` : `
+        <div style="display:grid;gap:10px;">
+          ${quotes.map((q) => {
+            const act = (appState.activities || []).find((a) => a.id === q.activityId) || null;
+            const cutoff = V700.computeWebArtworkCutoffInfo(q, act);
+            const sum = V700.computeWebPatchTierSummary(q);
+            const brief = V700.buildWebVictoriaPatchQuoteBrief(appState, q);
+            const gmailUrl = V700.buildGmailComposeUrl({
+              to: shopContact.email || '',
+              subject: `[Frontier Patch/Trophy Quote • ${sum.selectedTierQty} pcs] ${q.itemTitle}`,
+              body: brief,
+            });
+            return `
+              <div class="subtile" style="display:grid;gap:8px;">
+                <div class="row-between" style="flex-wrap:wrap;gap:8px;">
+                  <div style="display:flex;gap:10px;align-items:center;">
+                    ${String(q.artworkThumbDataUrl || '').startsWith('data:image/')
+                      ? `<img src="${escapeHtml(q.artworkThumbDataUrl)}" alt="Patch artwork proof" style="width:52px;height:52px;object-fit:cover;border-radius:10px;border:1px solid var(--border);" />`
+                      : ''}
+                    <div>
+                      <strong>${escapeHtml(q.itemTitle)} • ${escapeHtml(q.vendorName || 'Vendor')}</strong>
+                      <div class="muted">${escapeHtml(act ? `${act.title} (${act.targetDate || 'TBD'})` : q.specSummary || '')}</div>
+                    </div>
+                  </div>
+                  <span class="pill ${cutoff.cls}">${escapeHtml(cutoff.badge)}</span>
+                </div>
+                <div style="overflow-x:auto;">
+                  <table style="width:100%;border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums;">
+                    <thead>
+                      <tr style="border-bottom:1px solid var(--border);text-align:left;">
+                        <th scope="col" style="padding:5px;">Tier</th>
+                        <th scope="col" style="padding:5px;">Raw $/ea</th>
+                        <th scope="col" style="padding:5px;">Effective $/ea</th>
+                        <th scope="col" style="padding:5px;">Total Order</th>
+                        <th scope="col" style="padding:5px;">Select</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${sum.tiers.map((t) => `
+                        <tr style="border-bottom:1px solid rgba(255,255,255,0.06);">
+                          <th scope="row" style="padding:5px;">${t.qty} pcs</th>
+                          <td style="padding:5px;">${t.raw > 0 ? `$${t.raw.toFixed(2)}` : '—'}</td>
+                          <td style="padding:5px;">${t.raw > 0 ? `$${t.effectiveUnit.toFixed(2)}` : '—'}${t.raw > 0 && t.qty === sum.bestTierQty ? ' <span class="pill good">Best/ea</span>' : ''}</td>
+                          <td style="padding:5px;">${t.raw > 0 ? `$${t.totalOrder.toFixed(2)}` : '—'}</td>
+                          <td style="padding:5px;">
+                            <button type="button" class="${t.qty === sum.selectedTierQty ? 'primary' : ''}" data-v14-pq-tier="${t.qty}" data-id="${escapeHtml(q.id)}" data-drawer="${escapeHtml(drawerId)}">${t.qty === sum.selectedTierQty ? 'Selected ✓' : 'Pick'}</button>
+                          </td>
+                        </tr>
+                      `).join('')}
+                    </tbody>
+                  </table>
+                </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                  <button type="button" class="emerald" data-v14-push-pq="${escapeHtml(q.id)}" data-drawer="${escapeHtml(drawerId)}">🛒 Push Winning Tier to Scout Shop (ext. 1210)</button>
+                  <button type="button" data-v14-print-pq="${escapeHtml(q.id)}">🖨️ Print 1-Page Spec PDF</button>
+                  <a class="btn-link primary" href="${escapeHtml(gmailUrl)}" target="_blank" rel="noopener noreferrer">✉️ Email Victoria</a>
+                  <button type="button" data-v14-del-pq="${escapeHtml(q.id)}" data-drawer="${escapeHtml(drawerId)}">✕</button>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `}
+    `;
+    return drawerHtml(
+      drawerId,
+      '🎨 Patch &amp; Trophy Vendor Tier-Quote Vault (Victoria Krott ext. 1210)',
+      `<span class="pill ${quotes.length ? 'good' : ''}">${quotes.length} Quote(s)</span>`,
+      body
+    );
+  };
+
+  const renderInKindSponsorshipDrawerHtml = (drawerId) => {
+    const items = Array.isArray(appState.inKindSponsorships) ? appState.inKindSponsorships : [];
+    const totalUsd = items.reduce((s, x) => s + Math.max(0, Number(x.estimatedValueUsd) || 0), 0);
+    const body = `
+      <div class="muted">Track donated snacks, cracker-barrel supplies, Pinewood lumber, trophies, EMT support, or venue fee waivers coordinated with Development Director <strong>Ann Brugger (ext. 1216)</strong>, and generate a formal 1-Page Donor Thank-You Letter PDF.</div>
+      <div class="subtile" style="display:grid;gap:8px;">
+        <div style="display:grid;grid-template-columns:1.2fr 0.9fr 0.9fr 0.7fr;gap:8px;">
+          <input id="v14InkDonor" placeholder="Business or Community Donor" />
+          <select id="v14InkCat">
+            ${V700.WEB_INKIND_CATEGORIES.map(([k, lbl]) => `<option value="${escapeHtml(k)}">${escapeHtml(lbl)}</option>`).join('')}
+          </select>
+          <select id="v14InkAct">
+            <option value="">All Frontier Events</option>
+            ${yrActs.map((a) => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.title)}</option>`).join('')}
+          </select>
+          <input id="v14InkVal" type="number" min="0" step="0.01" placeholder="Est. Value $" />
+        </div>
+        <div style="display:grid;grid-template-columns:0.9fr 1fr 1.3fr auto;gap:8px;">
+          <input id="v14InkContact" placeholder="Contact Name (opt)" />
+          <input id="v14InkEmail" placeholder="Donor Email (opt)" />
+          <input id="v14InkDesc" placeholder="Donated Goods / Waiver Details (e.g. 8 cases apples &amp; cocoa)" />
+          <button type="button" class="primary" id="v14AddInKindBtn">+ Log Donation</button>
+        </div>
+      </div>
+      ${items.length === 0 ? `<div class="muted">No in-kind community donations logged yet.</div>` : `
+        <div style="display:grid;gap:8px;">
+          ${items.map((s) => {
+            const act = (appState.activities || []).find((a) => a.id === s.activityId) || null;
+            const gmailUrl = V700.buildGmailComposeUrl({
+              to: s.contactEmail || '',
+              subject: `Thank You from Frontier District Scouting (${s.donorOrBusinessName})`,
+              body: V700.buildWebDonorThankYouEmailBody(appState, s),
+            });
+            return `
+              <div class="subtile row-between" style="flex-wrap:wrap;gap:8px;">
+                <div>
+                  <strong>${escapeHtml(s.donorOrBusinessName)} • $${(Number(s.estimatedValueUsd) || 0).toFixed(2)}</strong>
+                  <div class="muted">${escapeHtml(s.itemDescription)} • ${escapeHtml(act?.title || 'Frontier District')} (${escapeHtml(V700.labelWebInKindCategory(s.contributionCategory))})</div>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                  <button type="button" class="pill ${s.status === 'THANKED' ? 'good' : 'warn'}" data-v14-cycle-ink="${escapeHtml(s.id)}" data-drawer="${escapeHtml(drawerId)}">${escapeHtml(s.status || 'RECEIVED')} ↻</button>
+                  <button type="button" class="primary" data-v14-print-ink="${escapeHtml(s.id)}">🖨️ Thank-You Letter PDF</button>
+                  <a class="btn-link" href="${escapeHtml(gmailUrl)}" target="_blank" rel="noopener noreferrer">✉️ Gmail Thank-You</a>
+                  <button type="button" data-v14-del-ink="${escapeHtml(s.id)}" data-drawer="${escapeHtml(drawerId)}">✕</button>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `}
+    `;
+    return drawerHtml(
+      drawerId,
+      '🤝 In-Kind Community Donation &amp; Sponsorship Ledger (Ann Brugger ext. 1216)',
+      `<span class="pill ${totalUsd > 0 ? 'good' : ''}">$${totalUsd.toFixed(0)} Offset</span>`,
+      body
+    );
+  };
+
+  const renderAnnualFiscalRollupDrawerHtml = (drawerId) => {
+    const rep = V700.computeWebAnnualFiscalRollup(appState, yr);
+    const acctContact = contacts.find((c) => c.id === 'hmc-accounting') || {};
+    const deContact = contacts.find((c) => c.id === 'district-executive') || {};
+    const brief = V700.buildWebAnnualFiscalRollupBrief(appState, rep);
+    const gmailUrl = V700.buildGmailComposeUrl({
+      to: [acctContact.email, deContact.email].filter(Boolean).join(','),
+      subject: `[Frontier District] ${rep.cycleYear} Master Activities Fiscal Rollup (ext. 1212)`,
+      body: brief,
+    });
+    const body = `
+      <div class="row-between" style="flex-wrap:wrap;gap:8px;">
+        <div class="muted">${escapeHtml(rep.healthHeadline)}</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="primary" id="v14PrintFiscalRollupBtn">🖨️ Print 1-Page Fiscal Rollup PDF</button>
+          <a class="btn-link primary" href="${escapeHtml(gmailUrl)}" target="_blank" rel="noopener noreferrer">✉️ Email Linda (1212) &amp; Abby (1233)</a>
+          <button type="button" id="v14CopyFiscalRollupBtn">📋 Copy Brief</button>
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;font-variant-numeric:tabular-nums;">
+        <div class="subtile"><div class="muted">Gross Revenue</div><strong>$${rep.totalGrossIncome.toFixed(2)}</strong></div>
+        <div class="subtile"><div class="muted">Cash Expenses</div><strong>$${rep.totalCashExpenses.toFixed(2)}</strong></div>
+        <div class="subtile"><div class="muted">Net Cash Surplus</div><strong>${rep.netCashSurplus >= 0 ? '+' : '-'}$${Math.abs(rep.netCashSurplus).toFixed(2)}</strong></div>
+        <div class="subtile"><div class="muted">In-Kind Offset (1216)</div><strong>$${rep.totalInKindSponsorshipValue.toFixed(2)}</strong></div>
+        <div class="subtile"><div class="muted">Carryover Credit (1210)</div><strong>$${rep.totalCarryoverCreditDollars.toFixed(2)}</strong></div>
+        <div class="subtile"><div class="muted">Open Reimbursements</div><strong>$${rep.totalUnreimbursedOutOfPocket.toFixed(2)}</strong></div>
+      </div>
+      <div style="overflow-x:auto;">
+        <table style="width:100%;border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums;">
+          <thead>
+            <tr style="border-bottom:1px solid var(--border);text-align:left;">
+              <th scope="col" style="padding:6px;">Date</th>
+              <th scope="col" style="padding:6px;">Event</th>
+              <th scope="col" style="padding:6px;">Basis</th>
+              <th scope="col" style="padding:6px;">Youth</th>
+              <th scope="col" style="padding:6px;">Revenue</th>
+              <th scope="col" style="padding:6px;">Cash Exp</th>
+              <th scope="col" style="padding:6px;">Net Cash</th>
+              <th scope="col" style="padding:6px;">In-Kind</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rep.eventRows.length === 0 ? `<tr><td colspan="8" class="muted" style="padding:8px;">No ${rep.cycleYear} events entered yet.</td></tr>` : rep.eventRows.map((r) => `
+              <tr style="border-bottom:1px solid rgba(255,255,255,0.06);">
+                <td style="padding:6px;">${escapeHtml(r.targetDate)}</td>
+                <th scope="row" style="padding:6px;">${escapeHtml(r.title)}</th>
+                <td style="padding:6px;">${r.isActualized ? 'Actual' : 'Projected'}</td>
+                <td style="padding:6px;">${r.youthCount}</td>
+                <td style="padding:6px;">$${r.grossIncome.toFixed(2)}</td>
+                <td style="padding:6px;">$${r.cashExpenses.toFixed(2)}</td>
+                <td style="padding:6px;"><strong>${r.netCashSurplus >= 0 ? '+' : '-'}$${Math.abs(r.netCashSurplus).toFixed(2)}</strong></td>
+                <td style="padding:6px;">$${r.inKindValue.toFixed(2)}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+    return drawerHtml(
+      drawerId,
+      `📈 ${rep.cycleYear} Master District Activities Fiscal Rollup (Linda Preston ext. 1212)`,
+      `<span class="pill ${rep.healthCls}">${rep.netCashSurplus >= 0 ? '+' : '-'}$${Math.abs(rep.netCashSurplus).toFixed(0)} Net</span>`,
+      body
+    );
+  };
+
+  const renderVehicleLoadManifestDrawerHtml = (drawerId) => {
+    const items = Array.isArray(appState.vehicleLoadManifest) ? appState.vehicleLoadManifest : [];
+    const loadedCnt = items.filter((i) => i.loadStage === 'LOADED_IN' || i.loadStage === 'PACKED_OUT').length;
+    const packedCnt = items.filter((i) => i.loadStage === 'PACKED_OUT').length;
+    const leftAtCamp = items.filter((i) => i.loadStage === 'LOADED_IN').length;
+    const body = `
+      <div class="row-between" style="flex-wrap:wrap;gap:8px;">
+        <div class="muted">2-stage <strong>Load-In</strong> &amp; <strong>Camp Pack-Out</strong> checkoff across your Track Trailer, Pickup Bed, HQ Trunk, and Support Team SUVs — synced with Pixel NFC stickers (<code>FAH1|LOAD|&lt;id&gt;</code>) and <strong>Pixel Watch 4</strong> so zero gear is left behind at camp.</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" id="v14SyncTotesLoadBtn">🔄 Pull My Gear Totes (${(appState.gearTotes || []).length})</button>
+          <button type="button" class="primary" id="v14PrintLoadManifestBtn">🖨️ Print 1-Page Load-Plan PDF</button>
+          ${items.some((i) => i.loadStage && i.loadStage !== 'STAGED') ? `<button type="button" id="v14ResetLoadStagesBtn">↺ Reset Stages</button>` : ''}
+        </div>
+      </div>
+      <div class="subtile" style="display:grid;grid-template-columns:1.3fr 1fr 0.9fr 1.1fr auto;gap:8px;">
+        <input id="v14LoadName" placeholder="Gear / Track Section (e.g. 4-Lane Pinewood Track)" />
+        <select id="v14LoadZone">
+          ${V700.WEB_VEHICLE_ZONES.map(([k, lbl]) => `<option value="${escapeHtml(k)}">${escapeHtml(lbl)}</option>`).join('')}
+        </select>
+        <input id="v14LoadDriver" placeholder="Driver (optional)" />
+        <input id="v14LoadNotes" placeholder="Tie-down / loading notes" />
+        <button type="button" class="primary" id="v14AddLoadItemBtn">+ Add Gear</button>
+      </div>
+      ${items.length === 0 ? `<div class="muted">No load-plan manifest items yet — click <strong>Pull My Gear Totes</strong> or add your track sections, electronic timer, scale, canopies, and totes above.</div>` : `
+        <div style="display:grid;gap:8px;">
+          ${items.map((lm) => {
+            const stg = lm.loadStage || 'STAGED';
+            const pillCls = stg === 'PACKED_OUT' ? 'good' : stg === 'LOADED_IN' ? 'warn' : '';
+            const pillLbl = stg === 'PACKED_OUT' ? 'Packed Out from Camp ✓' : stg === 'LOADED_IN' ? 'Loaded to Vehicle ✓' : 'Staged to Load';
+            const btnLbl = stg === 'STAGED' ? '🚚 Mark Loaded In ✓' : stg === 'LOADED_IN' ? '🏕️ Mark Packed Out ✓' : '↺ Reset';
+            return `
+              <div class="subtile row-between" style="flex-wrap:wrap;gap:8px;">
+                <div>
+                  <strong>${escapeHtml(lm.itemName)}</strong> • <span class="muted">${escapeHtml(V700.labelWebVehicleZone(lm.vehicleZone, true))}</span>
+                  <div class="muted">${[lm.assignedDriver ? `Driver: ${lm.assignedDriver}` : '', lm.weightOrNotes || '', `NFC: FAH1|LOAD|${lm.id}`].filter(Boolean).map(escapeHtml).join(' • ')}</div>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                  <span class="pill ${pillCls}">${escapeHtml(pillLbl)}</span>
+                  <button type="button" class="emerald" data-v14-step-load="${escapeHtml(lm.id)}" data-drawer="${escapeHtml(drawerId)}">${escapeHtml(btnLbl)}</button>
+                  <button type="button" data-v14-del-load="${escapeHtml(lm.id)}" data-drawer="${escapeHtml(drawerId)}">✕</button>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `}
+    `;
+    return drawerHtml(
+      drawerId,
+      '🚚 Vehicle &amp; Track-Trailer 2-Stage Load-Plan Manifest (+ NFC &amp; Watch 4)',
+      `<span class="pill ${leftAtCamp > 0 ? 'warn' : items.length ? 'good' : ''}">In ${loadedCnt}/${items.length} • Out ${packedCnt}/${items.length}</span>`,
+      body
+    );
+  };
+
+  const renderCarryoverCreditDrawerHtml = (drawerId, scopedActs = []) => {
+    const list = Array.isArray(appState.carryoverCredits) ? appState.carryoverCredits : [];
+    const totalUsd = list.reduce((s, c) => s + Math.max(0, Number(c.quantityLeftover) || 0) * Math.max(0, Number(c.unitCostPaid) || 0), 0);
+    const pool = scopedActs.length ? scopedActs : yrActs;
+    const procItems = Array.isArray(appState.procurementItems) ? appState.procurementItems : [];
+    const body = `
+      <div class="muted">Log surplus undated patches, patrol streamers, ribbons, or trophies after an event and apply the on-hand carryover quantity directly onto matching Scout Shop orders for <strong>Victoria Krott (ext. 1210)</strong>.</div>
+      <div class="subtile" style="display:grid;gap:8px;">
+        <div style="display:grid;grid-template-columns:1.3fr 0.9fr 0.6fr 0.6fr;gap:8px;">
+          <input data-v14-co-title="${escapeHtml(drawerId)}" placeholder="Surplus Item (e.g. Undated First Aid Patches)" />
+          <select data-v14-co-cat="${escapeHtml(drawerId)}">
+            <option value="PATCHES">Undated Event Patches</option>
+            <option value="RIBBONS_STREAMERS">Ribbons &amp; Patrol Streamers</option>
+            <option value="TROPHIES_MEDALS">Undated Trophies &amp; Medals</option>
+            <option value="PROGRAM_KITS">Derby Kits / Program Supplies</option>
+          </select>
+          <input data-v14-co-qty="${escapeHtml(drawerId)}" type="number" min="1" placeholder="Qty Left" />
+          <input data-v14-co-cost="${escapeHtml(drawerId)}" type="number" min="0" step="0.01" placeholder="Unit $" />
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:8px;">
+          <select data-v14-co-act="${escapeHtml(drawerId)}">
+            <option value="">Source Event (optional)</option>
+            ${pool.map((a) => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.title)}</option>`).join('')}
+          </select>
+          <select data-v14-co-disp="${escapeHtml(drawerId)}">
+            <option value="CARRYOVER_NEXT_YEAR">Carry Over to Next Cycle Budget</option>
+            <option value="ROUNDTABLE_GIVEAWAY">Roundtable / Ambassador Promo</option>
+            <option value="SCOUT_SHOP_CREDIT">Scout Shop Return Credit (ext. 1210)</option>
+          </select>
+          <input data-v14-co-tote="${escapeHtml(drawerId)}" placeholder="Stored In Tote (e.g. HQ Awards Tote #2)" />
+          <button type="button" class="primary" data-v14-add-carry="${escapeHtml(drawerId)}">+ Log Credit</button>
+        </div>
+      </div>
+      ${list.length === 0 ? `<div class="muted">No leftover patch or award carryover credits logged yet.</div>` : `
+        <div style="display:grid;gap:8px;">
+          ${list.map((c) => {
+            const val = Math.max(0, Number(c.quantityLeftover) || 0) * Math.max(0, Number(c.unitCostPaid) || 0);
+            return `
+              <div class="subtile row-between" style="flex-wrap:wrap;gap:8px;">
+                <div>
+                  <strong>${escapeHtml(c.itemTitle)} • ${Number(c.quantityLeftover) || 0} left ($${val.toFixed(2)})</strong>
+                  <div class="muted">${escapeHtml(c.disposition || 'CARRYOVER_NEXT_YEAR')}${c.storageToteLabel ? ` • ${escapeHtml(c.storageToteLabel)}` : ''}</div>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                  ${procItems.slice(0, 3).map((p) => `
+                    <button type="button" class="${c.appliedToProcurementId === p.id ? 'emerald' : ''}" data-v14-apply-carry="${escapeHtml(c.id)}" data-proc-id="${escapeHtml(p.id)}" data-drawer="${escapeHtml(drawerId)}">${c.appliedToProcurementId === p.id ? `✓ Applied: ${escapeHtml(p.title.slice(0, 16))}` : `Apply → ${escapeHtml(p.title.slice(0, 16))}`}</button>
+                  `).join('')}
+                  <button type="button" data-v14-del-carry="${escapeHtml(c.id)}" data-drawer="${escapeHtml(drawerId)}">✕</button>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `}
+    `;
+    return drawerHtml(
+      drawerId,
+      '🏷️ Leftover Patch &amp; Award Carryover Credit Tracker (ext. 1210)',
+      `<span class="pill ${totalUsd > 0 ? 'good' : ''}">$${totalUsd.toFixed(2)} Credit</span>`,
+      body
+    );
+  };
+
+  const renderReimbursementVoucherDrawerHtml = (drawerId) => {
+    const mLogs = Array.isArray(appState.mileageLogs) ? appState.mileageLogs : [];
+    const openMileage = mLogs.filter((m) => !m.reimbursed);
+    const openReceipts = (appState.expenseLedger || []).filter((e) => !e.reimbursed);
+    const mileTotal = openMileage.reduce((s, m) => s + Math.max(0, Number(m.miles) || 0) * Math.max(0, Number(m.ratePerMile ?? 0.25) || 0), 0);
+    const recTotal = openReceipts.reduce((s, e) => s + Math.max(0, Number(e.amount) || 0), 0);
+    const grandOpen = mileTotal + recTotal;
+    const acctContact = contacts.find((c) => c.id === 'hmc-accounting') || {};
+    const claimant = window.__fahV14Claimant || appState.profile?.name || 'Chad D. Geist';
+    const brief = V700.buildWebReimbursementVoucherBrief(appState, claimant, openMileage, openReceipts);
+    const gmailUrl = V700.buildGmailComposeUrl({
+      to: acctContact.email || '',
+      subject: `[Frontier Reimbursement Voucher • $${grandOpen.toFixed(2)}] ${claimant}`,
+      body: brief,
+    });
+    const body = `
+      <div class="row-between" style="flex-wrap:wrap;gap:8px;">
+        <div class="muted">Combines volunteer trip mileage legs (${openMileage.length} open • $${mileTotal.toFixed(2)}) and unreimbursed out-of-pocket receipts (${openReceipts.length} open • $${recTotal.toFixed(2)}) into a signature-ready 1-Page Beaver Family Service Center Reimbursement Voucher PDF for <strong>Linda Preston (ext. 1212)</strong>.</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="primary" id="v14PrintVoucherBtn">🖨️ Print 1-Page Voucher PDF</button>
+          <a class="btn-link primary" href="${escapeHtml(gmailUrl)}" target="_blank" rel="noopener noreferrer">✉️ Email Linda Preston (1212)</a>
+          ${grandOpen > 0 ? `<button type="button" class="emerald" id="v14MarkAllReimbursedBtn">✓ Mark Open Claim Paid</button>` : ''}
+        </div>
+      </div>
+      <div class="subtile" style="display:grid;grid-template-columns:1fr 0.8fr 1.2fr 1.1fr 0.55fr 0.55fr auto;gap:8px;">
+        <input id="v14MiVol" value="${escapeHtml(claimant)}" placeholder="Claimant Name" />
+        <input id="v14MiDate" type="date" value="${escapeHtml(new Date().toISOString().slice(0, 10))}" />
+        <input id="v14MiRoute" placeholder="Origin → Destination (e.g. Home → HMSR)" />
+        <input id="v14MiPurpose" placeholder="Purpose (e.g. Trailer haul &amp; patch pickup)" />
+        <input id="v14MiMiles" type="number" min="0.1" step="0.1" placeholder="Miles" />
+        <input id="v14MiRate" type="number" min="0" step="0.01" value="0.25" title="$/mile rate" />
+        <button type="button" class="primary" id="v14AddMileageBtn">+ Trip</button>
+      </div>
+      ${mLogs.length === 0 ? `<div class="muted">No volunteer mileage legs logged yet.</div>` : `
+        <div style="display:grid;gap:6px;font-variant-numeric:tabular-nums;">
+          ${mLogs.map((m) => {
+            const amt = Math.max(0, Number(m.miles) || 0) * Math.max(0, Number(m.ratePerMile ?? 0.25) || 0);
+            return `
+              <div class="subtile row-between" style="flex-wrap:wrap;gap:8px;">
+                <div>
+                  <strong>${escapeHtml(m.date || '')} • ${escapeHtml(m.originToDestination)} (${Number(m.miles || 0).toFixed(1)} mi = $${amt.toFixed(2)})</strong>
+                  <div class="muted">${escapeHtml(m.volunteerName || claimant)} • ${escapeHtml(m.purpose || '')}</div>
+                </div>
+                <div style="display:flex;gap:6px;">
+                  <button type="button" class="pill ${m.reimbursed ? 'good' : 'warn'}" data-v14-toggle-mi="${escapeHtml(m.id)}" data-drawer="${escapeHtml(drawerId)}">${m.reimbursed ? 'Paid ✓' : 'Open'}</button>
+                  <button type="button" data-v14-del-mi="${escapeHtml(m.id)}" data-drawer="${escapeHtml(drawerId)}">✕</button>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `}
+    `;
+    return drawerHtml(
+      drawerId,
+      '🧾 Volunteer Mileage &amp; Receipt Reimbursement Voucher PDF (ext. 1212)',
+      `<span class="pill ${grandOpen > 0 ? 'warn' : 'good'}">$${grandOpen.toFixed(2)} Open</span>`,
+      body
+    );
+  };
+
   // =========================================================================
   // 1. CUB SCOUTS (PACKS) WORKSPACE
   // =========================================================================
@@ -4187,6 +4603,7 @@ function render() {
       cubStageHtml = `
         ${renderCertificatesDrawerHtml('CUB_SCOUTS', 'cub-certs', cubActs)}
         ${renderSupplyBurnDrawerHtml('cub-w4-burn', cubActs)}
+        ${renderCarryoverCreditDrawerHtml('cub-carryover', cubActs)}
       `;
     }
 
@@ -4343,6 +4760,7 @@ function render() {
       bsaStageHtml = `
         ${renderCertificatesDrawerHtml('SCOUTS_BSA', 'bsa-certs', bsaActs)}
         ${renderSupplyBurnDrawerHtml('bsa-w4-burn', bsaActs)}
+        ${renderCarryoverCreditDrawerHtml('bsa-carryover', bsaActs)}
       `;
     }
 
@@ -4461,6 +4879,7 @@ function render() {
       campStageHtml = `
         ${renderCertificatesDrawerHtml('DAY_CAMP', 'camp-certs', dayCampActs)}
         ${renderSupplyBurnDrawerHtml('camp-w4-burn', dayCampActs)}
+        ${renderCarryoverCreditDrawerHtml('camp-carryover', dayCampActs)}
       `;
     }
 
@@ -4956,7 +5375,8 @@ function render() {
       `;
     } else if (curStage === 'SAFETY') {
       stageHtml = `
-        <div class="org-section-label">2. Safety &amp; Setup — Venues, SAFE &amp; Range Ratios, Laminated EAP &amp; Station QR Placards</div>
+        <div class="org-section-label">2. Safety &amp; Setup — Trailer Load-Plan, Venues, SAFE &amp; Range Ratios, EAP &amp; Station QR Placards</div>
+        ${renderVehicleLoadManifestDrawerHtml('dist-load-plan')}
         ${renderNwsWeatherDrawerHtml('FRONTIER_DISTRICT', 'dist-nws-wx', yrActs)}
         ${drawerHtml('dist-venues', '🛰 Frontier District Venues, Tactical Grid, WGS84 GPS &amp; ER Routes', `<span class="pill">${venues.length} Venues</span>`, venuesBody)}
         ${renderSafeAndRangeDrawerHtml('FRONTIER_DISTRICT', 'dist-w3-safe', yrActs)}
@@ -5537,11 +5957,13 @@ function render() {
     let stageHtml = '';
     if (curStage === 'PLAN') {
       stageHtml = `
-        <div class="org-section-label">1. Plan &amp; Schedule — Beaver Service Center Staff, 18-Month Date Locks &amp; Facility/COI Packets</div>
+        <div class="org-section-label">1. Plan &amp; Schedule — Beaver Service Center Staff, 18-Month Date Locks, Facility/COI, Patch Quotes &amp; Sponsorships</div>
         ${drawerHtml('hmc-plan-staff', '🦅 Beaver Family Service Center Staff Directory • (610) 926-3406', `<span class="pill good">${beaverCouncilContacts.length} Staff</span>`, beaverStaffBody)}
         ${drawerHtml('hmc-gmail', '✉️ 1-Click Pre-Addressed Gmail &amp; Printable PDF Briefs (Abby, Cole, Victoria, Rimby)', `<span class="pill">4 Key Partners</span>`, gmailCommsBody)}
         ${drawerHtml('hmc-date-locks', `📅 18-Month Council Activities Date-Lock Radar (${yr})`, `<span class="pill good">${locked}/${distActs.length} Locked</span>`, dateLocksBody)}
         ${drawerHtml('hmc-facility', '🏛️ Facility, Range &amp; Non-Council COI Reservation Packet (Cole ext. 1218 &amp; Abby ext. 1233)', `<span class="pill good">${facilityRequests.length} Packet(s)</span>`, facilityCoiBody)}
+        ${renderPatchQuoteDrawerHtml('hmc-patch-quotes')}
+        ${renderInKindSponsorshipDrawerHtml('hmc-sponsorships')}
       `;
     } else if (curStage === 'SAFETY') {
       stageHtml = `
@@ -5558,8 +5980,11 @@ function render() {
       `;
     } else {
       stageHtml = `
-        <div class="org-section-label">4. Closeout &amp; Restock — Scout Shop Procurement (ext. 1210), Supply Burn, Sheets/.fahbackup &amp; Master Binder</div>
+        <div class="org-section-label">4. Closeout &amp; Restock — Master Fiscal Rollup, Reimbursements, Scout Shop (ext. 1210), Carryover Credits &amp; Binder</div>
+        ${renderAnnualFiscalRollupDrawerHtml('hmc-fiscal-rollup')}
+        ${renderReimbursementVoucherDrawerHtml('hmc-reimbursement')}
         ${drawerHtml('hmc-proc', '🏅 Scout Shop Procurement (ext. 1210) &amp; Accounting Closeout Ledger (ext. 1212)', `<span class="pill good">$${totalReceipts.toFixed(2)} Receipts</span>`, procLedgerBody)}
+        ${renderCarryoverCreditDrawerHtml('hmc-carryover', yrActs)}
         ${renderSupplyBurnDrawerHtml('hmc-w4-burn', yrActs)}
         ${renderVolunteerThankYouDrawerHtml('hmc-v13-thanks', yrActs)}
         ${sheetsBackupDrawerHtml}
@@ -5673,7 +6098,7 @@ function render() {
     const dlFahBtn = document.getElementById('downloadFahBackupBtn');
     if (dlFahBtn) {
       dlFahBtn.onclick = () => {
-        const json = V700.encodeWebFahBackupBundle(appState, '13.0.0');
+        const json = V700.encodeWebFahBackupBundle(appState, '14.0.0');
         const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
@@ -5696,7 +6121,7 @@ function render() {
           onConfirm: async () => {
             setSheetsBackupNotice('Uploading .fahbackup snapshot to Google Drive...');
             try {
-              const bundle = V700.encodeWebFahBackupBundle(appState, '13.0.0');
+              const bundle = V700.encodeWebFahBackupBundle(appState, '14.0.0');
               const uploaded = await V700.uploadFahBackupToGoogleDrive(mapsServerConfig?.googleClientId || '', fileName, bundle);
               setSheetsBackupNotice(
                 uploaded?.webViewLink
@@ -8634,6 +9059,459 @@ function render() {
       await navigator.clipboard.writeText(joined).catch(() => {});
       showBanner(`Copied ${drafts.length} personalized volunteer thank-you letter(s) ✓`);
     };
+  });
+
+  // =========================================================================
+  // v14.0.0 — PATCH QUOTES, SPONSORSHIPS, MASTER FISCAL ROLLUP, VEHICLE LOAD-PLAN,
+  // CARRYOVER CREDITS & VOLUNTEER MILEAGE / RECEIPT REIMBURSEMENT VOUCHERS
+  // =========================================================================
+  const openV14PrintWindow = (html, fallbackBanner = 'Allow popups to print or save the 1-Page PDF.') => {
+    const win = window.open('', '_blank', 'width=980,height=780');
+    if (win) {
+      win.document.open();
+      win.document.write(html);
+      win.document.close();
+      win.focus();
+      setTimeout(() => win.print(), 220);
+    } else {
+      showBanner(fallbackBanner, true);
+    }
+  };
+
+  onId('v14AddPatchQuoteBtn', async () => {
+    const itemTitle = document.getElementById('v14PqTitle')?.value.trim() || '';
+    const vendorName = document.getElementById('v14PqVendor')?.value.trim() || '';
+    if (!itemTitle) {
+      showBanner('Enter a Patch or Trophy item title first.', true);
+      return;
+    }
+    const activityId = document.getElementById('v14PqAct')?.value || '';
+    const specSummary = document.getElementById('v14PqSpec')?.value.trim() || '3" 100% embroidered, merrowed border, plastic backing';
+    const setupAndShippingFee = Math.max(0, Number(document.getElementById('v14PqSetup')?.value) || 0);
+    const priceAt50 = Math.max(0, Number(document.getElementById('v14Pq50')?.value) || 0);
+    const priceAt100 = Math.max(0, Number(document.getElementById('v14Pq100')?.value) || 0);
+    const priceAt150 = Math.max(0, Number(document.getElementById('v14Pq150')?.value) || 0);
+    const priceAt250 = Math.max(0, Number(document.getElementById('v14Pq250')?.value) || 0);
+    const selectedTierQty = Number(document.getElementById('v14PqSelTier')?.value) || 100;
+    const proofFile = document.getElementById('v14PqProofFile')?.files?.[0] || null;
+    const artworkThumbDataUrl = proofFile ? await V700.compressImageFileToPatchThumbDataUrl(proofFile, 96) : '';
+
+    openDrawers.clear();
+    openDrawers.add('hmc-patch-quotes');
+    ensureSignedInAndSave((st) => {
+      st.patchQuoteSheets = Array.isArray(st.patchQuoteSheets) ? st.patchQuoteSheets : [];
+      st.patchQuoteSheets.unshift({
+        id: `pq-${Date.now()}`,
+        activityId,
+        itemTitle,
+        vendorName: vendorName || 'Scout Shop Vendor',
+        specSummary,
+        artworkThumbDataUrl,
+        priceAt50,
+        priceAt100,
+        priceAt150,
+        priceAt250,
+        setupAndShippingFee,
+        selectedTierQty,
+        artworkApprovedDate: '',
+        status: 'COMPARING',
+        linkedProcurementId: '',
+      });
+    });
+    showBanner(`Saved vendor tier-quote for ${itemTitle} ✓`);
+  });
+
+  canvas.querySelectorAll('[data-v14-pq-tier]').forEach((btn) => {
+    btn.onclick = () => {
+      const qty = Number(btn.dataset.v14PqTier) || 100;
+      const qid = btn.dataset.id;
+      if (btn.dataset.drawer) {
+        openDrawers.clear();
+        openDrawers.add(btn.dataset.drawer);
+      }
+      ensureSignedInAndSave((st) => {
+        const q = (st.patchQuoteSheets || []).find((x) => x.id === qid);
+        if (q) q.selectedTierQty = qty;
+      });
+    };
+  });
+
+  canvas.querySelectorAll('[data-v14-push-pq]').forEach((btn) => {
+    btn.onclick = () => {
+      const qid = btn.dataset.v14PushPq;
+      if (btn.dataset.drawer) {
+        openDrawers.clear();
+        openDrawers.add(btn.dataset.drawer);
+      }
+      let pushed = null;
+      ensureSignedInAndSave((st) => {
+        pushed = V700.pushWebQuoteToProcurement(st, qid);
+      });
+      if (pushed) {
+        showBanner(`Pushed ${pushed.neededQuantity} pcs @ $${pushed.unitCost.toFixed(2)}/ea to Scout Shop Procurement (Victoria ext. 1210) ✓`);
+      }
+    };
+  });
+
+  canvas.querySelectorAll('[data-v14-print-pq]').forEach((btn) => {
+    btn.onclick = () => {
+      const qid = btn.dataset.v14PrintPq;
+      const quote = (appState.patchQuoteSheets || []).find((x) => x.id === qid);
+      if (!quote) return;
+      openDrawers.clear();
+      openDrawers.add('hmc-patch-quotes');
+      openV14PrintWindow(
+        V700.buildWebPatchQuoteSpecPrintHtml(appState, quote),
+        'Allow popups to print or save the 1-Page Patch & Trophy Spec Sheet PDF.'
+      );
+    };
+  });
+
+  canvas.querySelectorAll('[data-v14-del-pq]').forEach((btn) => {
+    btn.onclick = () => {
+      const qid = btn.dataset.v14DelPq;
+      if (btn.dataset.drawer) {
+        openDrawers.clear();
+        openDrawers.add(btn.dataset.drawer);
+      }
+      ensureSignedInAndSave((st) => {
+        st.patchQuoteSheets = (st.patchQuoteSheets || []).filter((x) => x.id !== qid);
+      });
+    };
+  });
+
+  onId('v14AddInKindBtn', () => {
+    const donorOrBusinessName = document.getElementById('v14InkDonor')?.value.trim() || '';
+    const itemDescription = document.getElementById('v14InkDesc')?.value.trim() || '';
+    if (!donorOrBusinessName || !itemDescription) {
+      showBanner('Enter the Community Donor name and Donated Goods / Waiver details first.', true);
+      return;
+    }
+    const contributionCategory = document.getElementById('v14InkCat')?.value || 'FOOD_HOSPITALITY';
+    const activityId = document.getElementById('v14InkAct')?.value || '';
+    const estimatedValueUsd = Math.max(0, Number(document.getElementById('v14InkVal')?.value) || 0);
+    const contactName = document.getElementById('v14InkContact')?.value.trim() || '';
+    const contactEmail = document.getElementById('v14InkEmail')?.value.trim() || '';
+
+    openDrawers.clear();
+    openDrawers.add('hmc-sponsorships');
+    ensureSignedInAndSave((st) => {
+      st.inKindSponsorships = Array.isArray(st.inKindSponsorships) ? st.inKindSponsorships : [];
+      st.inKindSponsorships.unshift({
+        id: `ink-${Date.now()}`,
+        activityId,
+        donorOrBusinessName,
+        contactName,
+        contactEmail,
+        contributionCategory,
+        itemDescription,
+        estimatedValueUsd,
+        status: 'RECEIVED',
+        receivedDate: new Date().toISOString().slice(0, 10),
+        notes: '',
+      });
+    });
+    showBanner(`Logged in-kind sponsorship from ${donorOrBusinessName} ✓`);
+  });
+
+  canvas.querySelectorAll('[data-v14-cycle-ink]').forEach((btn) => {
+    btn.onclick = () => {
+      const id = btn.dataset.v14CycleInk;
+      if (btn.dataset.drawer) {
+        openDrawers.clear();
+        openDrawers.add(btn.dataset.drawer);
+      }
+      const order = ['PLEDGED', 'RECEIVED', 'THANKED'];
+      ensureSignedInAndSave((st) => {
+        const row = (st.inKindSponsorships || []).find((x) => x.id === id);
+        if (row) {
+          const idx = order.indexOf(row.status || 'RECEIVED');
+          row.status = order[(idx + 1) % order.length];
+        }
+      });
+    };
+  });
+
+  canvas.querySelectorAll('[data-v14-print-ink]').forEach((btn) => {
+    btn.onclick = () => {
+      const id = btn.dataset.v14PrintInk;
+      let target = (appState.inKindSponsorships || []).find((x) => x.id === id);
+      if (!target) return;
+      openDrawers.clear();
+      openDrawers.add('hmc-sponsorships');
+      ensureSignedInAndSave((st) => {
+        const row = (st.inKindSponsorships || []).find((x) => x.id === id);
+        if (row) {
+          row.status = 'THANKED';
+          target = row;
+        }
+      });
+      openV14PrintWindow(
+        V700.buildWebDonorThankYouPrintHtml(appState, target),
+        'Allow popups to print or save the 1-Page Donor Thank-You Letter PDF.'
+      );
+    };
+  });
+
+  canvas.querySelectorAll('[data-v14-del-ink]').forEach((btn) => {
+    btn.onclick = () => {
+      const id = btn.dataset.v14DelInk;
+      if (btn.dataset.drawer) {
+        openDrawers.clear();
+        openDrawers.add(btn.dataset.drawer);
+      }
+      ensureSignedInAndSave((st) => {
+        st.inKindSponsorships = (st.inKindSponsorships || []).filter((x) => x.id !== id);
+      });
+    };
+  });
+
+  onId('v14PrintFiscalRollupBtn', () => {
+    openDrawers.clear();
+    openDrawers.add('hmc-fiscal-rollup');
+    openV14PrintWindow(
+      V700.buildWebAnnualFiscalRollupPrintHtml(appState, yr),
+      'Allow popups to print or save the 1-Page Annual Master Fiscal Rollup PDF.'
+    );
+  });
+
+  onId('v14CopyFiscalRollupBtn', async () => {
+    const rep = V700.computeWebAnnualFiscalRollup(appState, yr);
+    const txt = V700.buildWebAnnualFiscalRollupBrief(appState, rep);
+    await navigator.clipboard.writeText(txt).catch(() => {});
+    showBanner(`Copied ${yr} Master Activities Fiscal Rollup brief for Linda Preston (ext. 1212) ✓`);
+  });
+
+  onId('v14SyncTotesLoadBtn', () => {
+    openDrawers.clear();
+    openDrawers.add('dist-load-plan');
+    let added = 0;
+    ensureSignedInAndSave((st) => {
+      added = V700.syncWebTotesToLoadManifest(st);
+    });
+    showBanner(added > 0 ? `Synced ${added} gear tote(s) into Vehicle & Track-Trailer Load-Plan ✓` : 'All gear totes are already on your Vehicle Load-Plan ✓');
+  });
+
+  onId('v14PrintLoadManifestBtn', () => {
+    openDrawers.clear();
+    openDrawers.add('dist-load-plan');
+    openV14PrintWindow(
+      V700.buildWebVehicleLoadManifestPrintHtml(appState),
+      'Allow popups to print or save the 1-Page Vehicle & Track-Trailer Load-Plan Manifest PDF.'
+    );
+  });
+
+  onId('v14ResetLoadStagesBtn', () => {
+    openDrawers.clear();
+    openDrawers.add('dist-load-plan');
+    ensureSignedInAndSave((st) => {
+      (st.vehicleLoadManifest || []).forEach((m) => {
+        m.loadStage = 'STAGED';
+      });
+    });
+    showBanner('Reset all Vehicle Load-Plan items to Staged to Load ✓');
+  });
+
+  onId('v14AddLoadItemBtn', () => {
+    const itemName = document.getElementById('v14LoadName')?.value.trim() || '';
+    if (!itemName) {
+      showBanner('Enter a Gear or Track Section name first.', true);
+      return;
+    }
+    const vehicleZone = document.getElementById('v14LoadZone')?.value || 'TRACK_TRAILER';
+    const assignedDriver = document.getElementById('v14LoadDriver')?.value.trim() || '';
+    const weightOrNotes = document.getElementById('v14LoadNotes')?.value.trim() || '';
+    const stamp = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+
+    openDrawers.clear();
+    openDrawers.add('dist-load-plan');
+    ensureSignedInAndSave((st) => {
+      st.vehicleLoadManifest = Array.isArray(st.vehicleLoadManifest) ? st.vehicleLoadManifest : [];
+      st.vehicleLoadManifest.unshift({
+        id: `load-${Date.now()}`,
+        activityId: '',
+        toteId: '',
+        itemName,
+        vehicleZone,
+        loadStage: 'STAGED',
+        assignedDriver,
+        weightOrNotes,
+        updatedAtLabel: stamp,
+      });
+    });
+    showBanner(`Added ${itemName} to ${V700.labelWebVehicleZone(vehicleZone, true)} Load-Plan ✓`);
+  });
+
+  canvas.querySelectorAll('[data-v14-step-load]').forEach((btn) => {
+    btn.onclick = () => {
+      const id = btn.dataset.v14StepLoad;
+      if (btn.dataset.drawer) {
+        openDrawers.clear();
+        openDrawers.add(btn.dataset.drawer);
+      }
+      ensureSignedInAndSave((st) => {
+        V700.advanceWebLoadManifestStage(st, id);
+      });
+    };
+  });
+
+  canvas.querySelectorAll('[data-v14-del-load]').forEach((btn) => {
+    btn.onclick = () => {
+      const id = btn.dataset.v14DelLoad;
+      if (btn.dataset.drawer) {
+        openDrawers.clear();
+        openDrawers.add(btn.dataset.drawer);
+      }
+      ensureSignedInAndSave((st) => {
+        st.vehicleLoadManifest = (st.vehicleLoadManifest || []).filter((x) => x.id !== id);
+      });
+    };
+  });
+
+  canvas.querySelectorAll('[data-v14-add-carry]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.dataset.v14AddCarry;
+      const itemTitle = canvas.querySelector(`[data-v14-co-title="${dId}"]`)?.value.trim() || '';
+      const quantityLeftover = Math.max(0, Math.round(Number(canvas.querySelector(`[data-v14-co-qty="${dId}"]`)?.value) || 0));
+      if (!itemTitle || quantityLeftover <= 0) {
+        showBanner('Enter the surplus item name and leftover quantity first.', true);
+        return;
+      }
+      const category = canvas.querySelector(`[data-v14-co-cat="${dId}"]`)?.value || 'PATCHES';
+      const unitCostPaid = Math.max(0, Number(canvas.querySelector(`[data-v14-co-cost="${dId}"]`)?.value) || 0);
+      const sourceActivityId = canvas.querySelector(`[data-v14-co-act="${dId}"]`)?.value || '';
+      const disposition = canvas.querySelector(`[data-v14-co-disp="${dId}"]`)?.value || 'CARRYOVER_NEXT_YEAR';
+      const storageToteLabel = canvas.querySelector(`[data-v14-co-tote="${dId}"]`)?.value.trim() || '';
+
+      openDrawers.clear();
+      openDrawers.add(dId);
+      ensureSignedInAndSave((st) => {
+        st.carryoverCredits = Array.isArray(st.carryoverCredits) ? st.carryoverCredits : [];
+        st.carryoverCredits.unshift({
+          id: `carry-${Date.now()}`,
+          sourceActivityId,
+          cycleYear: yr,
+          itemTitle,
+          category,
+          quantityLeftover,
+          unitCostPaid,
+          disposition,
+          storageToteLabel,
+          appliedToProcurementId: '',
+        });
+      });
+      showBanner(`Logged ${quantityLeftover} leftover ${itemTitle} carryover credit ✓`);
+    };
+  });
+
+  canvas.querySelectorAll('[data-v14-apply-carry]').forEach((btn) => {
+    btn.onclick = () => {
+      const creditId = btn.dataset.v14ApplyCarry;
+      const procId = btn.dataset.procId;
+      if (btn.dataset.drawer) {
+        openDrawers.clear();
+        openDrawers.add(btn.dataset.drawer);
+      }
+      let ok = false;
+      ensureSignedInAndSave((st) => {
+        ok = V700.applyWebCarryoverToProcurement(st, creditId, procId);
+      });
+      if (ok) showBanner('Applied leftover carryover quantity to Scout Shop Procurement item ✓');
+    };
+  });
+
+  canvas.querySelectorAll('[data-v14-del-carry]').forEach((btn) => {
+    btn.onclick = () => {
+      const id = btn.dataset.v14DelCarry;
+      if (btn.dataset.drawer) {
+        openDrawers.clear();
+        openDrawers.add(btn.dataset.drawer);
+      }
+      ensureSignedInAndSave((st) => {
+        st.carryoverCredits = (st.carryoverCredits || []).filter((x) => x.id !== id);
+      });
+    };
+  });
+
+  onId('v14AddMileageBtn', () => {
+    const volunteerName = document.getElementById('v14MiVol')?.value.trim() || appState.profile?.name || 'Chad D. Geist';
+    const date = document.getElementById('v14MiDate')?.value || new Date().toISOString().slice(0, 10);
+    const originToDestination = document.getElementById('v14MiRoute')?.value.trim() || '';
+    const purpose = document.getElementById('v14MiPurpose')?.value.trim() || 'District Activities Support';
+    const miles = Math.max(0, Number(document.getElementById('v14MiMiles')?.value) || 0);
+    const ratePerMile = Math.max(0, Number(document.getElementById('v14MiRate')?.value ?? 0.25) || 0);
+    if (!originToDestination || miles <= 0) {
+      showBanner('Enter Origin → Destination and trip Miles first.', true);
+      return;
+    }
+    window.__fahV14Claimant = volunteerName;
+    openDrawers.clear();
+    openDrawers.add('hmc-reimbursement');
+    ensureSignedInAndSave((st) => {
+      st.mileageLogs = Array.isArray(st.mileageLogs) ? st.mileageLogs : [];
+      st.mileageLogs.unshift({
+        id: `mi-${Date.now()}`,
+        activityId: '',
+        date,
+        volunteerName,
+        originToDestination,
+        purpose,
+        miles,
+        ratePerMile,
+        reimbursed: false,
+      });
+    });
+    showBanner(`Logged ${miles.toFixed(1)} mi trip for ${volunteerName} ✓`);
+  });
+
+  canvas.querySelectorAll('[data-v14-toggle-mi]').forEach((btn) => {
+    btn.onclick = () => {
+      const id = btn.dataset.v14ToggleMi;
+      if (btn.dataset.drawer) {
+        openDrawers.clear();
+        openDrawers.add(btn.dataset.drawer);
+      }
+      ensureSignedInAndSave((st) => {
+        const m = (st.mileageLogs || []).find((x) => x.id === id);
+        if (m) m.reimbursed = !m.reimbursed;
+      });
+    };
+  });
+
+  canvas.querySelectorAll('[data-v14-del-mi]').forEach((btn) => {
+    btn.onclick = () => {
+      const id = btn.dataset.v14DelMi;
+      if (btn.dataset.drawer) {
+        openDrawers.clear();
+        openDrawers.add(btn.dataset.drawer);
+      }
+      ensureSignedInAndSave((st) => {
+        st.mileageLogs = (st.mileageLogs || []).filter((x) => x.id !== id);
+      });
+    };
+  });
+
+  onId('v14PrintVoucherBtn', () => {
+    openDrawers.clear();
+    openDrawers.add('hmc-reimbursement');
+    const claimant = document.getElementById('v14MiVol')?.value.trim() || window.__fahV14Claimant || appState.profile?.name || 'Chad D. Geist';
+    window.__fahV14Claimant = claimant;
+    const openMileage = (appState.mileageLogs || []).filter((m) => !m.reimbursed);
+    const openReceipts = (appState.expenseLedger || []).filter((e) => !e.reimbursed);
+    openV14PrintWindow(
+      V700.buildWebReimbursementVoucherPrintHtml(appState, claimant, openMileage, openReceipts),
+      'Allow popups to print or save the 1-Page Reimbursement Voucher PDF.'
+    );
+  });
+
+  onId('v14MarkAllReimbursedBtn', () => {
+    openDrawers.clear();
+    openDrawers.add('hmc-reimbursement');
+    ensureSignedInAndSave((st) => {
+      (st.mileageLogs || []).forEach((m) => { m.reimbursed = true; });
+      (st.expenseLedger || []).forEach((e) => { e.reimbursed = true; });
+    });
+    showBanner('Marked all open mileage legs & out-of-pocket receipts Paid ✓');
   });
 }
 

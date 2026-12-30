@@ -312,6 +312,20 @@ fun FrontierActivitiesScreen(
         onConsumeNfcPayload()
         val parts = payload.split("|")
         when {
+            parts.size >= 3 && parts[0] == "FAH1" && parts[1] == "LOAD" -> {
+                val itemId = parts[2]
+                activeTab = OrganizationSectionId.FRONTIER_DISTRICT
+                requestedSubSection = "TRAILER_LOAD"
+                val stepped = com.chadgeist.frontieractivities.util.V1400CommandSuite
+                    .advanceLoadItemStage(state, itemId)
+                if (stepped != null) {
+                    val (nextState, item) = stepped
+                    onUpdateState(nextState)
+                    localToast = "NFC Load-Plan: ${item.itemName} → ${com.chadgeist.frontieractivities.util.VehicleLoadStage.label(item.loadStage)}"
+                } else {
+                    localToast = "NFC Load Tag scanned ($itemId)"
+                }
+            }
             parts.size >= 3 && parts[0] == "FAH1" && parts[1] == "TOTE" -> {
                 val toteId = parts[2]
                 val target = state.gearTotes.firstOrNull { it.id == toteId }
@@ -319,13 +333,14 @@ fun FrontierActivitiesScreen(
                 requestedSubSection = "VENUES_TOTES"
                 if (target != null) {
                     val nextStatus = GearToteStatus.next(target.status)
-                    onUpdateState(
-                        state.copy(
-                            gearTotes = state.gearTotes.map {
-                                if (it.id == toteId) it.copy(status = nextStatus) else it
-                            }
-                        )
+                    val baseUpdated = state.copy(
+                        gearTotes = state.gearTotes.map {
+                            if (it.id == toteId) it.copy(status = nextStatus) else it
+                        }
                     )
+                    val withLoadStep = com.chadgeist.frontieractivities.util.V1400CommandSuite
+                        .advanceLoadItemStage(baseUpdated, toteId)?.first ?: baseUpdated
+                    onUpdateState(withLoadStep)
                     localToast = "NFC Sticker: ${target.label} → $nextStatus"
                 } else {
                     localToast = "NFC Tote tapped ($toteId)"

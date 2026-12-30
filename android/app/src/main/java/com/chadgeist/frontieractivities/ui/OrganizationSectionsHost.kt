@@ -135,6 +135,7 @@ fun OrganizationSectionsHost(
             "KLONDIKE" -> EventLifecycleStage.LIVE to "bsa-klondike"
             "LIVE_BOARD" -> EventLifecycleStage.LIVE to "dist-live-board"
             "VENUES_TOTES" -> EventLifecycleStage.CLOSEOUT to "dist-totes"
+            "TRAILER_LOAD" -> EventLifecycleStage.SAFETY to "dist-load-plan"
             "SHOP_ACCOUNTING" -> EventLifecycleStage.CLOSEOUT to "hmc-procurement"
             "BINDER_MEETINGS" -> EventLifecycleStage.CLOSEOUT to "hmc-binder"
             else -> EventLifecycleStage.PLAN to null
@@ -633,6 +634,21 @@ fun OrganizationSectionsHost(
                                 onShowToast = onShowToast,
                             )
                         }
+                        LifecycleAccordionCard(
+                            cardId = "cub-carryover",
+                            title = "🏷️ Leftover Patch & Award Carryover Credit",
+                            subtitle = "Track surplus patches, ribbons & trophies -> apply credit to Scout Shop orders",
+                            badge = "${state.carryoverCredits.size} Credits",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1400CarryoverCreditTrackerCard(
+                                state = state,
+                                trackScope = ActivityTrack.CUB_SCOUTS,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
                     }
                 }
             }
@@ -1005,6 +1021,21 @@ fun OrganizationSectionsHost(
                                 onShowToast = onShowToast,
                             )
                         }
+                        LifecycleAccordionCard(
+                            cardId = "bsa-carryover",
+                            title = "🏷️ Leftover Patch & Streamer Carryover Credit",
+                            subtitle = "Track surplus patches & patrol streamers -> apply credit to Scout Shop orders",
+                            badge = "${state.carryoverCredits.size} Credits",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1400CarryoverCreditTrackerCard(
+                                state = state,
+                                trackScope = ActivityTrack.SCOUTS_BSA,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
                     }
                 }
             }
@@ -1310,6 +1341,21 @@ fun OrganizationSectionsHost(
                                 onShowToast = onShowToast,
                             )
                         }
+                        LifecycleAccordionCard(
+                            cardId = "camp-carryover",
+                            title = "🏷️ Leftover Camp Patch & Pin Carryover Credit",
+                            subtitle = "Track surplus shooting sports pins & camp patches for next cycle",
+                            badge = "${state.carryoverCredits.size} Credits",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1400CarryoverCreditTrackerCard(
+                                state = state,
+                                trackScope = ActivityTrack.DAY_CAMP,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
                     }
                 }
             }
@@ -1485,6 +1531,24 @@ fun OrganizationSectionsHost(
                     }
 
                     EventLifecycleStage.SAFETY -> {
+                        LifecycleAccordionCard(
+                            cardId = "dist-load-plan",
+                            title = "🚚 Vehicle & Track-Trailer Load-Plan Manifest",
+                            subtitle = "2-stage Load-In & Camp Pack-Out checkoff + NFC tote stickers & Watch 4 sync",
+                            badge = state.vehicleLoadManifest.let { list ->
+                                if (list.isEmpty()) "Load-Plan"
+                                else "${list.count { it.loadStage == VehicleLoadStage.PACKED_OUT }}/${list.size} Out"
+                            },
+                            isHighlighted = state.vehicleLoadManifest.any { it.loadStage == VehicleLoadStage.LOADED_IN },
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1400VehicleLoadManifestCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
                         LifecycleAccordionCard(
                             cardId = "dist-venues",
                             title = "📍 District Venue GPS Directory & Tactical Map",
@@ -1805,6 +1869,34 @@ fun OrganizationSectionsHost(
                                 onShowToast = onShowToast,
                             )
                         }
+                        LifecycleAccordionCard(
+                            cardId = "hmc-patch-quotes",
+                            title = "🎨 Patch & Trophy Vendor Tier-Quote Vault",
+                            subtitle = "Compare 50/100/150/250 price breaks, -45d artwork proof & push to Victoria (ext. 1210)",
+                            badge = "${state.patchQuoteSheets.size} Quotes",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1400PatchVendorTierQuoteCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
+                            cardId = "hmc-sponsorships",
+                            title = "🤝 In-Kind Community Donation & Sponsorship Ledger",
+                            subtitle = "Track donated snacks, lumber & waivers + Thank-You Letter PDF (Ann Brugger ext. 1216)",
+                            badge = "$%.0f".format(state.inKindSponsorships.sumOf { it.estimatedValueUsd }),
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1400InKindSponsorshipLedgerCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
                     }
 
                     EventLifecycleStage.SAFETY -> {
@@ -1886,6 +1978,36 @@ fun OrganizationSectionsHost(
 
                     else -> {
                         LifecycleAccordionCard(
+                            cardId = "hmc-fiscal-rollup",
+                            title = "📈 Annual Master Activities Fiscal Rollup",
+                            subtitle = "Zero-deficit Council health, revenue vs. expenses, sponsorships & 1-page PDF (ext. 1212)",
+                            badge = "${state.selectedCycleYear} Rollup",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1400AnnualFiscalRollupCard(
+                                state = state,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
+                            cardId = "hmc-reimbursement",
+                            title = "🧾 Volunteer Mileage & Receipt Reimbursement Voucher",
+                            subtitle = "Combine trip mileage + OCR receipts into a 1-page Beaver Service Center PDF (ext. 1212)",
+                            badge = "$%.0f Open".format(
+                                state.mileageLogs.filter { !it.reimbursed }.sumOf { it.reimbursementAmount } +
+                                    state.expenseLedger.filter { !it.reimbursed }.sumOf { it.amount.coerceAtLeast(0.0) }
+                            ),
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1400MileageReimbursementVoucherCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
                             cardId = "hmc-procurement",
                             title = "🛒 Patch, Trophy & Receipt Accounting Ledger",
                             subtitle = "Victoria Krott (-45d Scout Shop ext. 1210) orders + ML Kit Receipt OCR (ext. 1212)",
@@ -1900,6 +2022,21 @@ fun OrganizationSectionsHost(
                                 focusedActivityId = focusedActivityId,
                                 onSelectActivity = onSelectActivity,
                                 organizationScope = "COUNCIL_PROCUREMENT",
+                            )
+                        }
+                        LifecycleAccordionCard(
+                            cardId = "hmc-carryover",
+                            title = "🏷️ Leftover Patch & Award Carryover Credit Vault",
+                            subtitle = "Track undated surplus patches/awards & apply credit to Scout Shop orders (ext. 1210)",
+                            badge = "$%.0f Credit".format(state.carryoverCredits.sumOf { it.totalCreditDollars }),
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1400CarryoverCreditTrackerCard(
+                                state = state,
+                                trackScope = null,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
                             )
                         }
                         LifecycleAccordionCard(

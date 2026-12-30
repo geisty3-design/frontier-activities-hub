@@ -420,6 +420,11 @@ object CloudSyncManager {
         }
         val mergedOutreachLogs = (primary.unitOutreachLogs + secondary.unitOutreachLogs).distinctBy { it.id }
         val mergedCrossoverBridges = (primary.crossoverBridges + secondary.crossoverBridges).distinctBy { it.id }
+        val mergedPatchQuotes = (primary.patchQuoteSheets + secondary.patchQuoteSheets).distinctBy { it.id }
+        val mergedInKind = (primary.inKindSponsorships + secondary.inKindSponsorships).distinctBy { it.id }
+        val mergedLoadManifest = (primary.vehicleLoadManifest + secondary.vehicleLoadManifest).distinctBy { it.id }
+        val mergedCarryover = (primary.carryoverCredits + secondary.carryoverCredits).distinctBy { it.id }
+        val mergedMileage = (primary.mileageLogs + secondary.mileageLogs).distinctBy { it.id }
 
         return primary.copy(
             schemaVersion = 6,
@@ -471,6 +476,11 @@ object CloudSyncManager {
             coLeadBoard = mergedCoLeadBoard,
             unitOutreachLogs = mergedOutreachLogs,
             crossoverBridges = mergedCrossoverBridges,
+            patchQuoteSheets = mergedPatchQuotes,
+            inKindSponsorships = mergedInKind,
+            vehicleLoadManifest = mergedLoadManifest,
+            carryoverCredits = mergedCarryover,
+            mileageLogs = mergedMileage,
             meetingNotes = mergedNotes,
         )
     }

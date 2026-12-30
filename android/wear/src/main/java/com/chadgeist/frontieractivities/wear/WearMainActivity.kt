@@ -2200,6 +2200,97 @@ fun FrontierPixelWatch4App() {
                 }
             }
 
+            // 7A2. Vehicle & Track-Trailer 2-Stage Load-In / Pack-Out Wrist Checkoff (Frontier District)
+            if (activeOrgFilter in setOf("FRONTIER_DISTRICT", "ALL")) {
+                item {
+                    val items = snapshot.loadManifest
+                    val loadedCount = items.count { it.loadStage == "LOADED_IN" || it.loadStage == "PACKED_OUT" }
+                    val packedCount = items.count { it.loadStage == "PACKED_OUT" }
+                    WatchDeckCard(
+                        eyebrow = "🚚 TRAILER & GEAR LOAD-PLAN",
+                        accent = if (items.isNotEmpty() && packedCount == items.size) WatchEmerald else WatchAmber,
+                    ) {
+                        Text(
+                            text = if (items.isEmpty()) {
+                                "Tap Sync Totes to pull your gear totes"
+                            } else {
+                                "In: $loadedCount/${items.size} • Camp Pack-Out: $packedCount/${items.size}"
+                            },
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (items.isNotEmpty() && packedCount == items.size) WatchEmerald else WatchAmber,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        CompactChip(
+                            onClick = {
+                                WatchHaptics.tick(context)
+                                scope.launch {
+                                    val ok = WatchStoreAndSync.sendCommandToPhone(
+                                        context,
+                                        JSONObject().put("action", "SYNC_TOTES_TO_LOAD_PLAN"),
+                                    )
+                                    showWristFeedback(if (ok) "Syncing Totes to Load-Plan..." else "Connect Pixel Phone")
+                                }
+                            },
+                            label = { Text("🔄 Sync Totes from Phone", fontSize = 10.sp) },
+                            colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        items.take(10).forEach { lm ->
+                            val nextStage = when (lm.loadStage) {
+                                "STAGED" -> "LOADED_IN"
+                                "LOADED_IN" -> "PACKED_OUT"
+                                else -> "STAGED"
+                            }
+                            val prefix = when (lm.loadStage) {
+                                "PACKED_OUT" -> "🏕️✓ Out:"
+                                "LOADED_IN" -> "🚚✓ In:"
+                                else -> "○ Stage:"
+                            }
+                            CompactChip(
+                                onClick = {
+                                    WatchHaptics.tick(context)
+                                    val updated = snapshot.loadManifest.map {
+                                        if (it.id == lm.id) it.copy(loadStage = nextStage) else it
+                                    }
+                                    snapshot = WatchStoreAndSync.saveSnapshotObject(
+                                        context,
+                                        snapshot.copy(loadManifest = updated),
+                                    )
+                                    scope.launch {
+                                        val ok = WatchStoreAndSync.sendCommandToPhone(
+                                            context,
+                                            JSONObject()
+                                                .put("action", "CYCLE_LOAD_MANIFEST_ITEM")
+                                                .put("itemId", lm.id),
+                                        )
+                                        showWristFeedback(
+                                            if (ok) "${lm.itemName.take(12)} → ${if (nextStage == "PACKED_OUT") "Packed Out ✓" else if (nextStage == "LOADED_IN") "Loaded In ✓" else "Staged"}"
+                                            else "Saved on Watch"
+                                        )
+                                    }
+                                },
+                                label = {
+                                    Text(
+                                        text = "$prefix ${lm.itemName}",
+                                        fontSize = 10.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                colors = when (lm.loadStage) {
+                                    "PACKED_OUT" -> ChipDefaults.primaryChipColors(backgroundColor = WatchEmerald, contentColor = Color.Black)
+                                    "LOADED_IN" -> ChipDefaults.primaryChipColors(backgroundColor = WatchCopper, contentColor = Color.Black)
+                                    else -> ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh)
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
+            }
+
             // 7B. Beaver Family Service Center Wrist Speed-Dial (Hawk Mountain Council)
             if (activeOrgFilter in setOf("HAWK_MOUNTAIN_COUNCIL", "ALL")) {
                 item {

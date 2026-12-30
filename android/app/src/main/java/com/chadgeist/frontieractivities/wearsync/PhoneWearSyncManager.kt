@@ -354,6 +354,16 @@ object PhoneWearSyncManager {
                 })
             }
         })
+        root.put("loadManifest", JSONArray().apply {
+            state.vehicleLoadManifest.take(24).forEach { lm ->
+                put(JSONObject().apply {
+                    put("id", lm.id)
+                    put("itemName", lm.itemName)
+                    put("vehicleZone", lm.vehicleZone)
+                    put("loadStage", lm.loadStage)
+                })
+            }
+        })
 
         return root.toString()
     }
@@ -850,6 +860,32 @@ object PhoneWearSyncManager {
                     updatedState = state.copy(unitOutreachLogs = listOf(entry) + state.unitOutreachLogs),
                     stateChanged = true,
                     summaryLabel = "Logged $unitLabel Checked In @ Roundtable (Watch 4) ✓",
+                )
+            }
+
+            "SYNC_TOTES_TO_LOAD_PLAN" -> {
+                val (nextState, added) = com.chadgeist.frontieractivities.util.V1400CommandSuite
+                    .syncGearTotesIntoLoadManifest(state)
+                WatchCommandOutcome(
+                    updatedState = nextState,
+                    stateChanged = added > 0,
+                    summaryLabel = if (added > 0) "Synced $added tote(s) into Trailer Load-Plan (Watch 4)" else "Trailer Load-Plan already synced",
+                )
+            }
+
+            "CYCLE_LOAD_MANIFEST_ITEM" -> {
+                val itemId = obj.optString("itemId", "").trim()
+                if (itemId.isBlank()) {
+                    return WatchCommandOutcome(state, stateChanged = false)
+                }
+                val stepped = com.chadgeist.frontieractivities.util.V1400CommandSuite
+                    .advanceLoadItemStage(state, itemId)
+                    ?: return WatchCommandOutcome(state, stateChanged = false)
+                val (nextState, item) = stepped
+                WatchCommandOutcome(
+                    updatedState = nextState,
+                    stateChanged = true,
+                    summaryLabel = "${item.itemName} → ${com.chadgeist.frontieractivities.util.VehicleLoadStage.label(item.loadStage)} (Watch 4)",
                 )
             }
 

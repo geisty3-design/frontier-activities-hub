@@ -1360,6 +1360,12 @@ object ActivitiesSeedAndCodec {
             }
         })
 
+        root.put("patchQuoteSheets", com.chadgeist.frontieractivities.util.V1400CommandSuite.encodePatchQuotesArray(state.patchQuoteSheets))
+        root.put("inKindSponsorships", com.chadgeist.frontieractivities.util.V1400CommandSuite.encodeInKindArray(state.inKindSponsorships))
+        root.put("vehicleLoadManifest", com.chadgeist.frontieractivities.util.V1400CommandSuite.encodeVehicleLoadArray(state.vehicleLoadManifest))
+        root.put("carryoverCredits", com.chadgeist.frontieractivities.util.V1400CommandSuite.encodeCarryoverArray(state.carryoverCredits))
+        root.put("mileageLogs", com.chadgeist.frontieractivities.util.V1400CommandSuite.encodeMileageArray(state.mileageLogs))
+
         return root.toString(2)
     }
 
@@ -2683,6 +2689,22 @@ object ActivitiesSeedAndCodec {
             }
         } ?: emptyList()
 
+        val patchQuoteSheets = com.chadgeist.frontieractivities.util.V1400CommandSuite.decodePatchQuotesArray(
+            root.optJSONArray("patchQuoteSheets")
+        )
+        val inKindSponsorships = com.chadgeist.frontieractivities.util.V1400CommandSuite.decodeInKindArray(
+            root.optJSONArray("inKindSponsorships")
+        )
+        val vehicleLoadManifest = com.chadgeist.frontieractivities.util.V1400CommandSuite.decodeVehicleLoadArray(
+            root.optJSONArray("vehicleLoadManifest")
+        )
+        val carryoverCredits = com.chadgeist.frontieractivities.util.V1400CommandSuite.decodeCarryoverArray(
+            root.optJSONArray("carryoverCredits")
+        )
+        val mileageLogs = com.chadgeist.frontieractivities.util.V1400CommandSuite.decodeMileageArray(
+            root.optJSONArray("mileageLogs")
+        )
+
         val decodedRaw = ActivitiesHubState(
             schemaVersion = rawSchemaVersion,
             updatedAtEpochMs = root.optLong("updatedAtEpochMs", System.currentTimeMillis()),
@@ -2730,6 +2752,11 @@ object ActivitiesSeedAndCodec {
             coLeadBoard = coLeadBoard,
             unitOutreachLogs = unitOutreachLogs,
             crossoverBridges = crossoverBridges,
+            patchQuoteSheets = patchQuoteSheets,
+            inKindSponsorships = inKindSponsorships,
+            vehicleLoadManifest = vehicleLoadManifest,
+            carryoverCredits = carryoverCredits,
+            mileageLogs = mileageLogs,
             dayCampSupport = dayCampSupport,
             meetingNotes = meetingNotes,
             actionItems = actionItems,

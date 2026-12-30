@@ -4817,9 +4817,712 @@ export function buildWebSlideDeckPrintHtml(st, rt, baseOrigin = '') {
 </body></html>`;
 }
 
+// =========================================================================
+// v14.0.0 — PATCH VENDOR TIER-QUOTES, IN-KIND SPONSORSHIPS, ANNUAL MASTER
+// FISCAL ROLLUP, VEHICLE & TRACK-TRAILER LOAD-PLAN, LEFTOVER CARRYOVER CREDITS
+// & VOLUNTEER MILEAGE / RECEIPT REIMBURSEMENT VOUCHER PDFS
+// =========================================================================
 
+function escV14(v = '') {
+  return String(v ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
 
+export async function compressImageFileToPatchThumbDataUrl(file, maxSide = 96) {
+  if (!file || typeof document === 'undefined') return '';
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onerror = () => resolve('');
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => resolve('');
+      img.onload = () => {
+        const w = Math.max(1, img.naturalWidth || img.width || 1);
+        const h = Math.max(1, img.naturalHeight || img.height || 1);
+        const ratio = Math.min(1, maxSide / Math.max(w, h));
+        const cw = Math.max(1, Math.round(w * ratio));
+        const ch = Math.max(1, Math.round(h * ratio));
+        const canvas = document.createElement('canvas');
+        canvas.width = cw;
+        canvas.height = ch;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve('');
+          return;
+        }
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, cw, ch);
+        ctx.drawImage(img, 0, 0, cw, ch);
+        let quality = 0.72;
+        let dataUrl = canvas.toDataURL('image/jpeg', quality);
+        while (dataUrl.length > 10500 && quality > 0.35) {
+          quality -= 0.12;
+          dataUrl = canvas.toDataURL('image/jpeg', quality);
+        }
+        resolve(dataUrl);
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
+export function computeWebPatchTierSummary(quote = {}) {
+  const setup = Math.max(0, Number(quote.setupAndShippingFee) || 0);
+  const tiers = [50, 100, 150, 250].map((qty) => {
+    const rawKey = `priceAt${qty}`;
+    const raw = Math.max(0, Number(quote[rawKey]) || 0);
+    const effectiveUnit = raw > 0 ? raw + setup / qty : 0;
+    const totalOrder = raw > 0 ? raw * qty + setup : 0;
+    return { qty, raw, effectiveUnit, totalOrder };
+  });
+  const quoted = tiers.filter((t) => t.raw > 0);
+  const bestTierQty = quoted.length
+    ? quoted.reduce((best, cur) => (cur.effectiveUnit < best.effectiveUnit ? cur : best)).qty
+    : Number(quote.selectedTierQty) || 100;
+  const selQty = Number(quote.selectedTierQty) || 100;
+  const selTier = tiers.find((t) => t.qty === selQty) || tiers[1];
+  return {
+    tiers,
+    bestTierQty,
+    selectedTierQty: selQty,
+    selectedEffectiveUnitCost: selTier.effectiveUnit,
+    selectedTotalCost: selTier.totalOrder,
+  };
+}
 
+export function computeWebArtworkCutoffInfo(quote = {}, activity = null, todayIso = new Date().toISOString().slice(0, 10)) {
+  if (quote.artworkApprovedDate || (quote.status && quote.status !== 'COMPARING')) {
+    const stamp = quote.artworkApprovedDate || todayIso;
+    return {
+      cutoffDateLabel: stamp,
+      daysUntilCutoff: null,
+      badge: `Artwork Locked (${stamp}) ✓`,
+      cls: 'good',
+    };
+  }
+  const tDate = String(activity?.targetDate || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(tDate)) {
+    return {
+      cutoffDateLabel: '-45d prior',
+      daysUntilCutoff: null,
+      badge: 'Link dated event for -45d gate',
+      cls: '',
+    };
+  }
+  const evMs = Date.parse(`${tDate}T12:00:00Z`);
+  const cutoffMs = evMs - 45 * 86400000;
+  const todayMs = Date.parse(`${todayIso}T12:00:00Z`);
+  const cutoffDate = new Date(cutoffMs).toISOString().slice(0, 10);
+  const days = Math.round((cutoffMs - todayMs) / 86400000);
+  if (days < 0) {
+    return { cutoffDateLabel: cutoffDate, daysUntilCutoff: days, badge: `OVERDUE ${-days}d (-45d was ${cutoffDate})`, cls: 'urgent' };
+  }
+  if (days <= 10) {
+    return { cutoffDateLabel: cutoffDate, daysUntilCutoff: days, badge: `Lock Now (${days}d • ${cutoffDate})`, cls: 'warn' };
+  }
+  return { cutoffDateLabel: cutoffDate, daysUntilCutoff: days, badge: `-45d Cutoff: ${cutoffDate} (${days}d)`, cls: 'good' };
+}
 
+export function pushWebQuoteToProcurement(st, quoteId) {
+  const quotes = Array.isArray(st?.patchQuoteSheets) ? st.patchQuoteSheets : [];
+  const quote = quotes.find((q) => q.id === quoteId);
+  if (!quote) return null;
+  const summary = computeWebPatchTierSummary(quote);
+  const act = (st.activities || []).find((a) => a.id === quote.activityId) || null;
+  st.procurementItems = Array.isArray(st.procurementItems) ? st.procurementItems : [];
+  const existingId = quote.linkedProcurementId && st.procurementItems.some((p) => p.id === quote.linkedProcurementId)
+    ? quote.linkedProcurementId
+    : '';
+  const procId = existingId || `proc-q-${Date.now()}`;
+  const existingCarry = st.procurementItems.find((p) => p.id === procId)?.onHandCarryover || 0;
+  const matchedCarry = (st.carryoverCredits || [])
+    .filter((c) => c.disposition === 'CARRYOVER_NEXT_YEAR' && c.appliedToProcurementId === procId)
+    .reduce((s, c) => s + Math.max(0, Number(c.quantityLeftover) || 0), 0);
+  const procObj = {
+    id: procId,
+    title: `${quote.itemTitle} (${quote.vendorName || 'Vendor'})`,
+    activityCategory: act?.title || 'District Event',
+    specNotes: `${quote.specSummary || '3" embroidered'} • Tier ${summary.selectedTierQty} pcs @ $${summary.selectedEffectiveUnitCost.toFixed(2)}/ea incl. $${(Number(quote.setupAndShippingFee) || 0).toFixed(2)} setup/ship`,
+    neededQuantity: summary.selectedTierQty,
+    onHandCarryover: Math.max(Number(existingCarry) || 0, matchedCarry),
+    unitCost: Number(summary.selectedEffectiveUnitCost.toFixed(2)),
+    artworkCutoffDays: 45,
+    status: 'QUOTED',
+  };
+  const idx = st.procurementItems.findIndex((p) => p.id === procId);
+  if (idx >= 0) st.procurementItems[idx] = procObj;
+  else st.procurementItems.unshift(procObj);
 
+  quote.status = 'PUSHED_TO_SHOP';
+  quote.linkedProcurementId = procId;
+  quote.artworkApprovedDate = quote.artworkApprovedDate || new Date().toISOString().slice(0, 10);
+  return procObj;
+}
+
+export function buildWebVictoriaPatchQuoteBrief(st, quote) {
+  const act = (st?.activities || []).find((a) => a.id === quote.activityId) || null;
+  const cutoff = computeWebArtworkCutoffInfo(quote, act);
+  const sum = computeWebPatchTierSummary(quote);
+  const prof = st?.profile || {};
+  return [
+    `HAWK MOUNTAIN COUNCIL • PATCH & TROPHY VENDOR TIER-QUOTE SHEET`,
+    `To: Victoria Krott (Scout Shop Lead / Registration Support, ext. 1210)`,
+    `CC: Abby Rose Wertman (Frontier DE, ext. 1233) • Linda Preston (Accounting, ext. 1212)`,
+    `From: ${prof.name || 'Chad D. Geist'} (${prof.roleTitle || 'District Activities Lead'})`,
+    `────────────────────────────────────────────────────────────`,
+    `Item: ${quote.itemTitle} • Vendor: ${quote.vendorName || 'Vendor'}`,
+    ...(act ? [`Linked Event: ${act.title} (${act.targetDate || 'Date TBD'})`] : []),
+    `Artwork -45d Cutoff Status: ${cutoff.badge}`,
+    `Specifications: ${quote.specSummary || '3" embroidered'}`,
+    `Setup / Mold / Shipping Fee: $${(Number(quote.setupAndShippingFee) || 0).toFixed(2)}`,
+    ``,
+    `QUANTITY TIER BREAKS (Amortized Effective Unit Cost):`,
+    ...sum.tiers
+      .filter((t) => t.raw > 0)
+      .map((t) => `• ${t.qty} pcs: $${t.raw.toFixed(2)}/ea raw -> $${t.effectiveUnit.toFixed(2)}/ea effective (Total $${t.totalOrder.toFixed(2)})${t.qty === sum.selectedTierQty ? ' <-- SELECTED' : ''}`),
+    ``,
+    `LOCKED SELECTION: ${sum.selectedTierQty} pcs • Total Spend: $${sum.selectedTotalCost.toFixed(2)}`,
+  ].join('\n');
+}
+
+export function buildWebPatchQuoteSpecPrintHtml(st, quote) {
+  const act = (st?.activities || []).find((a) => a.id === quote.activityId) || null;
+  const cutoff = computeWebArtworkCutoffInfo(quote, act);
+  const sum = computeWebPatchTierSummary(quote);
+  const prof = st?.profile || {};
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"/><title>Patch &amp; Trophy Spec Sheet — ${escV14(quote.itemTitle)}</title>
+  <style>
+    @page { size: portrait; margin: 0.5in; }
+    body { font-family: system-ui, -apple-system, sans-serif; color: #0f172a; margin: 0; padding: 10px; font-variant-numeric: tabular-nums; }
+    .hdr { background: #133024; color: #fff; padding: 16px 20px; border-radius: 10px; border-bottom: 4px solid #d97706; }
+    .hdr h1 { margin: 4px 0; font-size: 18px; }
+    .hdr div { font-size: 12px; color: #a7f3d0; }
+    .box { border: 1.5px solid #cbd5e1; border-radius: 10px; padding: 14px 16px; margin-top: 14px; background: #f8fafc; }
+    .box h2 { margin: 0 0 8px; font-size: 13px; color: #133024; text-transform: uppercase; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
+    th, td { border-bottom: 1px solid #cbd5e1; text-align: left; padding: 7px 6px; }
+    .sel { font-weight: 800; background: #ecfdf5; }
+  </style></head><body>
+    <div class="hdr">
+      <div>HAWK MOUNTAIN COUNCIL • SCOUT SHOP PATCH &amp; TROPHY SPEC SHEET (EXT. 1210)</div>
+      <h1>${escV14(quote.itemTitle)} — ${escV14(quote.vendorName || 'Scout Shop Vendor')}</h1>
+      <div>Prepared by ${escV14(prof.name || 'Chad D. Geist')} (${escV14(prof.roleTitle || 'District Activities Lead')}) • Beaver Service Center (610) 926-3406</div>
+    </div>
+    <div class="box" style="display:flex;justify-content:space-between;gap:16px;align-items:center;">
+      <div>
+        <h2>1. Artwork Specification &amp; -45 Day Approval Gate</h2>
+        <div><strong>Linked Event:</strong> ${escV14(act ? `${act.title} (${act.targetDate || 'Date TBD'})` : 'Frontier District Event')}</div>
+        <div><strong>Cutoff Status:</strong> ${escV14(cutoff.badge)}</div>
+        <div><strong>Specifications:</strong> ${escV14(quote.specSummary || '3" embroidered')}</div>
+        <div><strong>Setup / Mold / Shipping Fee:</strong> $${(Number(quote.setupAndShippingFee) || 0).toFixed(2)}</div>
+      </div>
+      ${String(quote.artworkThumbDataUrl || '').startsWith('data:image/')
+        ? `<img src="${escV14(quote.artworkThumbDataUrl)}" alt="Patch artwork proof" style="width:96px;height:96px;object-fit:cover;border-radius:10px;border:1.5px solid #94a3b8;" />`
+        : ''}
+    </div>
+    <div class="box">
+      <h2>2. Quantity Tier Price-Break Comparison</h2>
+      <table>
+        <thead><tr><th scope="col">Tier Qty</th><th scope="col">Raw Unit $</th><th scope="col">Effective / Piece</th><th scope="col">Total Spend</th><th scope="col">Selection</th></tr></thead>
+        <tbody>
+          ${sum.tiers.map((t) => `
+            <tr class="${t.qty === sum.selectedTierQty ? 'sel' : ''}">
+              <th scope="row">${t.qty} pcs</th>
+              <td>${t.raw > 0 ? `$${t.raw.toFixed(2)}` : '—'}</td>
+              <td>${t.raw > 0 ? `$${t.effectiveUnit.toFixed(2)}` : '—'}</td>
+              <td>${t.raw > 0 ? `$${t.totalOrder.toFixed(2)}` : '—'}</td>
+              <td>${t.qty === sum.selectedTierQty ? 'SELECTED ✓' : t.raw > 0 && t.qty === sum.bestTierQty ? 'Lowest/ea' : ''}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+      <div style="margin-top:10px;font-weight:800;">Locked Order Summary: ${sum.selectedTierQty} pcs @ $${sum.selectedEffectiveUnitCost.toFixed(2)}/ea = $${sum.selectedTotalCost.toFixed(2)}</div>
+    </div>
+    <div class="box">
+      <h2>3. Scout Shop &amp; Accounting Routing</h2>
+      <div>Scout Shop Lead: <strong>Victoria Krott (ext. 1210)</strong> • Frontier DE: <strong>Abby Rose Wertman (ext. 1233)</strong> • Accounting: <strong>Linda Preston (ext. 1212)</strong></div>
+      <div style="margin-top:26px;">Activities Chair Signature: _______________________________ &nbsp;&nbsp; Date: _______________</div>
+    </div>
+  </body></html>`;
+}
+
+export const WEB_INKIND_CATEGORIES = [
+  ['FOOD_HOSPITALITY', 'Snacks / Cracker-Barrel / Hospitality'],
+  ['LUMBER_SUPPLIES', 'Lumber / Program Materials'],
+  ['TROPHIES_AWARDS', 'Trophies / Prizes / Gear'],
+  ['VENUE_FEE_WAIVER', 'Venue / Facility Fee Waiver'],
+  ['SERVICES_PRINTING', 'Printing / EMT / Services'],
+];
+
+export function labelWebInKindCategory(cat = '') {
+  return WEB_INKIND_CATEGORIES.find(([k]) => k === cat)?.[1] || 'Snacks / Cracker-Barrel / Hospitality';
+}
+
+export function buildWebDonorThankYouEmailBody(st, entry) {
+  const prof = st?.profile || {};
+  const act = (st?.activities || []).find((a) => a.id === entry.activityId) || null;
+  const salutation = entry.contactName || entry.donorOrBusinessName || 'Community Partner';
+  const eventRef = act
+    ? `our ${prof.districtName || 'Frontier District'} ${act.title}`
+    : `our ${prof.districtName || 'Frontier District'} Scouting youth activities`;
+  const recDate = entry.receivedDate || new Date().toISOString().slice(0, 10);
+  return [
+    `Dear ${salutation},`,
+    ``,
+    `On behalf of the Scouts, parents, and volunteer leaders of ${prof.districtName || 'Frontier District'} in ${prof.councilName || 'Hawk Mountain Council'}, thank you to ${entry.donorOrBusinessName} for your generous in-kind contribution supporting ${eventRef}!`,
+    ``,
+    `IN-KIND CONTRIBUTION SUMMARY`,
+    `• Donor / Community Partner: ${entry.donorOrBusinessName}`,
+    `• Donated Goods / Support: ${entry.itemDescription} (${labelWebInKindCategory(entry.contributionCategory)})`,
+    `• Donor-Estimated Fair Market Value: $${(Number(entry.estimatedValueUsd) || 0).toFixed(2)}`,
+    `• Date Received: ${recDate}`,
+    ``,
+    `Your generosity directly reduces program fees for local youth and keeps Frontier District Scouting events affordable for every family. No goods or services were provided in exchange for this non-cash in-kind contribution. For formal Council charitable gift documentation, we coordinate with Hawk Mountain Council Development Director Ann Brugger at the Beaver Family Service Center ((610) 926-3406 ext. 1216).`,
+    ``,
+    `Yours in Scouting,`,
+    `${prof.name || 'Chad D. Geist'}`,
+    `${prof.roleTitle || 'District Activities Lead'}, ${prof.districtName || 'Frontier District'}`,
+    `${prof.councilName || 'Hawk Mountain Council'} • 5027 Pottsville Pike, Reading, PA 19605`,
+  ].join('\n');
+}
+
+export function buildWebDonorThankYouPrintHtml(st, entry) {
+  const prof = st?.profile || {};
+  const act = (st?.activities || []).find((a) => a.id === entry.activityId) || null;
+  const bodyLines = buildWebDonorThankYouEmailBody(st, entry).split('\n');
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"/><title>In-Kind Donor Thank-You — ${escV14(entry.donorOrBusinessName)}</title>
+  <style>
+    @page { size: portrait; margin: 0.6in; }
+    body { font-family: system-ui, -apple-system, sans-serif; color: #0f172a; margin: 0; line-height: 1.5; }
+    .hdr { background: #133024; color: #fff; padding: 18px 22px; border-radius: 10px; border-bottom: 4px solid #d97706; }
+    .hdr h1 { margin: 4px 0; font-size: 19px; }
+    .hdr div { font-size: 12px; color: #fde68a; }
+    .ltr { padding: 18px 8px; font-size: 13.5px; }
+    .box { border: 1.5px solid #cbd5e1; border-radius: 10px; padding: 14px 18px; background: #f8fafc; font-size: 12.5px; }
+  </style></head><body>
+    <div class="hdr">
+      <div>HAWK MOUNTAIN COUNCIL, SCOUTING AMERICA • IN-KIND DONOR ACKNOWLEDGMENT</div>
+      <h1>${escV14(prof.districtName || 'Frontier District')} Community Sponsorship Appreciation</h1>
+      <div>Beaver Family Service Center • 5027 Pottsville Pike, Reading, PA 19605 • (610) 926-3406</div>
+    </div>
+    <div class="ltr">
+      <div style="margin-bottom:10px;"><strong>Date:</strong> ${escV14(new Date().toISOString().slice(0, 10))}</div>
+      ${bodyLines.map((ln) => ln ? `<p style="margin:6px 0;">${escV14(ln)}</p>` : '<div style="height:8px;"></div>').join('')}
+    </div>
+    <div class="box">
+      <div style="font-weight:800;color:#133024;margin-bottom:6px;">COUNCIL DEVELOPMENT RECORD COORDINATION (EXT. 1216)</div>
+      <div><strong>Event Supported:</strong> ${escV14(act?.title || `${prof.districtName || 'Frontier District'} Youth Activities`)}</div>
+      <div><strong>In-Kind Contribution:</strong> ${escV14(entry.itemDescription)} (${escV14(labelWebInKindCategory(entry.contributionCategory))})</div>
+      <div><strong>Donor-Reported Estimated Value:</strong> $${(Number(entry.estimatedValueUsd) || 0).toFixed(2)} (Non-cash in-kind contribution)</div>
+      <div><strong>Development Director:</strong> Ann Brugger — (610) 926-3406 ext. 1216</div>
+      <div style="margin-top:22px;">Activities Chair Signature: _____________________________________</div>
+    </div>
+  </body></html>`;
+}
+
+export function computeWebAnnualFiscalRollup(st = {}, cycleYear = st?.selectedCycleYear || 2027) {
+  const yr = Number(cycleYear) || 2027;
+  const yearActs = [...(st.activities || [])]
+    .filter((a) => Number(a.cycleYear) === yr)
+    .sort((a, b) => String(a.targetDate || '9999-99-99').localeCompare(String(b.targetDate || '9999-99-99')));
+  const yearIds = new Set(yearActs.map((a) => a.id));
+
+  const eventRows = yearActs.map((act) => {
+    const gateGross = (st.gateDeposits || [])
+      .filter((d) => d.activityId === act.id)
+      .reduce((s, d) => s + computeWebDepositTotals(d).grandGross, 0);
+    const itemizedExp = (st.expenseLedger || [])
+      .filter((e) => e.activityId === act.id)
+      .reduce((s, e) => s + Math.max(0, Number(e.amount) || 0), 0);
+    const youthBasis = (Number(act.checkedInYouth) || 0) > 0
+      ? Number(act.checkedInYouth)
+      : Math.max(0, Number(act.expectedYouthForBudget) || 0);
+    const sim = youthBasis > 0 || (Number(act.fixedCostEstimate) || 0) > 0
+      ? simulateWebWhatIfTurnout({
+          fixedCost: act.fixedCostEstimate,
+          variablePerScout: act.perScoutVariableCost,
+          simulatedYouth: Math.max(1, youthBasis),
+          candidateFeePerYouth: (Number(act.feePerYouth) || 0) > 0 ? act.feePerYouth : null,
+        })
+      : null;
+
+    const hasActualInc = (Number(act.budgetIncome) || 0) > 0 || gateGross > 0;
+    const hasActualExp = (Number(act.budgetExpenses) || 0) > 0 || itemizedExp > 0;
+    const grossIncome = hasActualInc
+      ? Math.max(Number(act.budgetIncome) || 0, gateGross)
+      : (sim ? sim.revenueAtSimulated : 0);
+    const cashExpenses = hasActualExp
+      ? Math.max(Number(act.budgetExpenses) || 0, itemizedExp)
+      : (sim ? sim.totalCostAtSimulated : 0);
+    const inKindValue = (st.inKindSponsorships || [])
+      .filter((s) => s.activityId === act.id)
+      .reduce((sum, s) => sum + Math.max(0, Number(s.estimatedValueUsd) || 0), 0);
+
+    return {
+      activityId: act.id,
+      title: act.title,
+      track: act.track,
+      targetDate: act.targetDate || 'TBD',
+      youthCount: youthBasis,
+      grossIncome,
+      cashExpenses,
+      netCashSurplus: grossIncome - cashExpenses,
+      inKindValue,
+      isActualized: hasActualInc || hasActualExp,
+    };
+  });
+
+  const unlinkedReceipts = (st.expenseLedger || [])
+    .filter((e) => !e.activityId || !yearIds.has(e.activityId))
+    .filter((e) => String(e.date || '').startsWith(String(yr)))
+    .reduce((s, e) => s + Math.max(0, Number(e.amount) || 0), 0);
+
+  const totalGrossIncome = eventRows.reduce((s, r) => s + r.grossIncome, 0);
+  const totalCashExpenses = eventRows.reduce((s, r) => s + r.cashExpenses, 0) + unlinkedReceipts;
+  const netCashSurplus = totalGrossIncome - totalCashExpenses;
+
+  const totalInKindSponsorshipValue = (st.inKindSponsorships || [])
+    .filter((s) => !s.activityId || yearIds.has(s.activityId) || String(s.receivedDate || '').startsWith(String(yr)))
+    .reduce((sum, s) => sum + Math.max(0, Number(s.estimatedValueUsd) || 0), 0);
+
+  const totalCarryoverCreditDollars = (st.carryoverCredits || [])
+    .filter((c) => Number(c.cycleYear) === yr || yearIds.has(c.sourceActivityId))
+    .reduce((sum, c) => sum + Math.max(0, Number(c.quantityLeftover) || 0) * Math.max(0, Number(c.unitCostPaid) || 0), 0);
+
+  const unreimbReceipts = (st.expenseLedger || [])
+    .filter((e) => !e.reimbursed && (!e.activityId || yearIds.has(e.activityId) || String(e.date || '').startsWith(String(yr))))
+    .reduce((s, e) => s + Math.max(0, Number(e.amount) || 0), 0);
+  const unreimbMileage = (st.mileageLogs || [])
+    .filter((m) => !m.reimbursed && (!m.activityId || yearIds.has(m.activityId) || String(m.date || '').startsWith(String(yr))))
+    .reduce((s, m) => s + Math.max(0, Number(m.miles) || 0) * Math.max(0, Number(m.ratePerMile ?? 0.25) || 0), 0);
+  const totalUnreimbursedOutOfPocket = unreimbReceipts + unreimbMileage;
+  const combinedFiscalBenefit = netCashSurplus + totalInKindSponsorshipValue + totalCarryoverCreditDollars;
+
+  let healthCls = 'good';
+  let healthHeadline = `Balanced Break-Even ✓ (+$${netCashSurplus.toFixed(2)} net cash)`;
+  if (!eventRows.length && totalCashExpenses === 0) {
+    healthCls = '';
+    healthHeadline = `No ${yr} fiscal entries yet — add events or receipts to build rollup`;
+  } else if (netCashSurplus >= 50) {
+    healthCls = 'good';
+    healthHeadline = `Zero-Deficit Council Health ✓ (+$${netCashSurplus.toFixed(2)} net cash surplus)`;
+  } else if (netCashSurplus < -0.01) {
+    healthCls = 'urgent';
+    healthHeadline = `Deficit Alert (-$${Math.abs(netCashSurplus).toFixed(2)}) — adjust fee tier, sponsorship, or patch qty`;
+  }
+
+  return {
+    cycleYear: yr,
+    eventRows,
+    totalYouthServed: eventRows.reduce((s, r) => s + r.youthCount, 0),
+    totalGrossIncome,
+    totalCashExpenses,
+    netCashSurplus,
+    totalInKindSponsorshipValue,
+    totalCarryoverCreditDollars,
+    totalUnreimbursedOutOfPocket,
+    combinedFiscalBenefit,
+    healthCls,
+    healthHeadline,
+  };
+}
+
+export function buildWebAnnualFiscalRollupBrief(st = {}, report = computeWebAnnualFiscalRollup(st)) {
+  const prof = st?.profile || {};
+  return [
+    `HAWK MOUNTAIN COUNCIL • ${report.cycleYear} MASTER DISTRICT ACTIVITIES FISCAL ROLLUP`,
+    `To: Linda Preston (Accounting Manager, ext. 1212) • Abby Rose Wertman (Frontier DE, ext. 1233)`,
+    `CC: Randy Michael Harders (District Chair) • Mandy Diana Hinkel (Vice-Chair)`,
+    `From: ${prof.name || 'Chad D. Geist'} (${prof.roleTitle || 'District Activities Lead'})`,
+    `────────────────────────────────────────────────────────────`,
+    `FISCAL HEALTH VERDICT: ${report.healthHeadline}`,
+    `• Events Included (${report.cycleYear}): ${report.eventRows.length} • Youth Basis/Served: ${report.totalYouthServed}`,
+    `• Gross Registration & Gate Revenue: $${report.totalGrossIncome.toFixed(2)}`,
+    `• Total Cash Expenses (Budgets + Itemized Receipts): $${report.totalCashExpenses.toFixed(2)}`,
+    `• Net Cash Surplus / (Deficit): $${report.netCashSurplus.toFixed(2)}`,
+    `• In-Kind Community Sponsorship Offset (ext. 1216): $${report.totalInKindSponsorshipValue.toFixed(2)}`,
+    `• Leftover Patch & Award Carryover Credit (ext. 1210): $${report.totalCarryoverCreditDollars.toFixed(2)}`,
+    `• Open Volunteer Out-of-Pocket + Mileage Due: $${report.totalUnreimbursedOutOfPocket.toFixed(2)}`,
+    ``,
+    `PER-EVENT BREAKDOWN:`,
+    ...(report.eventRows.length === 0
+      ? [`• No ${report.cycleYear} events logged yet.`]
+      : report.eventRows.map((r) => {
+          const mode = r.isActualized ? 'Actual' : 'Projected';
+          const sign = r.netCashSurplus >= 0 ? '+' : '-';
+          return `• [${r.targetDate}] ${r.title} (${mode}): Rev $${r.grossIncome.toFixed(2)} - Exp $${r.cashExpenses.toFixed(2)} = ${sign}$${Math.abs(r.netCashSurplus).toFixed(2)} (In-Kind $${r.inKindValue.toFixed(2)})`;
+        })),
+  ].join('\n');
+}
+
+export function buildWebAnnualFiscalRollupPrintHtml(st = {}, cycleYear = st?.selectedCycleYear || 2027) {
+  const report = computeWebAnnualFiscalRollup(st, cycleYear);
+  const prof = st?.profile || {};
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"/><title>${report.cycleYear} Master Fiscal Rollup — Frontier District</title>
+  <style>
+    @page { size: portrait; margin: 0.5in; }
+    body { font-family: system-ui, -apple-system, sans-serif; color: #0f172a; margin: 0; font-variant-numeric: tabular-nums; }
+    .hdr { background: #133024; color: #fff; padding: 16px 20px; border-radius: 10px; border-bottom: 4px solid #10b981; }
+    .hdr h1 { margin: 4px 0; font-size: 18px; }
+    .hdr div { font-size: 12px; color: #a7f3d0; }
+    .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 14px; }
+    .kpi { border: 1.5px solid #cbd5e1; border-radius: 10px; padding: 10px 12px; background: #f8fafc; }
+    .kpi .lbl { font-size: 11px; color: #475569; text-transform: uppercase; font-weight: 700; }
+    .kpi .val { font-size: 17px; font-weight: 800; color: #133024; margin-top: 2px; }
+    .box { border: 1.5px solid #cbd5e1; border-radius: 10px; padding: 14px 16px; margin-top: 14px; background: #f8fafc; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 8px; }
+    th, td { border-bottom: 1px solid #cbd5e1; text-align: left; padding: 6px 5px; }
+  </style></head><body>
+    <div class="hdr">
+      <div>HAWK MOUNTAIN COUNCIL • ACCOUNTING CLOSEOUT &amp; MASTER FISCAL ROLLUP (EXT. 1212)</div>
+      <h1>${escV14(prof.districtName || 'Frontier District')} • ${report.cycleYear} Annual Activities Fiscal Report</h1>
+      <div>Submitted by ${escV14(prof.name || 'Chad D. Geist')} (${escV14(prof.roleTitle || 'District Activities Lead')}) • ${escV14(report.healthHeadline)}</div>
+    </div>
+    <div class="kpis">
+      <div class="kpi"><div class="lbl">Gross Revenue</div><div class="val">$${report.totalGrossIncome.toFixed(2)}</div></div>
+      <div class="kpi"><div class="lbl">Cash Expenses</div><div class="val">$${report.totalCashExpenses.toFixed(2)}</div></div>
+      <div class="kpi"><div class="lbl">Net Cash Surplus</div><div class="val">${report.netCashSurplus >= 0 ? '+' : '-'}$${Math.abs(report.netCashSurplus).toFixed(2)}</div></div>
+      <div class="kpi"><div class="lbl">In-Kind Sponsorships (1216)</div><div class="val">$${report.totalInKindSponsorshipValue.toFixed(2)}</div></div>
+      <div class="kpi"><div class="lbl">Patch Carryover Credit (1210)</div><div class="val">$${report.totalCarryoverCreditDollars.toFixed(2)}</div></div>
+      <div class="kpi"><div class="lbl">Combined Fiscal Benefit</div><div class="val">$${report.combinedFiscalBenefit.toFixed(2)}</div></div>
+    </div>
+    <div class="box">
+      <div style="font-weight:800;color:#133024;text-transform:uppercase;font-size:13px;">Per-Event Revenue, Expense &amp; Net Surplus Breakdown (${report.cycleYear})</div>
+      <table>
+        <thead><tr><th scope="col">Date</th><th scope="col">Event</th><th scope="col">Mode</th><th scope="col">Youth</th><th scope="col">Income</th><th scope="col">Expenses</th><th scope="col">Net Cash</th><th scope="col">In-Kind</th></tr></thead>
+        <tbody>
+          ${report.eventRows.length === 0 ? `<tr><td colspan="8">No ${report.cycleYear} events logged yet.</td></tr>` : report.eventRows.map((r) => `
+            <tr>
+              <td>${escV14(r.targetDate)}</td>
+              <th scope="row">${escV14(r.title)}</th>
+              <td>${r.isActualized ? 'Actual' : 'Projected'}</td>
+              <td>${r.youthCount}</td>
+              <td>$${r.grossIncome.toFixed(2)}</td>
+              <td>$${r.cashExpenses.toFixed(2)}</td>
+              <td><strong>${r.netCashSurplus >= 0 ? '+' : '-'}$${Math.abs(r.netCashSurplus).toFixed(2)}</strong></td>
+              <td>$${r.inKindValue.toFixed(2)}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+    <div style="margin-top:26px;font-size:12.5px;display:flex;justify-content:space-between;">
+      <span>Activities Chair Signature: ___________________________</span>
+      <span>Accounting / DE Review (ext. 1212 / 1233): ___________________________</span>
+    </div>
+  </body></html>`;
+}
+
+export const WEB_VEHICLE_ZONES = [
+  ['TRACK_TRAILER', 'Pinewood / District Track Trailer', 'Track Trailer'],
+  ['PICKUP_BED', 'Pickup Truck Bed', 'Pickup Bed'],
+  ['HQ_TRUNK', 'Chair HQ Trunk / Cab', 'HQ Trunk'],
+  ['VOLUNTEER_SUV', 'Support Team SUV', 'Team SUV'],
+];
+
+export function labelWebVehicleZone(zone = '', short = false) {
+  const row = WEB_VEHICLE_ZONES.find(([k]) => k === zone) || WEB_VEHICLE_ZONES[0];
+  return short ? row[2] : row[1];
+}
+
+export function syncWebTotesToLoadManifest(st) {
+  st.vehicleLoadManifest = Array.isArray(st.vehicleLoadManifest) ? st.vehicleLoadManifest : [];
+  const existingToteIds = new Set(st.vehicleLoadManifest.map((m) => m.toteId).filter(Boolean));
+  const missing = (st.gearTotes || []).filter((t) => t?.id && !existingToteIds.has(t.id));
+  const stamp = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  missing.forEach((t) => {
+    const lbl = String(t.label || '').toLowerCase();
+    const zone = /track|derby|sled/.test(lbl)
+      ? 'TRACK_TRAILER'
+      : /canopy|igloo/.test(lbl)
+        ? 'PICKUP_BED'
+        : 'HQ_TRUNK';
+    st.vehicleLoadManifest.push({
+      id: `load-tote-${t.id}`,
+      activityId: '',
+      toteId: t.id,
+      itemName: t.label || 'Gear Tote',
+      vehicleZone: zone,
+      loadStage: 'STAGED',
+      assignedDriver: '',
+      weightOrNotes: t.category || t.holderOrLocation || '',
+      updatedAtLabel: stamp,
+    });
+  });
+  return missing.length;
+}
+
+export function advanceWebLoadManifestStage(st, itemId) {
+  const list = Array.isArray(st?.vehicleLoadManifest) ? st.vehicleLoadManifest : [];
+  const item = list.find((m) => m.id === itemId);
+  if (!item) return null;
+  const order = ['STAGED', 'LOADED_IN', 'PACKED_OUT'];
+  const idx = order.indexOf(item.loadStage || 'STAGED');
+  item.loadStage = order[(idx + 1) % order.length];
+  item.updatedAtLabel = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  return item;
+}
+
+export function buildWebVehicleLoadManifestPrintHtml(st = {}) {
+  const items = Array.isArray(st.vehicleLoadManifest) ? st.vehicleLoadManifest : [];
+  const prof = st.profile || {};
+  const loadedCnt = items.filter((i) => i.loadStage === 'LOADED_IN' || i.loadStage === 'PACKED_OUT').length;
+  const packedCnt = items.filter((i) => i.loadStage === 'PACKED_OUT').length;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"/><title>Vehicle &amp; Track-Trailer Load-Plan Manifest</title>
+  <style>
+    @page { size: portrait; margin: 0.5in; }
+    body { font-family: system-ui, -apple-system, sans-serif; color: #0f172a; margin: 0; }
+    .hdr { background: #133024; color: #fff; padding: 16px 20px; border-radius: 10px; border-bottom: 4px solid #d97706; }
+    .hdr h1 { margin: 4px 0; font-size: 18px; }
+    .hdr div { font-size: 12px; color: #a7f3d0; }
+    .box { border: 1.5px solid #cbd5e1; border-radius: 10px; padding: 12px 16px; margin-top: 12px; background: #f8fafc; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 6px; }
+    th, td { border-bottom: 1px solid #cbd5e1; text-align: left; padding: 6px 5px; }
+  </style></head><body>
+    <div class="hdr">
+      <div>FRONTIER DISTRICT • 2-STAGE VEHICLE &amp; TRACK-TRAILER LOAD-PLAN MANIFEST</div>
+      <h1>Zero Gear Left Behind at Camp Checkoff Sheet</h1>
+      <div>Load-In Verified: ${loadedCnt}/${items.length} • Camp Pack-Out Verified: ${packedCnt}/${items.length} • Lead: ${escV14(prof.name || 'Chad D. Geist')}</div>
+    </div>
+    ${WEB_VEHICLE_ZONES.map(([zoneKey, zoneTitle]) => {
+      const zItems = items.filter((i) => (i.vehicleZone || 'TRACK_TRAILER') === zoneKey);
+      if (!zItems.length) return '';
+      return `
+        <div class="box">
+          <div style="font-weight:800;color:#133024;text-transform:uppercase;font-size:13px;">${escV14(zoneTitle)} (${zItems.length} item(s))</div>
+          <table>
+            <thead><tr><th scope="col">Load-In</th><th scope="col">Pack-Out</th><th scope="col">Gear / Track Item</th><th scope="col">Driver</th><th scope="col">Tie-Down / Notes</th><th scope="col">NFC Payload</th></tr></thead>
+            <tbody>
+              ${zItems.map((it) => `
+                <tr>
+                  <td>${it.loadStage === 'LOADED_IN' || it.loadStage === 'PACKED_OUT' ? '☑ In' : '☐ In'}</td>
+                  <td>${it.loadStage === 'PACKED_OUT' ? '☑ Out' : '☐ Out'}</td>
+                  <th scope="row">${escV14(it.itemName)}</th>
+                  <td>${escV14(it.assignedDriver || '—')}</td>
+                  <td>${escV14(it.weightOrNotes || '')}</td>
+                  <td><code>FAH1|LOAD|${escV14(it.id)}</code></td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }).join('')}
+    ${items.length === 0 ? `<div class="box">No load-plan items entered yet.</div>` : ''}
+  </body></html>`;
+}
+
+export function applyWebCarryoverToProcurement(st, creditId, procurementId) {
+  const credit = (st?.carryoverCredits || []).find((c) => c.id === creditId);
+  const proc = (st?.procurementItems || []).find((p) => p.id === procurementId);
+  if (!credit || !proc) return false;
+  proc.onHandCarryover = Math.max(0, Number(credit.quantityLeftover) || 0);
+  credit.appliedToProcurementId = proc.id;
+  credit.disposition = 'CARRYOVER_NEXT_YEAR';
+  return true;
+}
+
+export function buildWebReimbursementVoucherBrief(st = {}, volunteerName = '', mileageItems = [], expenseItems = []) {
+  const prof = st.profile || {};
+  const payee = volunteerName || prof.name || 'Chad D. Geist';
+  const mileSub = mileageItems.reduce((s, m) => s + Math.max(0, Number(m.miles) || 0) * Math.max(0, Number(m.ratePerMile ?? 0.25) || 0), 0);
+  const recSub = expenseItems.reduce((s, e) => s + Math.max(0, Number(e.amount) || 0), 0);
+  const grand = mileSub + recSub;
+  return [
+    `HAWK MOUNTAIN COUNCIL • VOLUNTEER MILEAGE & OUT-OF-POCKET REIMBURSEMENT VOUCHER`,
+    `Beaver Family Service Center • 5027 Pottsville Pike, Reading, PA 19605 • (610) 926-3406`,
+    `To: Linda Preston (Accounting Manager, ext. 1212) • CC: Abby Rose Wertman (Frontier DE, ext. 1233)`,
+    `Payee / Volunteer: ${payee} • District: ${prof.districtName || 'Frontier District'}`,
+    `Date Submitted: ${new Date().toISOString().slice(0, 10)}`,
+    `────────────────────────────────────────────────────────────`,
+    `1. VOLUNTEER MILEAGE TRIPS (${mileageItems.length} leg(s) • Subtotal $${mileSub.toFixed(2)})`,
+    ...(mileageItems.length === 0
+      ? [`• None claimed on this voucher.`]
+      : mileageItems.map((m) => {
+          const amt = Math.max(0, Number(m.miles) || 0) * Math.max(0, Number(m.ratePerMile ?? 0.25) || 0);
+          return `• [${m.date || ''}] ${m.originToDestination} (${m.purpose || 'Activities'}): ${Number(m.miles || 0).toFixed(1)} mi @ $${Number(m.ratePerMile ?? 0.25).toFixed(2)}/mi = $${amt.toFixed(2)}`;
+        })),
+    ``,
+    `2. ITEMIZED OUT-OF-POCKET RECEIPTS (${expenseItems.length} receipt(s) • Subtotal $${recSub.toFixed(2)})`,
+    ...(expenseItems.length === 0
+      ? [`• None claimed on this voucher.`]
+      : expenseItems.map((e) => `• [${e.date || ''}] ${e.category || 'Supplies'} — ${e.description || ''}${e.receiptRef ? ` (#${e.receiptRef})` : ''}: $${(Number(e.amount) || 0).toFixed(2)}`)),
+    ``,
+    `TOTAL REIMBURSEMENT REQUESTED: $${grand.toFixed(2)}`,
+  ].join('\n');
+}
+
+export function buildWebReimbursementVoucherPrintHtml(st = {}, volunteerName = '', mileageItems = [], expenseItems = []) {
+  const prof = st.profile || {};
+  const payee = volunteerName || prof.name || 'Chad D. Geist';
+  const mileSub = mileageItems.reduce((s, m) => s + Math.max(0, Number(m.miles) || 0) * Math.max(0, Number(m.ratePerMile ?? 0.25) || 0), 0);
+  const recSub = expenseItems.reduce((s, e) => s + Math.max(0, Number(e.amount) || 0), 0);
+  const grand = mileSub + recSub;
+  const dataUrlThumbs = expenseItems.filter((e) => String(e.receiptThumbPath || '').startsWith('data:image/'));
+
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"/><title>Reimbursement Voucher — ${escV14(payee)}</title>
+  <style>
+    @page { size: portrait; margin: 0.5in; }
+    body { font-family: system-ui, -apple-system, sans-serif; color: #0f172a; margin: 0; font-variant-numeric: tabular-nums; }
+    .hdr { background: #133024; color: #fff; padding: 16px 20px; border-radius: 10px; border-bottom: 4px solid #d97706; }
+    .hdr h1 { margin: 4px 0; font-size: 18px; }
+    .hdr div { font-size: 12px; color: #a7f3d0; }
+    .box { border: 1.5px solid #cbd5e1; border-radius: 10px; padding: 12px 16px; margin-top: 14px; background: #f8fafc; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 6px; }
+    th, td { border-bottom: 1px solid #cbd5e1; text-align: left; padding: 6px 5px; }
+  </style></head><body>
+    <div class="hdr">
+      <div>HAWK MOUNTAIN COUNCIL • BEAVER SERVICE CENTER REIMBURSEMENT VOUCHER (EXT. 1212)</div>
+      <h1>Volunteer Mileage &amp; Out-of-Pocket Expense Claim — $${grand.toFixed(2)}</h1>
+      <div>Payee: ${escV14(payee)} • District: ${escV14(prof.districtName || 'Frontier District')} • Submitted: ${escV14(new Date().toISOString().slice(0, 10))}</div>
+    </div>
+    <div class="box">
+      <div style="font-weight:800;color:#133024;text-transform:uppercase;font-size:13px;">1. Volunteer Mileage Trips (Subtotal: $${mileSub.toFixed(2)})</div>
+      <table>
+        <thead><tr><th scope="col">Date</th><th scope="col">Origin → Destination</th><th scope="col">Purpose</th><th scope="col">Miles</th><th scope="col">Rate</th><th scope="col">Amount</th></tr></thead>
+        <tbody>
+          ${mileageItems.length === 0 ? `<tr><td colspan="6">No mileage legs claimed on this voucher.</td></tr>` : mileageItems.map((m) => {
+            const amt = Math.max(0, Number(m.miles) || 0) * Math.max(0, Number(m.ratePerMile ?? 0.25) || 0);
+            return `<tr><td>${escV14(m.date)}</td><th scope="row">${escV14(m.originToDestination)}</th><td>${escV14(m.purpose)}</td><td>${Number(m.miles || 0).toFixed(1)}</td><td>$${Number(m.ratePerMile ?? 0.25).toFixed(2)}</td><td>$${amt.toFixed(2)}</td></tr>`;
+          }).join('')}
+        </tbody>
+      </table>
+    </div>
+    <div class="box">
+      <div style="font-weight:800;color:#133024;text-transform:uppercase;font-size:13px;">2. Itemized Out-of-Pocket Receipts (Subtotal: $${recSub.toFixed(2)})</div>
+      <table>
+        <thead><tr><th scope="col">Date</th><th scope="col">Category</th><th scope="col">Description</th><th scope="col">Ref #</th><th scope="col">Amount</th></tr></thead>
+        <tbody>
+          ${expenseItems.length === 0 ? `<tr><td colspan="5">No out-of-pocket receipts claimed on this voucher.</td></tr>` : expenseItems.map((e) => `
+            <tr><td>${escV14(e.date)}</td><td>${escV14(e.category)}</td><th scope="row">${escV14(e.description)}</th><td>${escV14(e.receiptRef || '—')}</td><td>$${(Number(e.amount) || 0).toFixed(2)}</td></tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+    <div class="box">
+      <div style="font-size:15px;font-weight:800;color:#133024;">TOTAL REIMBURSEMENT CLAIMED: $${grand.toFixed(2)}</div>
+      <div style="font-size:12px;color:#475569;margin-top:4px;">I certify these expenses were incurred exclusively for official Frontier District / Hawk Mountain Council youth activities.</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:26px;font-size:12.5px;">
+        <div>Claimant Signature: ___________________________</div>
+        <div>Accounting / DE Approval (ext. 1212): _____________________</div>
+      </div>
+    </div>
+    ${dataUrlThumbs.length ? `
+      <div class="box" style="page-break-before:always;">
+        <div style="font-weight:800;color:#133024;text-transform:uppercase;font-size:13px;margin-bottom:8px;">Attached Receipt Image Proofs (${dataUrlThumbs.length})</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+          ${dataUrlThumbs.map((e) => `
+            <div style="border:1px solid #cbd5e1;border-radius:8px;padding:8px;">
+              <div style="font-weight:700;font-size:12px;">${escV14(e.date)} • $${(Number(e.amount) || 0).toFixed(2)} — ${escV14(e.description)}</div>
+              <img src="${escV14(e.receiptThumbPath)}" alt="Receipt proof" style="max-width:100%;max-height:240px;margin-top:6px;border-radius:6px;" />
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    ` : ''}
+  </body></html>`;
+}
