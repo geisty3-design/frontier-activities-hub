@@ -163,8 +163,7 @@ fun V1400PatchVendorTierQuoteCard(
 
     BentoCard {
         SectionHeaderRow(
-            eyebrow = "Scout Shop Procurement • Victoria Krott (ext. 1210)",
-            title = "Patch & Trophy Vendor Tier-Quote Vault",
+            title = "🎨 Patch & Trophy Vendor Tier-Quote Vault (Victoria Krott ext. 1210)",
             subtitle = "Compare 50 / 100 / 150 / 250 quantity breaks with amortized setup fees, attach artwork proof & push to Scout Shop",
         )
 
@@ -420,7 +419,7 @@ fun V1400PatchVendorTierQuoteCard(
                                     }
                                 }
                                 StatusPill(
-                                    text = cutoff.badge,
+                                    label = cutoff.badge,
                                     tone = if (cutoff.isUrgent) HorizonVerdictTone.URGENT else HorizonVerdictTone.GOOD,
                                 )
                             }
@@ -561,8 +560,7 @@ fun V1400InKindSponsorshipLedgerCard(
 
     BentoCard {
         SectionHeaderRow(
-            eyebrow = "Council Development • Ann Brugger (ext. 1216)",
-            title = "In-Kind Community Donation & Sponsorship Ledger",
+            title = "🤝 In-Kind Community Donation & Sponsorship Ledger (Ann Brugger ext. 1216)",
             subtitle = "Track donated snacks, lumber, trophies & fee waivers ($${"%.0f".format(totalInKindUsd)} total offset) + 1-page Donor Thank-You PDF",
         )
 
@@ -849,8 +847,7 @@ fun V1400AnnualFiscalRollupCard(
 
     BentoCard {
         SectionHeaderRow(
-            eyebrow = "Accounting Closeout • Linda Preston (ext. 1212)",
-            title = "${report.cycleYear} Master District Activities Fiscal Rollup",
+            title = "📈 ${report.cycleYear} Master District Activities Fiscal Rollup (Linda Preston ext. 1212)",
             subtitle = report.healthHeadline,
         )
 
@@ -1082,8 +1079,7 @@ fun V1400VehicleLoadManifestCard(
 
     BentoCard {
         SectionHeaderRow(
-            eyebrow = "Zero Gear Left at Camp • Synced with NFC & Pixel Watch 4",
-            title = "Vehicle & Track-Trailer 2-Stage Load-Plan Manifest",
+            title = "🚚 Vehicle & Track-Trailer 2-Stage Load-Plan Manifest (+ NFC & Watch 4)",
             subtitle = "Load-In: $loadedCount/${items.size} • Camp Pack-Out: $packedCount/${items.size}" +
                 if (leftAtCampCount > 0) " • $leftAtCampCount still at venue" else "",
         )
@@ -1269,7 +1265,7 @@ fun V1400VehicleLoadManifestCard(
                                     }
                                 }
                                 StatusPill(
-                                    text = VehicleLoadStage.label(lm.loadStage),
+                                    label = VehicleLoadStage.label(lm.loadStage),
                                     tone = when (lm.loadStage) {
                                         VehicleLoadStage.PACKED_OUT -> HorizonVerdictTone.GOOD
                                         VehicleLoadStage.LOADED_IN -> HorizonVerdictTone.WARN
@@ -1350,8 +1346,7 @@ fun V1400CarryoverCreditTrackerCard(
 
     BentoCard {
         SectionHeaderRow(
-            eyebrow = "Surplus Awards & Patches • Victoria Krott (ext. 1210)",
-            title = "Leftover Patch & Award Carryover Credit Tracker",
+            title = "🏷️ Leftover Patch & Award Carryover Credit Tracker (Victoria Krott ext. 1210)",
             subtitle = "Track undated surplus patches, ribbons & trophies ($${"%.2f".format(totalCarryoverUsd)} carryover credit) & apply directly to Scout Shop orders",
         )
 
@@ -1592,8 +1587,7 @@ fun V1400MileageReimbursementVoucherCard(
 
     BentoCard {
         SectionHeaderRow(
-            eyebrow = "Beaver Service Center • Linda Preston (ext. 1212)",
-            title = "Volunteer Mileage & Receipt Reimbursement Voucher",
+            title = "🧾 Volunteer Mileage & Receipt Reimbursement Voucher (Linda Preston ext. 1212)",
             subtitle = "Combine trip mileage legs + unreimbursed ML Kit OCR receipts ($${"%.2f".format(openTotalUsd)} open) into a 1-page signature PDF",
         )
 
