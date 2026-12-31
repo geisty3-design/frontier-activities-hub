@@ -95,6 +95,7 @@ class MainActivity : ComponentActivity() {
             var statusBanner by remember { mutableStateOf<String?>(null) }
             var themeMode by remember { mutableStateOf(uiPrefs.getString("theme_mode", "ridge") ?: "ridge") }
             var dynamicColor by remember { mutableStateOf(uiPrefs.getBoolean("dynamic_color", false)) }
+            var winterGloveMode by remember { mutableStateOf(uiPrefs.getBoolean("winter_glove_mode", false)) }
             val undoStack = remember { mutableStateListOf<ActivitiesHubState>() }
             var pendingSaveJob by remember { mutableStateOf<Job?>(null) }
 
@@ -283,6 +284,7 @@ class MainActivity : ComponentActivity() {
             FrontierActivitiesTheme(
                 themeMode = themeMode,
                 dynamicColor = dynamicColor,
+                winterGloveMode = winterGloveMode,
             ) {
                 if (!isHydrated) {
                     Surface(
@@ -301,6 +303,7 @@ class MainActivity : ComponentActivity() {
                         state = appState,
                         themeMode = themeMode,
                         dynamicColor = dynamicColor,
+                        winterGloveMode = winterGloveMode,
                         canUndo = undoStack.isNotEmpty(),
                         onUndo = {
                             if (undoStack.isNotEmpty()) {
@@ -311,10 +314,20 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         onCycleThemeMode = {
-                            val order = listOf("ridge", "campfire", "rednight", "daylight")
+                            val order = listOf("ridge", "campfire", "rednight", "daylight", "sunlight")
                             val next = order[(order.indexOf(themeMode) + 1) % order.size]
                             themeMode = next
                             uiPrefs.edit().putString("theme_mode", next).apply()
+                        },
+                        onSelectThemeMode = { selected ->
+                            themeMode = selected
+                            uiPrefs.edit().putString("theme_mode", selected).apply()
+                        },
+                        onToggleWinterGloveMode = {
+                            val next = !winterGloveMode
+                            winterGloveMode = next
+                            uiPrefs.edit().putBoolean("winter_glove_mode", next).apply()
+                            statusBanner = if (next) "🧤 Winter-Glove Oversized Touch ON" else "Standard Touch Density Restored"
                         },
                         onToggleDynamicColor = {
                             val next = !dynamicColor

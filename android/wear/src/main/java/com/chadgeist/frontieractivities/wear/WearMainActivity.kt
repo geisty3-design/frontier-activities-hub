@@ -174,6 +174,7 @@ fun FrontierPixelWatch4App() {
     var fiveMinRosHapticEnabled by remember { mutableStateOf(initialClockPrefs.fiveMinRosHapticEnabled) }
     var camporeeAodEnabled by remember { mutableStateOf(initialClockPrefs.camporeeAodEnabled) }
     var redNightVisionEnabled by remember { mutableStateOf(initialClockPrefs.redNightVisionEnabled) }
+    var winterGloveEnabled by remember { mutableStateOf(initialClockPrefs.winterGloveEnabled) }
     var alertedRosBlockIds by remember { mutableStateOf(setOf<String>()) }
     var nwsRefreshing by remember { mutableStateOf(false) }
 
@@ -190,6 +191,7 @@ fun FrontierPixelWatch4App() {
                 fiveMinRosHapticEnabled = fiveMinRosHapticEnabled,
                 camporeeAodEnabled = camporeeAodEnabled,
                 redNightVisionEnabled = redNightVisionEnabled,
+                winterGloveEnabled = winterGloveEnabled,
             ),
         )
     }
@@ -877,8 +879,20 @@ fun FrontierPixelWatch4App() {
     val activeChipBg = if (redNightVisionEnabled) WatchRedNightSurfaceHigh else WatchSurfaceHigh
     val activeAccent = if (redNightVisionEnabled) WatchRedNightPrimary else WatchEmerald
     val activeHeaderColor = if (redNightVisionEnabled) WatchRedNightPrimary else WatchAmber
+    val baseWatchDensity = androidx.compose.ui.platform.LocalDensity.current
+    val effectiveWatchDensity = if (winterGloveEnabled) {
+        androidx.compose.ui.unit.Density(
+            density = baseWatchDensity.density * 1.11f,
+            fontScale = baseWatchDensity.fontScale * 1.07f,
+        )
+    } else {
+        baseWatchDensity
+    }
 
-    CompositionLocalProvider(LocalWatchRedNight provides redNightVisionEnabled) {
+    CompositionLocalProvider(
+        LocalWatchRedNight provides redNightVisionEnabled,
+        androidx.compose.ui.platform.LocalDensity provides effectiveWatchDensity,
+    ) {
     MaterialTheme(colors = if (redNightVisionEnabled) WatchRedNightColors else FrontierWearColors) {
     Scaffold(
         timeText = { TimeText() },
@@ -979,7 +993,7 @@ fun FrontierPixelWatch4App() {
                             },
                             label = {
                                 Text(
-                                    if (redNightVisionEnabled) "🔴 Night ON" else "🔴 Night",
+                                    if (redNightVisionEnabled) "🔴 ON" else "🔴 Night",
                                     fontSize = 9.5.sp,
                                 )
                             },
@@ -987,7 +1001,26 @@ fun FrontierPixelWatch4App() {
                                 backgroundColor = if (redNightVisionEnabled) Color(0xFF3A0808) else activeChipBg,
                                 contentColor = if (redNightVisionEnabled) WatchRedNightPrimary else WatchCoral,
                             ),
-                            modifier = Modifier.weight(0.95f),
+                            modifier = Modifier.weight(0.85f),
+                        )
+                        CompactChip(
+                            onClick = {
+                                WatchHaptics.tick(context)
+                                winterGloveEnabled = !winterGloveEnabled
+                                persistClockPrefs()
+                                showWristFeedback(if (winterGloveEnabled) "🧤 Winter-Glove Touch ON" else "Glove Mode OFF")
+                            },
+                            label = {
+                                Text(
+                                    if (winterGloveEnabled) "🧤 ON" else "🧤 Glove",
+                                    fontSize = 9.5.sp,
+                                )
+                            },
+                            colors = ChipDefaults.secondaryChipColors(
+                                backgroundColor = activeChipBg,
+                                contentColor = if (winterGloveEnabled) activeAccent else Color.White,
+                            ),
+                            modifier = Modifier.weight(0.85f),
                         )
                         CompactChip(
                             onClick = {
@@ -1009,14 +1042,14 @@ fun FrontierPixelWatch4App() {
                             },
                             label = {
                                 Text(
-                                    "🚗 ${WatchStoreAndSync.formatParkingShortBadge(snapshot.parkingStatus)}",
+                                    "🚗 Lot",
                                     fontSize = 9.5.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             },
                             colors = ChipDefaults.secondaryChipColors(backgroundColor = activeChipBg),
-                            modifier = Modifier.weight(1.25f),
+                            modifier = Modifier.weight(0.8f),
                         )
                     }
                 }

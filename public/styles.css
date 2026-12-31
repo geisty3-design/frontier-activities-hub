@@ -516,8 +516,71 @@ body.red-night-vision button.emerald {
   border-color: #ff3b30 !important;
 }
 
+/* Direct-Sunlight Max-Contrast Outdoor Theme (Pure #FFFFFF + Jet #000000 + Thick 2px Borders for July Day Camp Fields) */
+body.sunlight-max-contrast {
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --surface-high: #f1f5f9;
+  --border: #000000;
+  --text: #000000;
+  --muted: #0f172a;
+  --copper: #061a2e;
+  --copper-strong: #000000;
+  --emerald: #065f46;
+  --coral: #991b1b;
+  background: #ffffff !important;
+  color: #000000 !important;
+}
+body.sunlight-max-contrast .topbar,
+body.sunlight-max-contrast details.org-drawer,
+body.sunlight-max-contrast details.org-drawer[open] > summary,
+body.sunlight-max-contrast .card,
+body.sunlight-max-contrast .subtile,
+body.sunlight-max-contrast .meta-box {
+  background: #ffffff !important;
+  color: #000000 !important;
+  border: 2px solid #000000 !important;
+}
+body.sunlight-max-contrast input,
+body.sunlight-max-contrast select,
+body.sunlight-max-contrast textarea,
+body.sunlight-max-contrast button,
+body.sunlight-max-contrast .btn-link {
+  background: #ffffff !important;
+  color: #000000 !important;
+  border: 2px solid #000000 !important;
+  font-weight: 700;
+}
+body.sunlight-max-contrast button.primary,
+body.sunlight-max-contrast button.emerald,
+body.sunlight-max-contrast .btn-link.primary {
+  background: #061a2e !important;
+  color: #ffffff !important;
+  border: 2px solid #000000 !important;
+}
+
+/* Winter-Glove Oversized Touch Mode (January Klondike Gloves: >=52px Touch Targets & Larger Typography) */
+body.winter-glove-mode button,
+body.winter-glove-mode .btn-link,
+body.winter-glove-mode input,
+body.winter-glove-mode select {
+  min-height: 52px;
+  padding: 12px 16px;
+  font-size: 15.5px;
+}
+body.winter-glove-mode details.org-drawer > summary {
+  padding: 18px 22px;
+  font-size: 16.5px;
+}
+body.winter-glove-mode .nav-tab,
+body.winter-glove-mode .stage-pill {
+  min-height: 54px;
+  font-size: 15px;
+}
+
 @media print {
   body { background: #fff; color: #111; }
   .topbar, .nav-dock, .lifecycle-bar, .no-print { display: none !important; }
   .card, .subtile, details.org-drawer { border-color: #ccc; background: #fff; color: #111; break-inside: avoid; }
 }
+

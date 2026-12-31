@@ -448,6 +448,9 @@ data class ActivitiesHubState(
     val gymTvSignage: com.chadgeist.frontieractivities.util.GymTvSignageConfig =
         com.chadgeist.frontieractivities.util.GymTvSignageConfig(),
     val vanityBaseUrl: String = "",
+    val crestStudio: com.chadgeist.frontieractivities.util.EventCrestStudioConfig =
+        com.chadgeist.frontieractivities.util.EventCrestStudioConfig(),
+    val hallOfHonorArchives: List<com.chadgeist.frontieractivities.util.HallOfHonorYearArchive> = emptyList(),
     val dayCampSupport: List<DayCampSupportItem> = emptyList(),
     val meetingNotes: List<MeetingNote> = emptyList(),
     val actionItems: List<CommitteeActionItem> = emptyList(),

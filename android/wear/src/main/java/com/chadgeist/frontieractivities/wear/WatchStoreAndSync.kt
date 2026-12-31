@@ -215,6 +215,7 @@ data class WatchMultiClockPrefs(
     val fiveMinRosHapticEnabled: Boolean = true,
     val camporeeAodEnabled: Boolean = false,
     val redNightVisionEnabled: Boolean = false,
+    val winterGloveEnabled: Boolean = false,
 )
 
 data class WatchRosNextCountdown(
@@ -941,6 +942,7 @@ object WatchStoreAndSync {
             fiveMinRosHapticEnabled = sp.getBoolean("mc_5min_ros_haptic", true),
             camporeeAodEnabled = sp.getBoolean("mc_camporee_aod", false),
             redNightVisionEnabled = sp.getBoolean("mc_red_night_vision", false),
+            winterGloveEnabled = sp.getBoolean("mc_winter_glove", false),
         )
     }
 
@@ -956,6 +958,7 @@ object WatchStoreAndSync {
             .putBoolean("mc_5min_ros_haptic", prefs.fiveMinRosHapticEnabled)
             .putBoolean("mc_camporee_aod", prefs.camporeeAodEnabled)
             .putBoolean("mc_red_night_vision", prefs.redNightVisionEnabled)
+            .putBoolean("mc_winter_glove", prefs.winterGloveEnabled)
             .apply()
     }
 

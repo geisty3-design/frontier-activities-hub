@@ -73,7 +73,10 @@ fun OrganizationSectionsHost(
     onSaveSnapshot: (String) -> Unit = {},
     onRestoreSnapshot: (SnapshotSlot) -> Unit = {},
     themeMode: String = "ridge",
+    winterGloveMode: Boolean = false,
     onCycleThemeMode: () -> Unit = {},
+    onSelectThemeMode: (String) -> Unit = {},
+    onToggleWinterGloveMode: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -1579,6 +1582,25 @@ fun OrganizationSectionsHost(
 
                     EventLifecycleStage.SAFETY -> {
                         LifecycleAccordionCard(
+                            cardId = "dist-crest-ergonomics",
+                            title = "🎨 Event Crest Studio & All-Weather Field Ergonomics",
+                            subtitle = "Customize PDF crests, palettes & patch art + toggle Winter-Glove buttons & Sunlight Max-Contrast",
+                            badge = if (winterGloveMode) "🧤 Glove ON" else com.chadgeist.frontieractivities.util.CrestPalettePreset.label(state.crestStudio.accentPalette),
+                            isHighlighted = winterGloveMode || themeMode == "sunlight",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1800CrestStudioAndAllWeatherErgonomicsCard(
+                                state = state,
+                                themeMode = themeMode,
+                                winterGloveMode = winterGloveMode,
+                                onSelectThemeMode = onSelectThemeMode,
+                                onToggleWinterGloveMode = onToggleWinterGloveMode,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
                             cardId = "dist-cred-matcher",
                             title = "🎯 Smart Credential-to-Station Volunteer Matcher",
                             subtitle = "Matches your Support Team's valid YPT, BALOO, IOLS, Rangemaster, EMT/WFA & 5-Yr STCA tags to open stations",
@@ -1806,6 +1828,34 @@ fun OrganizationSectionsHost(
                             )
                         }
                         LifecycleAccordionCard(
+                            cardId = "dist-hall-of-honor",
+                            title = "🏆 Hall-of-Honor Archive & Annual District Dinner Poster",
+                            subtitle = "Zero-PII multi-year Frontier impact archive (2026 → 2030+) & Annual Dinner recognition infographic PDF",
+                            badge = "${state.hallOfHonorArchives.size} Yr Archived",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1800HallOfHonorAndAnnualDinnerCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
+                            cardId = "dist-handover-capsule",
+                            title = "🤝 Incoming Chair / Vice-Chair Handover Capsule",
+                            subtitle = "Export/import .fahhandover continuity capsule & print Incoming Chair Onboarding Binder PDF",
+                            badge = "Binder + JSON",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1800IncomingChairHandoverCapsuleCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
                             cardId = "dist-vanity-tote-qr",
                             title = "🏷️ Short .cloud.run URL & Permanent Tote QR Sticker Sheet",
                             subtitle = "Set your short .cloud.run QR domain & print 10-up weatherproof 2\"×4\" tote & clipboard QR/NFC labels",
@@ -1988,6 +2038,20 @@ fun OrganizationSectionsHost(
                             }
                         }
                         LifecycleAccordionCard(
+                            cardId = "hmc-cross-district-template",
+                            title = "📤 Sister-District Sanitized Playbook Template Exporter",
+                            subtitle = "Share clean checklists + Run-of-Show + rubrics ONLY (zero workspace data) with Black Rock DE ext. 1217",
+                            badge = ".fahtemplate",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1800CrossDistrictTemplateExporterCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
                             cardId = "hmc-coi",
                             title = "📄 HMSR Camp / Range & Non-Council COI Packets",
                             subtitle = "Generate camp reservation & insurance certificate requests for Cole (ext. 1218)",
@@ -2119,6 +2183,20 @@ fun OrganizationSectionsHost(
                         ) {
                             V1400AnnualFiscalRollupCard(
                                 state = state,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
+                            cardId = "hmc-chair-handover",
+                            title = "🤝 Incoming Chair / Vice-Chair Handover Binder & Capsule",
+                            subtitle = "Package custom playbooks, venue GPS maps, vendor specs & AAR lessons into .fahhandover + PDF Binder",
+                            badge = "Continuity",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1800IncomingChairHandoverCapsuleCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
                                 onShowToast = onShowToast,
                             )
                         }

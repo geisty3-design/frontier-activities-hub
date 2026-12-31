@@ -1369,6 +1369,8 @@ object ActivitiesSeedAndCodec {
         root.put("parkingTraffic", com.chadgeist.frontieractivities.util.V1600CommandSuite.encodeParkingTrafficJson(state.parkingTraffic))
         root.put("gymTvSignage", com.chadgeist.frontieractivities.util.V1600CommandSuite.encodeGymTvSignageJson(state.gymTvSignage))
         root.put("vanityBaseUrl", state.vanityBaseUrl)
+        root.put("crestStudio", com.chadgeist.frontieractivities.util.V1800CommandSuite.encodeCrestStudioJson(state.crestStudio))
+        root.put("hallOfHonorArchives", com.chadgeist.frontieractivities.util.V1800CommandSuite.encodeHallOfHonorArray(state.hallOfHonorArchives))
 
         return root.toString(2)
     }
@@ -2774,6 +2776,12 @@ object ActivitiesSeedAndCodec {
             parkingTraffic = parkingTraffic,
             gymTvSignage = gymTvSignage,
             vanityBaseUrl = root.optString("vanityBaseUrl", ""),
+            crestStudio = com.chadgeist.frontieractivities.util.V1800CommandSuite.decodeCrestStudioJson(
+                root.optJSONObject("crestStudio")
+            ),
+            hallOfHonorArchives = com.chadgeist.frontieractivities.util.V1800CommandSuite.decodeHallOfHonorArray(
+                root.optJSONArray("hallOfHonorArchives")
+            ),
             dayCampSupport = dayCampSupport,
             meetingNotes = meetingNotes,
             actionItems = actionItems,

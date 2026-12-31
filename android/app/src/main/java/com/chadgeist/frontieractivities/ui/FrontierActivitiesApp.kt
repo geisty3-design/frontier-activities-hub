@@ -50,9 +50,12 @@ fun FrontierActivitiesScreen(
     state: ActivitiesHubState,
     themeMode: String,
     dynamicColor: Boolean,
+    winterGloveMode: Boolean = false,
     canUndo: Boolean,
     onUndo: () -> Unit,
     onCycleThemeMode: () -> Unit,
+    onSelectThemeMode: (String) -> Unit = {},
+    onToggleWinterGloveMode: () -> Unit = {},
     onToggleDynamicColor: () -> Unit,
     shortcutAction: String?,
     onConsumeShortcutAction: () -> Unit,
@@ -477,6 +480,7 @@ fun FrontierActivitiesScreen(
                                         text = {
                                             val modeLabel = when (themeMode) {
                                                 "rednight" -> "🔴 Red-Light Night Vision"
+                                                "sunlight" -> "☀️ Direct-Sunlight Max"
                                                 "campfire" -> "Campfire Night"
                                                 "daylight" -> "Daylight Trail"
                                                 else -> "Ridge OLED Dark"
@@ -486,6 +490,14 @@ fun FrontierActivitiesScreen(
                                         leadingIcon = { Icon(Icons.Outlined.Palette, contentDescription = null) },
                                         onClick = {
                                             onCycleThemeMode()
+                                            showFieldToolsMenu = false
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("🧤 Winter-Glove Touch: ${if (winterGloveMode) "On" else "Off"}") },
+                                        leadingIcon = { Icon(Icons.Outlined.Settings, contentDescription = null) },
+                                        onClick = {
+                                            onToggleWinterGloveMode()
                                             showFieldToolsMenu = false
                                         },
                                     )
@@ -666,7 +678,10 @@ fun FrontierActivitiesScreen(
                             onSaveSnapshot = onSaveSnapshot,
                             onRestoreSnapshot = onRestoreSnapshot,
                             themeMode = themeMode,
+                            winterGloveMode = winterGloveMode,
                             onCycleThemeMode = onCycleThemeMode,
+                            onSelectThemeMode = onSelectThemeMode,
+                            onToggleWinterGloveMode = onToggleWinterGloveMode,
                         )
                         Spacer(Modifier.height(28.dp))
                     }

@@ -523,6 +523,14 @@ function buildDefaultState() {
     parkingTraffic: { status: 'MAIN_LOT_OPEN', note: '', updatedAtLabel: '' },
     gymTvSignage: { autoCycleEnabled: false, intervalSec: 20, bellChimeEnabled: true, spokenAnnouncerEnabled: true },
     vanityBaseUrl: '',
+    crestStudio: {
+      crestEmblem: '⚜️',
+      accentPalette: 'FRONTIER_GOLD',
+      headerTitleOverride: '',
+      headerMotto: 'Prepared. For Life. • Beaver Family Service Center (610) 926-3406',
+      patchArtDataUrl: '',
+    },
+    hallOfHonorArchives: [],
   };
 }
 
@@ -578,8 +586,16 @@ let gymTvAnnouncedTwoMinForPeriod = 0;
 let redNightVisionActive = (() => {
   try { return localStorage.getItem('fah_red_night') === '1'; } catch (_) { return false; }
 })();
-if (redNightVisionActive && typeof document !== 'undefined') {
-  document.body?.classList?.add('red-night-vision');
+let sunlightMaxContrastActive = (() => {
+  try { return localStorage.getItem('fah_sunlight_max') === '1'; } catch (_) { return false; }
+})();
+let winterGloveModeActive = (() => {
+  try { return localStorage.getItem('fah_winter_glove') === '1'; } catch (_) { return false; }
+})();
+if (typeof document !== 'undefined') {
+  if (redNightVisionActive) document.body?.classList?.add('red-night-vision');
+  else if (sunlightMaxContrastActive) document.body?.classList?.add('sunlight-max-contrast');
+  if (winterGloveModeActive) document.body?.classList?.add('winter-glove-mode');
 }
 let firebaseAppInstance = null;
 let auth = null;
@@ -1281,6 +1297,8 @@ async function initFirebase() {
                 parkingTraffic: { ...def.parkingTraffic, ...(parsed.parkingTraffic || {}) },
                 gymTvSignage: { ...def.gymTvSignage, ...(parsed.gymTvSignage || {}) },
                 vanityBaseUrl: typeof parsed.vanityBaseUrl === 'string' ? parsed.vanityBaseUrl : '',
+                crestStudio: { ...def.crestStudio, ...(parsed.crestStudio || {}) },
+                hallOfHonorArchives: Array.isArray(parsed.hallOfHonorArchives) ? parsed.hallOfHonorArchives : [],
                 klondikeDerby: { ...def.klondikeDerby, ...(parsed.klondikeDerby || {}) },
                 cubSpringDerby: { ...def.cubSpringDerby, ...(parsed.cubSpringDerby || {}) },
                 unitBoardSubmissions: Array.isArray(parsed.unitBoardSubmissions) ? parsed.unitBoardSubmissions : [],
@@ -5109,6 +5127,151 @@ function render() {
     );
   };
 
+  const renderCrestAndAllWeatherDrawerHtml = (drawerId) => {
+    const studio = appState.crestStudio || {};
+    const curEmblem = studio.crestEmblem || '⚜️';
+    const curPalette = studio.accentPalette || 'FRONTIER_GOLD';
+    const palObj = V700.resolveWebCrestPalette(curPalette);
+    const hasArt = Boolean(studio.patchArtDataUrl && String(studio.patchArtDataUrl).startsWith('data:image/'));
+    const body = `
+      <div class="muted">Customize Frontier District flyer/certificate/binder crests, color accents, and all-weather outdoor touch &amp; contrast ergonomics for winter Klondike gloves or direct midday sun.</div>
+      <div class="inline-form" style="margin-top:8px;">
+        <button type="button" id="v18DrawerWinterGloveBtn" class="${winterGloveModeActive ? 'primary' : ''}">🧤 Winter-Glove Oversized Touch: ${winterGloveModeActive ? 'ON' : 'OFF'}</button>
+        <button type="button" id="v18DrawerSunlightBtn" class="${sunlightMaxContrastActive ? 'primary' : ''}">☀️ Sunlight Max-Contrast: ${sunlightMaxContrastActive ? 'ON' : 'OFF'}</button>
+        <button type="button" id="v18DrawerRedNightBtn" class="${redNightVisionActive ? 'primary' : ''}">🔴 Red-Light Night Vision: ${redNightVisionActive ? 'ON' : 'OFF'}</button>
+      </div>
+      <div class="inline-form" style="margin-top:10px;align-items:center;">
+        <span class="muted" style="font-weight:700;">Header Emblem:</span>
+        ${(V700.WEB_CREST_EMBLEMS || ['⚜️', '🧭', '🏕️', '🦅', '🏔️', '🔥']).map((em) => `
+          <button type="button" data-v18-emblem="${escapeHtml(em)}" class="${curEmblem === em ? 'primary' : ''}" style="min-width:44px;">${escapeHtml(em)}</button>
+        `).join('')}
+        <select id="v18PaletteSelect" aria-label="Header accent palette">
+          ${Object.entries(V700.WEB_CREST_PALETTES || {}).map(([key, info]) => `
+            <option value="${escapeHtml(key)}" ${curPalette === key ? 'selected' : ''}>${escapeHtml(info.label)}</option>
+          `).join('')}
+        </select>
+      </div>
+      <div class="inline-form" style="margin-top:8px;">
+        <input id="v18HeaderTitleInput" aria-label="Custom PDF header title" value="${escapeHtml(studio.headerTitleOverride || '')}" placeholder="FRONTIER DISTRICT • HAWK MOUNTAIN COUNCIL" style="flex:1;min-width:230px;" />
+        <input id="v18HeaderMottoInput" aria-label="Custom PDF header motto" value="${escapeHtml(studio.headerMotto || '')}" placeholder="Prepared. For Life. • Beaver Family Service Center (610) 926-3406" style="flex:1;min-width:230px;" />
+        <button type="button" id="v18SaveCrestStudioBtn">💾 Save Branding</button>
+      </div>
+      <div class="inline-form" style="margin-top:8px;align-items:center;">
+        <label class="muted" for="v18PatchArtInput" style="font-weight:700;">Custom Event Patch Art (PNG/JPG):</label>
+        <input type="file" id="v18PatchArtInput" accept="image/*" />
+        ${hasArt ? `<button type="button" id="v18ClearPatchArtBtn">🗑️ Clear Patch Art</button>` : ''}
+        <button type="button" class="primary" id="v18PrintCrestPosterBtn">🖨️ Preview Branded Event Poster PDF</button>
+      </div>
+    `;
+    return drawerHtml(
+      drawerId,
+      '🎨 Event Crest Studio &amp; All-Weather Glove / Sunlight Ergonomics',
+      `<span class="pill good">${escapeHtml(curEmblem)} ${escapeHtml(palObj.label)}${winterGloveModeActive ? ' • 🧤' : ''}${sunlightMaxContrastActive ? ' • ☀️' : ''}</span>`,
+      body
+    );
+  };
+
+  const renderHallOfHonorAndDinnerDrawerHtml = (drawerId) => {
+    const curYr = Number(appState.selectedCycleYear) || 2027;
+    const live = V700.computeWebLiveYearImpactRollup(appState, curYr);
+    const multi = V700.computeWebMultiYearCumulativeImpact(appState);
+    const archives = appState.hallOfHonorArchives || [];
+    const spanTxt = multi.trackedYears.length ? `${multi.trackedYears[0]}–${multi.trackedYears[multi.trackedYears.length - 1]}` : `${curYr}`;
+    const body = `
+      <div class="muted">Preserve Zero-PII multi-year Frontier District impact (<code>2026 → 2030+</code>) and print an <code>8.5"×11"</code> Annual District Dinner Recognition Poster celebrating Packs, Troops, and Support Team volunteers.</div>
+      <div class="kpi-grid" style="margin:10px 0;">
+        <div class="subtile"><strong>${live.totalEvents}</strong><div class="muted">${curYr} Events</div></div>
+        <div class="subtile"><strong>${live.totalUnitsServed}</strong><div class="muted">${curYr} Units Served</div></div>
+        <div class="subtile"><strong>${live.totalYouthServed + live.totalAdultsServed}</strong><div class="muted">${curYr} Scouts &amp; Adults</div></div>
+        <div class="subtile"><strong>${multi.totalEvents} ev • ${multi.totalVolunteerHours}h</strong><div class="muted">Multi-Year (${escapeHtml(spanTxt)})</div></div>
+      </div>
+      <div class="inline-form">
+        <input id="v18HonorLineInput" aria-label="Top Patrol or Pack honor line" placeholder="Optional honor (e.g. Klondike Honor Sled: Troop 412 Raven Patrol)" style="flex:1;min-width:230px;" />
+        <input id="v18HonorHighlightInput" aria-label="Cycle year highlight note" placeholder="Cycle highlight note (Zero Youth PII)" style="flex:1;min-width:210px;" />
+        <button type="button" id="v18ArchiveYearBtn">📌 Archive ${curYr} Cycle</button>
+        <button type="button" class="primary" id="v18PrintDinnerPosterBtn">🍽️ Print Annual District Dinner Poster PDF</button>
+      </div>
+      ${archives.length ? `
+        <div style="display:grid;gap:6px;margin-top:10px;">
+          ${archives.map((rec) => `
+            <div class="subtile row-between">
+              <div>
+                <strong>🏆 ${Number(rec.cycleYear)} Frontier Hall-of-Honor</strong> — ${rec.totalEvents} events • ${rec.totalUnitsServed} units • ${rec.totalYouthServed + rec.totalAdultsServed} Scouts &amp; leaders • ${rec.totalVolunteerHours}h volunteer service
+                ${(rec.topPatrolsAndPacks || []).length ? `<div class="muted" style="font-size:12px;">★ ${(rec.topPatrolsAndPacks || []).map(escapeHtml).join(' • ')}</div>` : ''}
+                ${rec.highlightNotes ? `<div class="muted" style="font-size:11.5px;"><em>${escapeHtml(rec.highlightNotes)}</em></div>` : ''}
+              </div>
+              <button type="button" data-v18-del-honor-year="${Number(rec.cycleYear)}">🗑️ Remove</button>
+            </div>
+          `).join('')}
+        </div>
+      ` : `<div class="muted" style="margin-top:8px;">No archived years pinned yet — click <strong>Archive ${curYr} Cycle</strong> after events conclude to lock your yearly impact snapshot.</div>`}
+    `;
+    return drawerHtml(
+      drawerId,
+      '🏆 Multi-Year Frontier Hall-of-Honor &amp; Annual District Dinner Poster',
+      `<span class="pill good">${archives.length} Archived Yr(s)</span>`,
+      body
+    );
+  };
+
+  const renderHandoverCapsuleDrawerHtml = (drawerId) => {
+    const actsCount = (appState.activities || []).length;
+    const venuesCount = (appState.venueDirectory || []).length;
+    const totesCount = (appState.gearTotes || []).length;
+    const quotesCount = (appState.patchQuoteSheets || []).length;
+    const body = `
+      <div class="muted">Package custom event playbooks, venue GPS &amp; rain-shelter directory, equipment totes, patch vendor specs, and AAR lessons learned into a 1-tap <code>.fahhandover</code> continuity capsule + print-ready Onboarding Binder PDF for an incoming Frontier Activities Chair or Vice-Chair.</div>
+      <div class="inline-form" style="margin-top:8px;">
+        <input id="v18IncomingLeadInput" data-v18-incoming-lead aria-label="Incoming Chair or Vice-Chair name" value="${escapeHtml(window.__fahV18IncomingLead || 'Incoming Frontier Activities Lead')}" placeholder="Incoming Activities Chair / Vice-Chair Name" style="flex:1;min-width:220px;" />
+        <input id="v18HandoverNotesInput" data-v18-handover-notes aria-label="Outgoing Chair continuity notes" value="${escapeHtml(window.__fahV18HandoverNotes || '')}" placeholder="Continuity notes (Key 3 contacts, trailer keys, date locks)" style="flex:1;min-width:240px;" />
+      </div>
+      <div class="inline-form" style="margin-top:8px;align-items:center;">
+        <button type="button" data-v18-dl-handover="${escapeHtml(drawerId)}">📦 Download .fahhandover Capsule</button>
+        <button type="button" class="primary" data-v18-print-handover="${escapeHtml(drawerId)}">🖨️ Print Incoming Chair Handover Binder PDF</button>
+        <label class="muted" style="font-weight:700;">Import Capsule / Template:
+          <input type="file" data-v18-import-handover="${escapeHtml(drawerId)}" accept=".fahhandover,.fahtemplate,application/json" />
+        </label>
+      </div>
+      <div class="muted" style="font-size:11.5px;margin-top:6px;">Ready to package: <strong>${actsCount}</strong> playbook(s) • <strong>${venuesCount}</strong> venue(s) • <strong>${totesCount}</strong> equipment tote(s) • <strong>${quotesCount}</strong> vendor quote sheet(s) • Zero Youth PII enforced ✓</div>
+    `;
+    return drawerHtml(
+      drawerId,
+      '🤝 Incoming Chair / Vice-Chair Handover Capsule (.fahhandover &amp; Binder PDF)',
+      `<span class="pill good">${actsCount} Playbooks • ${totesCount} Totes</span>`,
+      body
+    );
+  };
+
+  const renderCrossDistrictTemplateDrawerHtml = (drawerId, candidateActs = []) => {
+    const allActs = candidateActs.length ? candidateActs : (appState.activities || []);
+    const selId = window.__fahV18TplActId && allActs.some((a) => a.id === window.__fahV18TplActId)
+      ? window.__fahV18TplActId
+      : (allActs[0]?.id || '');
+    const selAct = allActs.find((a) => a.id === selId) || null;
+    const body = `
+      <div class="muted">Export or import a sanitized <code>.fahtemplate</code> playbook (checklists, Run-of-Show timeline, station rotation timing, and rubric structure <strong>only</strong> — zero unit attendance, zero finances, zero volunteer contacts) for sister Hawk Mountain Council districts (Black Rock DE David McKeown <code>ext. 1217</code>).</div>
+      <div class="inline-form" style="margin-top:8px;">
+        <select id="v18TemplateActSelect" aria-label="Select event playbook to export as clean template" style="flex:1;min-width:220px;">
+          ${allActs.length
+            ? allActs.map((a) => `<option value="${escapeHtml(a.id)}" ${a.id === selId ? 'selected' : ''}>${escapeHtml(a.title)} (${a.cycleYear} ${escapeHtml(a.seasonLabel || '')})</option>`).join('')
+            : `<option value="">(Add or sync an event first to export its structure)</option>`}
+        </select>
+        <button type="button" id="v18DownloadCleanTemplateBtn" ${selAct ? '' : 'disabled'}>📤 Download Clean .fahtemplate</button>
+        <button type="button" id="v18EmailSisterDistrictTplBtn" ${selAct ? '' : 'disabled'}>✉️ Email Sister District (ext. 1217)</button>
+      </div>
+      <div class="inline-form" style="margin-top:8px;align-items:center;">
+        <label class="muted" for="v18ImportCleanTemplateInput" style="font-weight:700;">Import Sister-District <code>.fahtemplate</code>:</label>
+        <input type="file" id="v18ImportCleanTemplateInput" accept=".fahtemplate,application/json" />
+      </div>
+    `;
+    return drawerHtml(
+      drawerId,
+      '🔄 Sanitized Cross-District Playbook Template Exporter (.fahtemplate)',
+      `<span class="pill good">Zero Workspace Data ✓</span>`,
+      body
+    );
+  };
+
 
   // =========================================================================
   // 1. CUB SCOUTS (PACKS) WORKSPACE
@@ -6028,8 +6191,9 @@ function render() {
       `;
     } else if (curStage === 'SAFETY') {
       stageHtml = `
-        <div class="org-section-label">2. Safety &amp; Setup — Credential Matcher, Trailer Load-Plan, Venues, SAFE &amp; Range Ratios, EAP &amp; QR Placards</div>
+        <div class="org-section-label">2. Safety &amp; Setup — Credential Matcher, Crest &amp; All-Weather Ergonomics, Trailer Load-Plan, Venues, SAFE &amp; Placards</div>
         ${renderCredentialMatcherDrawerHtml('dist-cred-matcher', yrActs)}
+        ${renderCrestAndAllWeatherDrawerHtml('dist-crest-ergo')}
         ${renderVehicleLoadManifestDrawerHtml('dist-load-plan')}
         ${renderNwsWeatherDrawerHtml('FRONTIER_DISTRICT', 'dist-nws-wx', yrActs)}
         ${drawerHtml('dist-venues', '🛰 Frontier District Venues, Tactical Grid, WGS84 GPS &amp; ER Routes', `<span class="pill">${venues.length} Venues</span>`, venuesBody)}
@@ -6050,7 +6214,9 @@ function render() {
       `;
     } else {
       stageHtml = `
-        <div class="org-section-label">4. Closeout &amp; Restock — Leave-No-Trace Check-Out &amp; Patches, Tote QR Sticker Sheet, Thank-Yous, Gear Loans &amp; Lost/Found</div>
+        <div class="org-section-label">4. Closeout &amp; Restock — Hall-of-Honor &amp; Dinner Poster, Chair Handover Capsule, Leave-No-Trace, Tote QR Sheet &amp; Loans</div>
+        ${renderHallOfHonorAndDinnerDrawerHtml('dist-hall-honor')}
+        ${renderHandoverCapsuleDrawerHtml('dist-handover')}
         ${renderLntCheckoutDrawerHtml('dist-lnt-checkout', yrActs)}
         ${renderVanityAndToteQrDrawerHtml('dist-vanity-tote-qr')}
         ${renderVolunteerThankYouDrawerHtml('dist-v13-thanks', yrActs)}
@@ -6616,8 +6782,9 @@ function render() {
     let stageHtml = '';
     if (curStage === 'PLAN') {
       stageHtml = `
-        <div class="org-section-label">1. Plan &amp; Schedule — Beaver Service Center Staff, 18-Month Date Locks, Facility/COI, Patch Quotes &amp; Sponsorships</div>
+        <div class="org-section-label">1. Plan &amp; Schedule — Beaver Service Center Staff, Cross-District Templates, 18-Month Date Locks, Facility/COI, Patch Quotes &amp; Sponsors</div>
         ${drawerHtml('hmc-plan-staff', '🦅 Beaver Family Service Center Staff Directory • (610) 926-3406', `<span class="pill good">${beaverCouncilContacts.length} Staff</span>`, beaverStaffBody)}
+        ${renderCrossDistrictTemplateDrawerHtml('hmc-cross-tpl', yrActs)}
         ${drawerHtml('hmc-gmail', '✉️ 1-Click Pre-Addressed Gmail &amp; Printable PDF Briefs (Abby, Cole, Victoria, Rimby)', `<span class="pill">4 Key Partners</span>`, gmailCommsBody)}
         ${drawerHtml('hmc-date-locks', `📅 18-Month Council Activities Date-Lock Radar (${yr})`, `<span class="pill good">${locked}/${distActs.length} Locked</span>`, dateLocksBody)}
         ${drawerHtml('hmc-facility', '🏛️ Facility, Range &amp; Non-Council COI Reservation Packet (Cole ext. 1218 &amp; Abby ext. 1233)', `<span class="pill good">${facilityRequests.length} Packet(s)</span>`, facilityCoiBody)}
@@ -6639,8 +6806,9 @@ function render() {
       `;
     } else {
       stageHtml = `
-        <div class="org-section-label">4. Closeout &amp; Restock — Master Fiscal Rollup, Reimbursements, Scout Shop (ext. 1210), Carryover Credits &amp; Binder</div>
+        <div class="org-section-label">4. Closeout &amp; Restock — Master Fiscal Rollup, Chair Handover Capsule, Reimbursements, Scout Shop (ext. 1210), Credits &amp; Binder</div>
         ${renderAnnualFiscalRollupDrawerHtml('hmc-fiscal-rollup')}
+        ${renderHandoverCapsuleDrawerHtml('hmc-handover')}
         ${renderReimbursementVoucherDrawerHtml('hmc-reimbursement')}
         ${drawerHtml('hmc-proc', '🏅 Scout Shop Procurement (ext. 1210) &amp; Accounting Closeout Ledger (ext. 1212)', `<span class="pill good">$${totalReceipts.toFixed(2)} Receipts</span>`, procLedgerBody)}
         ${renderCarryoverCreditDrawerHtml('hmc-carryover', yrActs)}
@@ -6757,7 +6925,7 @@ function render() {
     const dlFahBtn = document.getElementById('downloadFahBackupBtn');
     if (dlFahBtn) {
       dlFahBtn.onclick = () => {
-        const json = V700.encodeWebFahBackupBundle(appState, '17.0.0');
+        const json = V700.encodeWebFahBackupBundle(appState, '18.0.0');
         const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
@@ -6780,7 +6948,7 @@ function render() {
           onConfirm: async () => {
             setSheetsBackupNotice('Uploading .fahbackup snapshot to Google Drive...');
             try {
-              const bundle = V700.encodeWebFahBackupBundle(appState, '17.0.0');
+              const bundle = V700.encodeWebFahBackupBundle(appState, '18.0.0');
               const uploaded = await V700.uploadFahBackupToGoogleDrive(mapsServerConfig?.googleClientId || '', fileName, bundle);
               setSheetsBackupNotice(
                 uploaded?.webViewLink
@@ -10663,20 +10831,317 @@ function render() {
     win.focus();
     setTimeout(() => { try { win.print(); } catch (_) {} }, 350);
   });
+
+  // v18.0.0 — Crest Studio, All-Weather Glove/Sunlight Ergonomics, Hall-of-Honor & Dinner Poster, Handover Capsule & Cross-District Templates
+  const openPrintWindow = (html, blockedMsg) => {
+    const win = window.open('', '_blank');
+    if (!win) {
+      showBanner(blockedMsg);
+      return;
+    }
+    win.document.open();
+    win.document.write(html);
+    win.document.close();
+    win.focus();
+    setTimeout(() => { try { win.print(); } catch (_) {} }, 350);
+  };
+
+  onId('v18DrawerWinterGloveBtn', () => {
+    openDrawers.clear();
+    openDrawers.add('dist-crest-ergo');
+    toggleWinterGloveMode();
+  });
+
+  onId('v18DrawerSunlightBtn', () => {
+    openDrawers.clear();
+    openDrawers.add('dist-crest-ergo');
+    toggleSunlightMaxContrastMode();
+  });
+
+  onId('v18DrawerRedNightBtn', () => {
+    openDrawers.clear();
+    openDrawers.add('dist-crest-ergo');
+    toggleRedNightVisionMode();
+  });
+
+  document.querySelectorAll('[data-v18-emblem]').forEach((btn) => {
+    btn.onclick = () => {
+      const em = btn.getAttribute('data-v18-emblem') || '⚜️';
+      openDrawers.clear();
+      openDrawers.add('dist-crest-ergo');
+      ensureSignedInAndSave((st) => {
+        st.crestStudio = { ...(st.crestStudio || {}), crestEmblem: em };
+      });
+      showBanner(`🎨 Event header emblem updated to ${em} ✓`);
+    };
+  });
+
+  const palSel = document.getElementById('v18PaletteSelect');
+  if (palSel) {
+    palSel.onchange = () => {
+      const code = palSel.value || 'FRONTIER_GOLD';
+      openDrawers.clear();
+      openDrawers.add('dist-crest-ergo');
+      ensureSignedInAndSave((st) => {
+        st.crestStudio = { ...(st.crestStudio || {}), accentPalette: code };
+      });
+      showBanner(`🎨 Applied ${V700.resolveWebCrestPalette(code).label} accent palette ✓`);
+    };
+  }
+
+  onId('v18SaveCrestStudioBtn', () => {
+    const titleVal = document.getElementById('v18HeaderTitleInput')?.value.trim() || '';
+    const mottoVal = document.getElementById('v18HeaderMottoInput')?.value.trim() || 'Prepared. For Life. • Beaver Family Service Center (610) 926-3406';
+    const palVal = document.getElementById('v18PaletteSelect')?.value || appState.crestStudio?.accentPalette || 'FRONTIER_GOLD';
+    openDrawers.clear();
+    openDrawers.add('dist-crest-ergo');
+    ensureSignedInAndSave((st) => {
+      st.crestStudio = {
+        ...(st.crestStudio || {}),
+        accentPalette: palVal,
+        headerTitleOverride: titleVal,
+        headerMotto: mottoVal,
+      };
+    });
+    showBanner('🎨 Saved Event Crest & PDF Header Branding ✓');
+  });
+
+  const patchArtInput = document.getElementById('v18PatchArtInput');
+  if (patchArtInput) {
+    patchArtInput.onchange = () => {
+      const file = patchArtInput.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const maxDim = 256;
+          const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+          const c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(img.width * scale));
+          c.height = Math.max(1, Math.round(img.height * scale));
+          const ctx = c.getContext('2d');
+          ctx.drawImage(img, 0, 0, c.width, c.height);
+          const dataUrl = c.toDataURL('image/png', 0.88);
+          openDrawers.clear();
+          openDrawers.add('dist-crest-ergo');
+          ensureSignedInAndSave((st) => {
+            st.crestStudio = { ...(st.crestStudio || {}), patchArtDataUrl: dataUrl };
+          });
+          showBanner('🎨 Attached custom event patch artwork to PDF headers ✓');
+        };
+        img.src = String(reader.result || '');
+      };
+      reader.readAsDataURL(file);
+    };
+  }
+
+  onId('v18ClearPatchArtBtn', () => {
+    openDrawers.clear();
+    openDrawers.add('dist-crest-ergo');
+    ensureSignedInAndSave((st) => {
+      st.crestStudio = { ...(st.crestStudio || {}), patchArtDataUrl: '' };
+    });
+    showBanner('Cleared custom event patch artwork ✓');
+  });
+
+  onId('v18PrintCrestPosterBtn', () => {
+    openDrawers.clear();
+    openDrawers.add('dist-crest-ergo');
+    const html = V700.buildWebCrestStudioSamplePosterPrintHtml(appState, null, window.location.origin);
+    openPrintWindow(html, 'Allow popups to preview the Branded Event Poster PDF.');
+  });
+
+  onId('v18ArchiveYearBtn', () => {
+    const curYr = Number(appState.selectedCycleYear) || 2027;
+    const honorLine = document.getElementById('v18HonorLineInput')?.value.trim() || '';
+    const highlight = document.getElementById('v18HonorHighlightInput')?.value.trim() || '';
+    openDrawers.clear();
+    openDrawers.add('dist-hall-honor');
+    ensureSignedInAndSave((st) => {
+      V700.snapshotWebYearIntoHallOfHonor(st, curYr, highlight, honorLine);
+    });
+    showBanner(`🏆 Pinned ${curYr} Zero-PII Impact Snapshot into Frontier Hall-of-Honor ✓`);
+  });
+
+  document.querySelectorAll('[data-v18-del-honor-year]').forEach((btn) => {
+    btn.onclick = () => {
+      const yrToRemove = Number(btn.getAttribute('data-v18-del-honor-year'));
+      if (!yrToRemove) return;
+      openDrawers.clear();
+      openDrawers.add('dist-hall-honor');
+      ensureSignedInAndSave((st) => {
+        st.hallOfHonorArchives = (st.hallOfHonorArchives || []).filter((x) => Number(x.cycleYear) !== yrToRemove);
+      });
+      showBanner(`Removed ${yrToRemove} Hall-of-Honor snapshot ✓`);
+    };
+  });
+
+  onId('v18PrintDinnerPosterBtn', () => {
+    const curYr = Number(appState.selectedCycleYear) || 2027;
+    openDrawers.clear();
+    openDrawers.add('dist-hall-honor');
+    const html = V700.buildWebAnnualDistrictDinnerPosterPrintHtml(appState, curYr);
+    openPrintWindow(html, 'Allow popups to print the Annual District Dinner Recognition Poster PDF.');
+  });
+
+  const readHandoverInputs = (scopeEl) => {
+    const drawer = scopeEl?.closest('details') || document;
+    const lead = drawer.querySelector('[data-v18-incoming-lead]')?.value.trim() || 'Incoming Frontier Activities Lead';
+    const notes = drawer.querySelector('[data-v18-handover-notes]')?.value.trim() || '';
+    window.__fahV18IncomingLead = lead;
+    window.__fahV18HandoverNotes = notes;
+    return { lead, notes };
+  };
+
+  document.querySelectorAll('[data-v18-dl-handover]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.getAttribute('data-v18-dl-handover') || 'dist-handover';
+      const { lead, notes } = readHandoverInputs(btn);
+      openDrawers.clear();
+      openDrawers.add(dId);
+      const json = V700.encodeWebHandoverCapsuleJson(appState, lead, notes);
+      const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `frontier-chair-handover-${new Date().toISOString().slice(0, 10)}.fahhandover`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showBanner('📦 Downloaded Incoming Chair / Vice-Chair .fahhandover Continuity Capsule ✓');
+    };
+  });
+
+  document.querySelectorAll('[data-v18-print-handover]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.getAttribute('data-v18-print-handover') || 'dist-handover';
+      const { lead, notes } = readHandoverInputs(btn);
+      openDrawers.clear();
+      openDrawers.add(dId);
+      const html = V700.buildWebIncomingChairHandoverBinderPrintHtml(appState, lead, notes);
+      openPrintWindow(html, 'Allow popups to print the Incoming Chair Handover Binder PDF.');
+    };
+  });
+
+  document.querySelectorAll('[data-v18-import-handover]').forEach((inp) => {
+    inp.onchange = async () => {
+      const file = inp.files?.[0];
+      if (!file) return;
+      const dId = inp.getAttribute('data-v18-import-handover') || 'dist-handover';
+      const raw = await file.text();
+      openDrawers.clear();
+      openDrawers.add(dId);
+      let res = { ok: false, summaryMessage: 'Could not import capsule.' };
+      ensureSignedInAndSave((st) => {
+        res = V700.importWebHandoverCapsuleIntoState(st, raw);
+      });
+      showBanner(res.summaryMessage);
+    };
+  });
+
+  const tplSel = document.getElementById('v18TemplateActSelect');
+  if (tplSel) {
+    tplSel.onchange = () => {
+      window.__fahV18TplActId = tplSel.value;
+      openDrawers.clear();
+      openDrawers.add('hmc-cross-tpl');
+      render();
+    };
+  }
+
+  onId('v18DownloadCleanTemplateBtn', () => {
+    const actId = document.getElementById('v18TemplateActSelect')?.value || '';
+    const act = (appState.activities || []).find((a) => a.id === actId) || (appState.activities || [])[0];
+    if (!act) return;
+    openDrawers.clear();
+    openDrawers.add('hmc-cross-tpl');
+    const json = V700.exportWebSanitizedCrossDistrictTemplateJson(appState, act);
+    const slug = String(act.title || 'frontier-playbook').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'playbook';
+    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${slug}-clean.fahtemplate`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showBanner(`📤 Exported sanitized .fahtemplate for "${act.title}" (Zero Workspace Data ✓)`);
+  });
+
+  onId('v18EmailSisterDistrictTplBtn', () => {
+    const actId = document.getElementById('v18TemplateActSelect')?.value || '';
+    const act = (appState.activities || []).find((a) => a.id === actId) || (appState.activities || [])[0];
+    if (!act) return;
+    const summary = V700.buildWebSisterDistrictTemplateShareSummary(appState, act);
+    navigator.clipboard?.writeText(summary).catch(() => {});
+    const subj = encodeURIComponent(`Sanitized Event Playbook Template: ${act.title} (Frontier District)`);
+    const body = encodeURIComponent(summary);
+    window.open(`mailto:?subject=${subj}&body=${body}`, '_blank');
+    showBanner('✉️ Opened Sister-District Playbook Share Email (copied summary to clipboard) ✓');
+  });
+
+  const tplImportInput = document.getElementById('v18ImportCleanTemplateInput');
+  if (tplImportInput) {
+    tplImportInput.onchange = async () => {
+      const file = tplImportInput.files?.[0];
+      if (!file) return;
+      const raw = await file.text();
+      openDrawers.clear();
+      openDrawers.add('hmc-cross-tpl');
+      let res = { ok: false, summaryMessage: 'Invalid .fahtemplate file.' };
+      ensureSignedInAndSave((st) => {
+        res = V700.importWebCrossDistrictTemplateIntoState(st, raw, st.selectedCycleYear);
+      });
+      showBanner(res.summaryMessage);
+    };
+  }
 }
 
-// Topbar Red-Light Night-Vision button & Autonomous 20s Gym-TV Carousel + Period-Bell Engine
-const redNightTopBtn = document.getElementById('redNightTopBtn');
-if (redNightTopBtn) {
-  redNightTopBtn.onclick = () => {
-    redNightVisionActive = !redNightVisionActive;
-    document.body.classList.toggle('red-night-vision', redNightVisionActive);
-    try { localStorage.setItem('fah_red_night', redNightVisionActive ? '1' : '0'); } catch (_) {}
-    document.getElementById('quickToolsPopover')?.hidePopover?.();
-    render();
-    showBanner(redNightVisionActive ? '🔴 Red-Light Night-Vision Camporee Mode ON' : 'Night-Vision Mode OFF');
-  };
+function toggleRedNightVisionMode() {
+  redNightVisionActive = !redNightVisionActive;
+  if (redNightVisionActive && sunlightMaxContrastActive) {
+    sunlightMaxContrastActive = false;
+    document.body.classList.remove('sunlight-max-contrast');
+    try { localStorage.setItem('fah_sunlight_max', '0'); } catch (_) {}
+  }
+  document.body.classList.toggle('red-night-vision', redNightVisionActive);
+  try { localStorage.setItem('fah_red_night', redNightVisionActive ? '1' : '0'); } catch (_) {}
+  document.getElementById('quickToolsPopover')?.hidePopover?.();
+  render();
+  showBanner(redNightVisionActive ? '🔴 Red-Light Night-Vision Camporee Mode ON' : 'Night-Vision Mode OFF');
 }
+
+function toggleSunlightMaxContrastMode() {
+  sunlightMaxContrastActive = !sunlightMaxContrastActive;
+  if (sunlightMaxContrastActive && redNightVisionActive) {
+    redNightVisionActive = false;
+    document.body.classList.remove('red-night-vision');
+    try { localStorage.setItem('fah_red_night', '0'); } catch (_) {}
+  }
+  document.body.classList.toggle('sunlight-max-contrast', sunlightMaxContrastActive);
+  try { localStorage.setItem('fah_sunlight_max', sunlightMaxContrastActive ? '1' : '0'); } catch (_) {}
+  document.getElementById('quickToolsPopover')?.hidePopover?.();
+  render();
+  showBanner(sunlightMaxContrastActive ? '☀️ Direct-Sunlight Max-Contrast Outdoor Theme ON' : 'Sunlight Max-Contrast OFF');
+}
+
+function toggleWinterGloveMode() {
+  winterGloveModeActive = !winterGloveModeActive;
+  document.body.classList.toggle('winter-glove-mode', winterGloveModeActive);
+  try { localStorage.setItem('fah_winter_glove', winterGloveModeActive ? '1' : '0'); } catch (_) {}
+  document.getElementById('quickToolsPopover')?.hidePopover?.();
+  render();
+  showBanner(winterGloveModeActive ? '🧤 Winter-Glove Oversized Touch Mode ON (52px+ targets)' : 'Winter-Glove Touch Mode OFF');
+}
+
+// Topbar All-Weather Field Ergonomics buttons & Autonomous 20s Gym-TV Carousel + Period-Bell Engine
+const redNightTopBtn = document.getElementById('redNightTopBtn');
+if (redNightTopBtn) redNightTopBtn.onclick = toggleRedNightVisionMode;
+
+const sunlightTopBtn = document.getElementById('sunlightTopBtn');
+if (sunlightTopBtn) sunlightTopBtn.onclick = toggleSunlightMaxContrastMode;
+
+const winterGloveTopBtn = document.getElementById('winterGloveTopBtn');
+if (winterGloveTopBtn) winterGloveTopBtn.onclick = toggleWinterGloveMode;
 
 if (typeof window !== 'undefined' && !window.__fahV16GymTvTicker) {
   const carouselCycleModes = ['FIRST_AID', 'DERBY', 'ROTATION', 'RUN_OF_SHOW', 'LOST_FOUND'];

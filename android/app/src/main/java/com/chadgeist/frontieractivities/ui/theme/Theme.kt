@@ -226,27 +226,71 @@ private val RedNightVisionColors = darkColorScheme(
     outlineVariant = Color(0xFF5C1414).copy(alpha = 0.6f),
 )
 
+// Direct-Sunlight Max-Contrast Outdoor scheme (pure #FFFFFF + jet #000000 ink for July Day Camp fields)
+private val SunlightMaxContrastColors = lightColorScheme(
+    primary = Color(0xFF061A2E),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFFFE082),
+    onPrimaryContainer = Color(0xFF000000),
+    secondary = Color(0xFF9A3412),
+    onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFFFEDD5),
+    onSecondaryContainer = Color(0xFF000000),
+    background = Color(0xFFFFFFFF),
+    onBackground = Color(0xFF000000),
+    surface = Color(0xFFFFFFFF),
+    onSurface = Color(0xFF000000),
+    surfaceVariant = Color(0xFFF1F5F9),
+    onSurfaceVariant = Color(0xFF0F172A),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFFFFFFF),
+    surfaceContainer = Color(0xFFF8FAFC),
+    surfaceContainerHigh = Color(0xFFE2E8F0),
+    surfaceContainerHighest = Color(0xFFCBD5E1),
+    outline = Color(0xFF000000),
+    outlineVariant = Color(0xFF1E293B),
+)
+
+val LocalWinterGloveMode = androidx.compose.runtime.compositionLocalOf { false }
+
 @Composable
 fun FrontierActivitiesTheme(
     themeMode: String = "ridge",
     dynamicColor: Boolean = false,
+    winterGloveMode: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
-    val isLight = themeMode == "daylight"
+    val isLight = themeMode == "daylight" || themeMode == "sunlight"
     val colorScheme = when {
         themeMode == "rednight" -> RedNightVisionColors
+        themeMode == "sunlight" -> SunlightMaxContrastColors
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             if (isLight) dynamicLightColorScheme(context) else dynamicDarkColorScheme(context)
         }
         themeMode == "campfire" -> CampfireNightColors
-        isLight -> DaylightTrailColors
+        themeMode == "daylight" -> DaylightTrailColors
         else -> RidgeDarkColors
     }
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = ActivitiesTypography,
-        shapes = ActivitiesShapes,
-        content = content,
-    )
+    val baseDensity = androidx.compose.ui.platform.LocalDensity.current
+    val effectiveDensity = if (winterGloveMode) {
+        androidx.compose.ui.unit.Density(
+            density = baseDensity.density * 1.12f,
+            fontScale = baseDensity.fontScale * 1.08f,
+        )
+    } else {
+        baseDensity
+    }
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalWinterGloveMode provides winterGloveMode,
+        androidx.compose.ui.platform.LocalDensity provides effectiveDensity,
+    ) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = ActivitiesTypography,
+            shapes = ActivitiesShapes,
+            content = content,
+        )
+    }
 }
+

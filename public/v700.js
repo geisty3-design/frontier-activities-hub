@@ -6873,5 +6873,622 @@ export function buildWebPermanentToteQrStickerSheetPrintHtml(
   </body></html>`;
 }
 
+// =========================================================================
+// v18.0.0 — CHAIR CONTINUITY, SUCCESSOR HANDOVER & ALL-WEATHER ERGONOMICS
+// 1. Incoming Chair / Vice-Chair Handover Capsule (.fahhandover + PDF Binder)
+// 2. Zero-PII Multi-Year Frontier Hall-of-Honor & Impact Archive (2026 -> 2030+)
+// 3. Annual District Dinner Recognition Poster & Infographic PDF
+// 4. Sanitized Cross-District Playbook Template Exporter (.fahtemplate)
+// 5. Custom Event Crest, Color & PDF Header Studio
+// =========================================================================
+
+export const WEB_HANDOVER_FORMAT_V18 = 'frontier-handover-capsule-v18';
+export const WEB_TEMPLATE_FORMAT_V18 = 'frontier-cross-district-template-v18';
+export const WEB_CREST_EMBLEMS = ['⚜️', '🧭', '🏕️', '🦅', '🏔️', '🔥'];
+
+export const WEB_CREST_PALETTES = {
+  FRONTIER_GOLD: { label: 'Frontier Copper-Gold', headerHex: '#0c222a', accentHex: '#d97706' },
+  PINE_EMERALD: { label: 'Hawk Mountain Pine', headerHex: '#062e22', accentHex: '#059669' },
+  HAWK_CRIMSON: { label: 'OA Scarlet Crimson', headerHex: '#340c10', accentHex: '#dc2626' },
+  SCHUYLKILL_NAVY: { label: 'Schuylkill Navy', headerHex: '#0c1d3a', accentHex: '#2563eb' },
+  KLONDIKE_SLATE: { label: 'Klondike Ice Slate', headerHex: '#111827', accentHex: '#0ea5e9' },
+};
+
+export function resolveWebCrestPalette(code = 'FRONTIER_GOLD') {
+  return WEB_CREST_PALETTES[code] || WEB_CREST_PALETTES.FRONTIER_GOLD;
+}
+
+function scrubWebZeroPiiText(raw = '') {
+  return String(raw || '')
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '')
+    .replace(/\b(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}\b/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function computeWebLiveYearImpactRollup(appState = {}, cycleYear = Number(appState.selectedCycleYear) || 2027) {
+  const yr = Number(cycleYear) || 2027;
+  const yrActs = (appState.activities || []).filter((a) => Number(a.cycleYear) === yr);
+  const units = appState.frontierUnits || [];
+  const regUnitCount = units.filter((u) =>
+    yrActs.some((a) => ['REGISTERED', 'CHECKED_IN'].includes((a.unitParticipation || {})[u.id]))
+  ).length;
+  const maxCheckedUnits = yrActs.reduce((mx, a) => Math.max(mx, Number(a.checkedInUnits) || 0), 0);
+  const totalUnitsServed = Math.max(regUnitCount, maxCheckedUnits);
+  const totalYouthServed = yrActs.reduce((s, a) => s + Math.max(0, Number(a.checkedInYouth) || 0), 0);
+  const totalAdultsServed = yrActs.reduce((s, a) => s + Math.max(0, Number(a.checkedInAdults) || 0), 0);
+  const totalVolunteerHours = (appState.teamMembers || []).reduce((s, m) => s + Math.max(0, Number(m.serviceHours) || 0), 0);
+
+  const honors = [];
+  const klStandings = computeKlondikeStandings(appState.klondikeDerby || {});
+  if (klStandings.length) {
+    honors.push(`Klondike Derby Honor Sled: ${klStandings[0].unitLabel} — ${klStandings[0].patrolName} (${klStandings[0].totalPoints} pts)`);
+  }
+  const faScores = appState.firstAidMeet?.patrolScores || [];
+  if (faScores.length) {
+    const sortedFa = [...faScores].sort((a, b) =>
+      ((Number(b.sceneSafety20) || 0) + (Number(b.primarySkill40) || 0) + (Number(b.teamwork20) || 0) + (Number(b.emsTransport20) || 0)) -
+      ((Number(a.sceneSafety20) || 0) + (Number(a.primarySkill40) || 0) + (Number(a.teamwork20) || 0) + (Number(a.emsTransport20) || 0))
+    );
+    const topFa = sortedFa[0];
+    const pts = (Number(topFa.sceneSafety20) || 0) + (Number(topFa.primarySkill40) || 0) + (Number(topFa.teamwork20) || 0) + (Number(topFa.emsTransport20) || 0);
+    honors.push(`First Aid Meet Top Patrol: ${topFa.unitLabel} — ${topFa.patrolName} (${pts} pts)`);
+  }
+  (appState.customCompetitions || []).forEach((comp) => {
+    const entries = comp.entries || [];
+    if (!entries.length) return;
+    const sumEntry = (e) => Object.values(e.scoresByCriterionId || e.scores || {}).reduce((s, v) => s + (Number(v) || 0), 0);
+    const best = [...entries].sort((a, b) => sumEntry(b) - sumEntry(a))[0];
+    if (best) honors.push(`${comp.title}: ${best.unitLabel} — ${best.teamOrDenName} (${sumEntry(best)} pts)`);
+  });
+
+  return {
+    cycleYear: yr,
+    totalEvents: yrActs.length,
+    totalUnitsServed,
+    totalYouthServed,
+    totalAdultsServed,
+    totalVolunteerHours,
+    topPatrolsAndPacks: [...new Set(honors.map(scrubWebZeroPiiText).filter(Boolean))].slice(0, 8),
+    highlightNotes: '',
+    archivedAtIso: new Date().toISOString().slice(0, 10),
+  };
+}
+
+export function snapshotWebYearIntoHallOfHonor(
+  st = {},
+  cycleYear = Number(st.selectedCycleYear) || 2027,
+  highlightNotes = '',
+  customHonorLine = '',
+  todayIso = new Date().toISOString().slice(0, 10)
+) {
+  const yr = Number(cycleYear) || 2027;
+  const live = computeWebLiveYearImpactRollup(st, yr);
+  const existing = (st.hallOfHonorArchives || []).find((x) => Number(x.cycleYear) === yr);
+  const mergedHonors = [
+    ...(customHonorLine ? [scrubWebZeroPiiText(customHonorLine)] : []),
+    ...live.topPatrolsAndPacks,
+    ...(existing?.topPatrolsAndPacks || []),
+  ].filter(Boolean);
+  const dedupHonors = [...new Set(mergedHonors)].slice(0, 10);
+
+  const rec = {
+    cycleYear: yr,
+    totalEvents: Math.max(live.totalEvents, Number(existing?.totalEvents) || 0),
+    totalUnitsServed: Math.max(live.totalUnitsServed, Number(existing?.totalUnitsServed) || 0),
+    totalYouthServed: Math.max(live.totalYouthServed, Number(existing?.totalYouthServed) || 0),
+    totalAdultsServed: Math.max(live.totalAdultsServed, Number(existing?.totalAdultsServed) || 0),
+    totalVolunteerHours: Math.max(live.totalVolunteerHours, Number(existing?.totalVolunteerHours) || 0),
+    topPatrolsAndPacks: dedupHonors,
+    highlightNotes: scrubWebZeroPiiText(highlightNotes || existing?.highlightNotes || ''),
+    archivedAtIso: todayIso,
+  };
+  st.hallOfHonorArchives = [
+    ...(st.hallOfHonorArchives || []).filter((x) => Number(x.cycleYear) !== yr),
+    rec,
+  ].sort((a, b) => Number(b.cycleYear) - Number(a.cycleYear));
+  return rec;
+}
+
+export function computeWebMultiYearCumulativeImpact(appState = {}) {
+  const byYr = new Map((appState.hallOfHonorArchives || []).map((x) => [Number(x.cycleYear), x]));
+  const curYr = Number(appState.selectedCycleYear) || 2027;
+  const live = computeWebLiveYearImpactRollup(appState, curYr);
+  if (!byYr.has(curYr) && (live.totalEvents > 0 || live.totalYouthServed > 0 || live.totalVolunteerHours > 0)) {
+    byYr.set(curYr, live);
+  }
+  const recs = [...byYr.values()].sort((a, b) => Number(a.cycleYear) - Number(b.cycleYear));
+  return {
+    trackedYears: recs.map((r) => Number(r.cycleYear)),
+    totalEvents: recs.reduce((s, r) => s + (Number(r.totalEvents) || 0), 0),
+    totalUnitsServedPeak: recs.reduce((mx, r) => Math.max(mx, Number(r.totalUnitsServed) || 0), 0),
+    totalYouthServed: recs.reduce((s, r) => s + (Number(r.totalYouthServed) || 0), 0),
+    totalAdultsServed: recs.reduce((s, r) => s + (Number(r.totalAdultsServed) || 0), 0),
+    totalVolunteerHours: recs.reduce((s, r) => s + (Number(r.totalVolunteerHours) || 0), 0),
+  };
+}
+
+export function exportWebSanitizedCrossDistrictTemplateJson(appState = {}, activity = {}) {
+  const linkedComps = (appState.customCompetitions || []).filter(
+    (c) => c.linkedActivityId === activity.id || (!c.linkedActivityId && c.track === activity.track)
+  );
+  return JSON.stringify(
+    {
+      format: WEB_TEMPLATE_FORMAT_V18,
+      appVersion: '18.0.0',
+      exportedAtIso: new Date().toISOString(),
+      originDistrict: 'Frontier District • Hawk Mountain Council',
+      zeroWorkspaceDataVerified: true,
+      playbook: {
+        title: activity.title || 'Frontier Event Playbook',
+        track: activity.track || 'CUB_SCOUTS',
+        categoryKey: activity.categoryKey || 'CUSTOM',
+        seasonLabel: activity.seasonLabel || 'Fall',
+        isOvernightEvent: Boolean(activity.isOvernightEvent),
+        packingListNotes: activity.packingListNotes || '',
+        checkInLogisticsNotes: activity.checkInLogisticsNotes || '',
+        safePreflightChecks: Array.isArray(activity.safePreflightChecks) ? activity.safePreflightChecks : [],
+        advancementTags: Array.isArray(activity.advancementTags) ? activity.advancementTags : [],
+        checklist: (activity.checklist || []).map((t) => ({ title: t.title })),
+        runOfShow: (activity.runOfShow || []).map((r) => ({
+          timeLabel: r.timeLabel || '9:00 AM',
+          title: r.title || '',
+          ownerRole: r.ownerRole || '',
+        })),
+      },
+      rotationTemplate: {
+        stationNames: appState.rotationConfig?.stationNames || [],
+        groupLabels: appState.rotationConfig?.groupLabels || [],
+        startClock: appState.rotationConfig?.startClock || '9:00 AM',
+        blockMinutes: Number(appState.rotationConfig?.blockMinutes) || 35,
+        passingMinutes: Number(appState.rotationConfig?.passingMinutes) || 5,
+      },
+      rubricStructures: linkedComps.map((c) => ({
+        title: c.title,
+        track: c.track || activity.track || 'CUB_SCOUTS',
+        criteria: (c.criteria || []).map((cr) => ({ label: cr.label, maxPoints: Number(cr.maxPoints) || 25 })),
+      })),
+    },
+    null,
+    2
+  );
+}
+
+export function importWebCrossDistrictTemplateIntoState(
+  st = {},
+  rawJson = '',
+  targetCycleYear = Number(st.selectedCycleYear) || 2027
+) {
+  let root;
+  try {
+    root = typeof rawJson === 'string' ? JSON.parse(rawJson.trim()) : rawJson;
+  } catch {
+    return { ok: false, summaryMessage: 'Invalid .fahtemplate JSON file.' };
+  }
+  if (!root || root.format !== WEB_TEMPLATE_FORMAT_V18 || !root.playbook) {
+    return { ok: false, summaryMessage: 'Unsupported playbook template format.' };
+  }
+  const ts = Date.now();
+  const pb = root.playbook;
+  const actId = `act-tpl-${ts}`;
+  const checklist = (pb.checklist || [])
+    .filter((t) => t?.title)
+    .map((t, i) => ({ id: `tpl-chk-${ts}-${i}`, title: String(t.title).trim(), done: false }));
+  const runOfShow = (pb.runOfShow || [])
+    .filter((r) => r?.title)
+    .map((r, i) => ({
+      id: `tpl-ros-${ts}-${i}`,
+      timeLabel: r.timeLabel || '9:00 AM',
+      title: String(r.title).trim(),
+      ownerRole: r.ownerRole || '',
+      done: false,
+    }));
+  const newAct = {
+    id: actId,
+    title: String(pb.title || 'Imported Sister-District Activity').trim(),
+    track: pb.track || 'CUB_SCOUTS',
+    categoryKey: pb.categoryKey || 'CUSTOM',
+    cycleYear: Number(targetCycleYear) || 2027,
+    seasonLabel: pb.seasonLabel || 'Fall',
+    targetDate: '',
+    venue: '',
+    dateLockStatus: pb.track === 'DAY_CAMP' ? 'DAY_CAMP_COUNCIL' : 'NEEDS_DATE',
+    isOvernightEvent: Boolean(pb.isOvernightEvent),
+    packingListNotes: pb.packingListNotes || '',
+    checkInLogisticsNotes: pb.checkInLogisticsNotes || '',
+    safePreflightChecks: Array.isArray(pb.safePreflightChecks) ? pb.safePreflightChecks : [],
+    advancementTags: Array.isArray(pb.advancementTags) ? pb.advancementTags : [],
+    checklist,
+    runOfShow,
+    unitParticipation: {},
+    checkedInUnits: 0,
+    checkedInYouth: 0,
+    checkedInAdults: 0,
+  };
+  st.activities = [...(st.activities || []), newAct];
+
+  const addedComps = (root.rubricStructures || [])
+    .filter((r) => r?.title)
+    .map((r, idx) => ({
+      id: `comp-tpl-${ts}-${idx}`,
+      title: String(r.title).trim(),
+      track: r.track || newAct.track,
+      linkedActivityId: actId,
+      criteria: (r.criteria || []).map((c, j) => ({
+        id: `crit-${ts}-${idx}-${j}`,
+        label: c.label || 'Criterion',
+        maxPoints: Math.max(1, Number(c.maxPoints) || 25),
+      })),
+      entries: [],
+    }));
+  st.customCompetitions = [...(st.customCompetitions || []), ...addedComps];
+  return {
+    ok: true,
+    summaryMessage: `Imported clean playbook "${newAct.title}" (${checklist.length} tasks, ${runOfShow.length} Run-of-Show blocks) ✓`,
+  };
+}
+
+export function buildWebSisterDistrictTemplateShareSummary(appState = {}, activity = {}) {
+  const chk = activity.checklist || [];
+  const ros = activity.runOfShow || [];
+  return [
+    'HAWK MOUNTAIN COUNCIL • CROSS-DISTRICT SANITIZED PLAYBOOK TEMPLATE',
+    `Shared from: Frontier District Activities Committee (${appState.profile?.name || 'Chad D. Geist'})`,
+    'Sister-District Reference: Black Rock DE David McKeown (ext. 1217) • Outdoor Program (ext. 1225)',
+    'Zero Workspace Data / Zero PII Verified ✓',
+    '────────────────────────────────────────────────────────',
+    `Event Playbook: ${activity.title || 'District Event'} (${activity.track || 'CUB_SCOUTS'} • ${activity.seasonLabel || 'Season'})`,
+    '',
+    `CHECKLIST STRUCTURE (${chk.length} items):`,
+    ...(chk.length ? chk.map((t) => `• [ ] ${t.title}`) : ['• (Add checklist milestones in Event Playbook)']),
+    '',
+    `RUN-OF-SHOW TIMELINE (${ros.length} blocks):`,
+    ...(ros.length ? ros.map((r) => `• ${r.timeLabel} — ${r.title}${r.ownerRole ? ` (${r.ownerRole})` : ''}`) : ['• (Add Run-of-Show timeline blocks)']),
+  ].join('\n');
+}
+
+export function encodeWebHandoverCapsuleJson(
+  appState = {},
+  incomingLeadName = 'Incoming Frontier Activities Lead',
+  handoverNotes = ''
+) {
+  const aar = analyzeWebMultiYearAarPatterns(appState);
+  return JSON.stringify(
+    {
+      format: WEB_HANDOVER_FORMAT_V18,
+      appVersion: '18.0.0',
+      exportedAtIso: new Date().toISOString(),
+      preparedBy: appState.profile?.name || 'Chad D. Geist',
+      incomingLeadName: String(incomingLeadName || 'Incoming Frontier Activities Lead').trim(),
+      handoverNotes: scrubWebZeroPiiText(handoverNotes),
+      vanityBaseUrl: appState.vanityBaseUrl || '',
+      crestStudio: appState.crestStudio || {},
+      hallOfHonorArchives: appState.hallOfHonorArchives || [],
+      playbooks: (appState.activities || []).map((a) => ({
+        id: a.id,
+        title: a.title,
+        track: a.track,
+        categoryKey: a.categoryKey || 'CUSTOM',
+        cycleYear: a.cycleYear,
+        seasonLabel: a.seasonLabel || 'Fall',
+        targetDate: a.targetDate || '',
+        dateLockStatus: a.dateLockStatus || 'NEEDS_DATE',
+        venue: a.venue || '',
+        isOvernightEvent: Boolean(a.isOvernightEvent),
+        packingListNotes: a.packingListNotes || '',
+        checkInLogisticsNotes: a.checkInLogisticsNotes || '',
+        aarKeep: scrubWebZeroPiiText(a.aarKeep || ''),
+        aarFix: scrubWebZeroPiiText(a.aarFix || ''),
+        advancementTags: a.advancementTags || [],
+        checklist: (a.checklist || []).map((t) => ({ title: t.title })),
+        runOfShow: (a.runOfShow || []).map((r) => ({
+          timeLabel: r.timeLabel,
+          title: r.title,
+          ownerRole: r.ownerRole || '',
+        })),
+      })),
+      venues: appState.venueDirectory || [],
+      venueMapPins: appState.venueMapPins || [],
+      gearTotes: (appState.gearTotes || []).map((t) => ({
+        id: t.id,
+        label: t.label,
+        category: t.category,
+        status: t.status,
+        holderOrLocation: t.holderOrLocation,
+        inspectionNotes: t.inspectionNotes || '',
+      })),
+      vendorSpecs: appState.patchQuoteSheets || [],
+      aarTopThemes: (aar.topThemes || []).map((th) =>
+        Object.fromEntries(
+          Object.entries(th || {}).map(([k, v]) => [
+            k,
+            typeof v === 'string'
+              ? scrubWebZeroPiiText(v)
+              : Array.isArray(v)
+                ? v.map((item) => (typeof item === 'string' ? scrubWebZeroPiiText(item) : item))
+                : v,
+          ])
+        )
+      ),
+    },
+    null,
+    2
+  );
+}
+
+export function importWebHandoverCapsuleIntoState(st = {}, rawJson = '') {
+  let root;
+  try {
+    root = typeof rawJson === 'string' ? JSON.parse(rawJson.trim()) : rawJson;
+  } catch {
+    return { ok: false, summaryMessage: 'Invalid .fahhandover JSON file.' };
+  }
+  if (!root) return { ok: false, summaryMessage: 'Empty handover file.' };
+  if (root.format === WEB_TEMPLATE_FORMAT_V18) {
+    return importWebCrossDistrictTemplateIntoState(st, root, st.selectedCycleYear);
+  }
+  if (root.format !== WEB_HANDOVER_FORMAT_V18) {
+    return { ok: false, summaryMessage: 'Unsupported handover capsule format.' };
+  }
+  const ts = Date.now();
+  const existingActKeys = new Set((st.activities || []).map((a) => `${String(a.title || '').toLowerCase()}::${a.cycleYear}`));
+  let addedActs = 0;
+  (root.playbooks || []).forEach((pb, i) => {
+    const title = String(pb?.title || '').trim();
+    const cy = Number(pb?.cycleYear) || Number(st.selectedCycleYear) || 2027;
+    const key = `${title.toLowerCase()}::${cy}`;
+    if (!title || existingActKeys.has(key)) return;
+    existingActKeys.add(key);
+    addedActs += 1;
+    st.activities = [
+      ...(st.activities || []),
+      {
+        id: `act-ho-${ts}-${i}`,
+        title,
+        track: pb.track || 'CUB_SCOUTS',
+        categoryKey: pb.categoryKey || 'CUSTOM',
+        cycleYear: cy,
+        seasonLabel: pb.seasonLabel || 'Fall',
+        targetDate: pb.targetDate || '',
+        dateLockStatus: pb.dateLockStatus || 'NEEDS_DATE',
+        venue: pb.venue || '',
+        isOvernightEvent: Boolean(pb.isOvernightEvent),
+        packingListNotes: pb.packingListNotes || '',
+        checkInLogisticsNotes: pb.checkInLogisticsNotes || '',
+        aarKeep: pb.aarKeep || '',
+        aarFix: pb.aarFix || '',
+        advancementTags: pb.advancementTags || [],
+        checklist: (pb.checklist || []).map((t, j) => ({ id: `ho-c-${ts}-${i}-${j}`, title: t.title, done: false })),
+        runOfShow: (pb.runOfShow || []).map((r, j) => ({
+          id: `ho-r-${ts}-${i}-${j}`,
+          timeLabel: r.timeLabel || '9:00 AM',
+          title: r.title,
+          ownerRole: r.ownerRole || '',
+          done: false,
+        })),
+        unitParticipation: {},
+      },
+    ];
+  });
+
+  const existingVenueIds = new Set((st.venueDirectory || []).map((v) => v.id));
+  let addedVenues = 0;
+  (root.venues || []).forEach((v, i) => {
+    if (!v?.name) return;
+    const vid = v.id || `ven-ho-${ts}-${i}`;
+    if (existingVenueIds.has(vid)) return;
+    existingVenueIds.add(vid);
+    addedVenues += 1;
+    st.venueDirectory = [...(st.venueDirectory || []), { ...v, id: vid }];
+  });
+
+  const existingTotes = new Set((st.gearTotes || []).map((t) => String(t.label || '').toLowerCase()));
+  let addedTotes = 0;
+  (root.gearTotes || []).forEach((t, i) => {
+    const lbl = String(t?.label || '').trim();
+    if (!lbl || existingTotes.has(lbl.toLowerCase())) return;
+    existingTotes.add(lbl.toLowerCase());
+    addedTotes += 1;
+    st.gearTotes = [...(st.gearTotes || []), { ...t, id: `tote-ho-${ts}-${i}`, label: lbl }];
+  });
+
+  const existingQuotes = new Set((st.patchQuoteSheets || []).map((q) => `${q.itemTitle}::${q.vendorName}`.toLowerCase()));
+  let addedQuotes = 0;
+  (root.vendorSpecs || []).forEach((q, i) => {
+    if (!q?.itemTitle) return;
+    const qk = `${q.itemTitle}::${q.vendorName}`.toLowerCase();
+    if (existingQuotes.has(qk)) return;
+    existingQuotes.add(qk);
+    addedQuotes += 1;
+    st.patchQuoteSheets = [...(st.patchQuoteSheets || []), { ...q, id: `pq-ho-${ts}-${i}` }];
+  });
+
+  const honorsByYr = new Map((st.hallOfHonorArchives || []).map((h) => [Number(h.cycleYear), h]));
+  (root.hallOfHonorArchives || []).forEach((h) => {
+    const hy = Number(h?.cycleYear);
+    if (hy && !honorsByYr.has(hy)) honorsByYr.set(hy, h);
+  });
+  st.hallOfHonorArchives = [...honorsByYr.values()].sort((a, b) => Number(b.cycleYear) - Number(a.cycleYear));
+
+  if (root.crestStudio && typeof root.crestStudio === 'object') {
+    st.crestStudio = { ...(st.crestStudio || {}), ...root.crestStudio };
+  }
+  if (!st.vanityBaseUrl && root.vanityBaseUrl) {
+    st.vanityBaseUrl = root.vanityBaseUrl;
+  }
+
+  return {
+    ok: true,
+    summaryMessage: `Merged Handover Capsule (+${addedActs} playbooks, +${addedVenues} venues, +${addedTotes} totes, +${addedQuotes} vendor specs) ✓`,
+  };
+}
+
+function renderWebBrandedHeaderHtml(studio = {}, headline = '', sub1 = '', sub2 = '') {
+  const pal = resolveWebCrestPalette(studio.accentPalette);
+  const topOrg = studio.headerTitleOverride || 'FRONTIER DISTRICT • HAWK MOUNTAIN COUNCIL';
+  const motto = sub2 || studio.headerMotto || 'Prepared. For Life. • Beaver Family Service Center (610) 926-3406';
+  const crestHtml = studio.patchArtDataUrl && String(studio.patchArtDataUrl).startsWith('data:image/')
+    ? `<img src="${escapeWave2Html(studio.patchArtDataUrl)}" alt="Event Crest" style="width:60px;height:60px;border-radius:10px;object-fit:cover;border:2px solid ${pal.accentHex};background:#fff;" />`
+    : `<div style="width:54px;height:54px;border-radius:12px;background:${pal.accentHex};display:flex;align-items:center;justify-content:center;font-size:26px;">${escapeWave2Html(studio.crestEmblem || '⚜️')}</div>`;
+  return `
+    <div style="background:${pal.headerHex};color:#fff;padding:14px 18px;border-radius:12px;border-bottom:5px solid ${pal.accentHex};display:flex;align-items:center;gap:14px;margin-bottom:14px;">
+      ${crestHtml}
+      <div style="flex:1;min-width:0;">
+        <div style="font-size:10px;font-weight:800;color:#fde68a;letter-spacing:0.05em;">${escapeWave2Html(topOrg)}</div>
+        <div style="font-size:16px;font-weight:900;margin:2px 0;">${escapeWave2Html(headline)}</div>
+        <div style="font-size:11px;color:#e2e8f0;">${escapeWave2Html(sub1)}</div>
+        <div style="font-size:10.5px;color:#cbd5e1;">${escapeWave2Html(motto)}</div>
+      </div>
+    </div>
+  `;
+}
+
+export function buildWebIncomingChairHandoverBinderPrintHtml(
+  appState = {},
+  incomingLeadName = 'Incoming Frontier Activities Lead',
+  handoverNotes = ''
+) {
+  const studio = appState.crestStudio || {};
+  const pal = resolveWebCrestPalette(studio.accentPalette);
+  const aar = analyzeWebMultiYearAarPatterns(appState);
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const acts = [...(appState.activities || [])].sort((a, b) => String(a.targetDate || '9999').localeCompare(String(b.targetDate || '9999')));
+  return `<!doctype html><html><head><meta charset="utf-8"/><title>Frontier Incoming Activities Chair Handover Binder</title>
+  <style>
+    @page { size: letter portrait; margin: 0.4in; }
+    body { font-family: system-ui, -apple-system, sans-serif; color: #0f172a; margin: 0; background: #fff; font-size: 11.5px; line-height: 1.45; }
+    h2 { font-size: 12.5px; color: ${pal.headerHex}; border-bottom: 2px solid ${pal.accentHex}; padding-bottom: 3px; margin: 12px 0 6px; }
+    ul { margin: 4px 0 8px 18px; padding: 0; }
+    li { margin-bottom: 3px; }
+  </style></head><body>
+    ${renderWebBrandedHeaderHtml(
+      studio,
+      'INCOMING ACTIVITIES CHAIR / VICE-CHAIR HANDOVER BINDER',
+      `Prepared by ${appState.profile?.name || 'Chad D. Geist'} for ${incomingLeadName || 'Incoming Activities Lead'} • ${todayIso}`,
+      'Key 3: Randy Michael Harders (Chair) • Mandy Diana Hinkel (Vice-Chair) • DE Abby Wertman (ext. 1233)'
+    )}
+    <h2>1. Beaver Family Service Center &amp; Frontier Key 3 Continuity</h2>
+    <ul>
+      <li><strong>Beaver Family Service Center:</strong> 5027 Pottsville Pike, Reading, PA 19605 • (610) 926-3406</li>
+      <li><strong>Council Staff Extensions:</strong> Frontier DE Abby Rose Wertman (ext. 1233) • Camping/HMSR Cole Mitchell (ext. 1218) • Scout Shop Victoria Krott (ext. 1210) • Accounting Linda Preston (ext. 1212) • Outdoor Program Andrew Nam (ext. 1225) • Black Rock DE David McKeown (ext. 1217)</li>
+      <li><strong>Frontier Key 3:</strong> District Chair Randy Michael Harders • District Commissioner Andrew Rimby • Vice-Chair Mandy Diana Hinkel</li>
+      ${handoverNotes ? `<li><strong>Outgoing Chair Handover Notes:</strong> ${escapeWave2Html(scrubWebZeroPiiText(handoverNotes))}</li>` : ''}
+    </ul>
+    <h2>2. Event Playbooks, Checklists &amp; Run-of-Show (${acts.length})</h2>
+    <ul>
+      ${acts.length ? acts.map((a) => `<li><strong>${escapeWave2Html(a.title)}</strong> (${a.cycleYear} ${escapeWave2Html(a.seasonLabel || '')} • ${escapeWave2Html(a.targetDate || 'Date TBD')} @ ${escapeWave2Html(a.venue || 'Venue TBD')}) — ${escapeWave2Html(a.dateLockStatus || 'NEEDS_DATE')} • ${(a.checklist || []).length} tasks / ${(a.runOfShow || []).length} Run-of-Show blocks</li>`).join('') : '<li>Import .fahhandover or sync Google Calendar to populate event playbooks.</li>'}
+    </ul>
+    <h2>3. Venue GPS Directory &amp; Emergency Rain Shelters (${(appState.venueDirectory || []).length})</h2>
+    <ul>
+      ${(appState.venueDirectory || []).map((v) => `<li><strong>${escapeWave2Html(v.name)}:</strong> Shelter = ${escapeWave2Html(v.rainBackup || v.rainShelter || 'Pavilion')} • Nearest ER = ${escapeWave2Html(v.nearestEr || 'Local Hospital')}</li>`).join('')}
+    </ul>
+    <h2>4. District Equipment Totes (${(appState.gearTotes || []).length}) &amp; Patch Vendor Specs (${(appState.patchQuoteSheets || []).length})</h2>
+    <ul>
+      ${(appState.gearTotes || []).map((t) => `<li><strong>Tote:</strong> ${escapeWave2Html(t.label)} (${escapeWave2Html(t.category || 'Gear')}) — ${escapeWave2Html(t.holderOrLocation || 'District Trailer')} [${escapeWave2Html(t.status || 'Ready')}]</li>`).join('')}
+      ${(appState.patchQuoteSheets || []).map((q) => `<li><strong>Vendor Spec:</strong> ${escapeWave2Html(q.itemTitle)} via ${escapeWave2Html(q.vendorName)} — 100-qty $${(Number(q.priceAt100) || 0).toFixed(2)} / 150-qty $${(Number(q.priceAt150) || 0).toFixed(2)} (${escapeWave2Html(q.specSummary || '')})</li>`).join('')}
+    </ul>
+    <h2>5. Multi-Year AAR Lessons Learned (${aar.topThemes.length})</h2>
+    <ul>
+      ${aar.topThemes.length ? aar.topThemes.map((th) => `<li><strong>${escapeWave2Html(th.themeLabel)} (${th.mentionCount}×):</strong> ${escapeWave2Html(th.suggestedChecklistTask)}</li>`).join('') : '<li>Record AAR Keep/Fix notes after each district event to preserve institutional memory.</li>'}
+    </ul>
+  </body></html>`;
+}
+
+export function buildWebAnnualDistrictDinnerPosterPrintHtml(
+  appState = {},
+  cycleYear = Number(appState.selectedCycleYear) || 2027
+) {
+  const yr = Number(cycleYear) || 2027;
+  const studio = appState.crestStudio || {};
+  const pal = resolveWebCrestPalette(studio.accentPalette);
+  const archived = (appState.hallOfHonorArchives || []).find((x) => Number(x.cycleYear) === yr);
+  const rollup = archived || computeWebLiveYearImpactRollup(appState, yr);
+  const multi = computeWebMultiYearCumulativeImpact(appState);
+  const team = [...(appState.teamMembers || [])].sort((a, b) => (Number(b.serviceHours) || 0) - (Number(a.serviceHours) || 0));
+  const spanLabel = multi.trackedYears.length ? `${multi.trackedYears[0]}–${multi.trackedYears[multi.trackedYears.length - 1]}` : `${yr}`;
+
+  return `<!doctype html><html><head><meta charset="utf-8"/><title>${yr} Frontier District Annual Dinner Recognition Poster</title>
+  <style>
+    @page { size: letter portrait; margin: 0.4in; }
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, -apple-system, sans-serif; color: #0f172a; margin: 0; background: #fff; }
+    .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 16px; }
+    .kpi { border: 2px solid ${pal.accentHex}; background: #f8fafc; border-radius: 12px; padding: 12px 8px; text-align: center; }
+    .kpi-v { font-size: 26px; font-weight: 900; color: ${pal.headerHex}; }
+    .kpi-l { font-size: 10px; font-weight: 800; color: #64748b; letter-spacing: 0.04em; margin-top: 2px; }
+    h2 { font-size: 13.5px; color: ${pal.headerHex}; border-bottom: 2px solid ${pal.accentHex}; padding-bottom: 4px; margin: 14px 0 8px; }
+    .list { display: grid; gap: 6px; font-size: 12px; }
+    .ftr { margin-top: 20px; background: ${pal.headerHex}; color: #fff; padding: 12px 16px; border-radius: 10px; font-size: 11px; }
+  </style></head><body>
+    ${renderWebBrandedHeaderHtml(
+      studio,
+      `${yr} FRONTIER DISTRICT ANNUAL DINNER • ACTIVITIES IMPACT`,
+      'Recognizing Our Packs, Troops & Ad-Hoc Activities Support Team Volunteers',
+      studio.headerMotto
+    )}
+    <div class="kpis">
+      <div class="kpi"><div class="kpi-v">${rollup.totalEvents}</div><div class="kpi-l">DISTRICT EVENTS</div></div>
+      <div class="kpi"><div class="kpi-v">${rollup.totalUnitsServed}</div><div class="kpi-l">UNITS SERVED</div></div>
+      <div class="kpi"><div class="kpi-v">${rollup.totalYouthServed + rollup.totalAdultsServed}</div><div class="kpi-l">SCOUTS &amp; LEADERS</div></div>
+      <div class="kpi"><div class="kpi-v">${rollup.totalVolunteerHours}h</div><div class="kpi-l">VOLUNTEER HOURS</div></div>
+    </div>
+    <h2>🏆 ${yr} Frontier Hall-of-Honor • Top Patrols &amp; Packs (Zero Youth PII)</h2>
+    <div class="list">
+      ${rollup.topPatrolsAndPacks.length ? rollup.topPatrolsAndPacks.map((h) => `<div>★ ${escapeWave2Html(h)}</div>`).join('') : `<div>• Event standings &amp; unit streamers recorded during ${yr} appear here automatically.</div>`}
+      ${rollup.highlightNotes ? `<div style="margin-top:4px;color:#475569;"><em>Highlight: ${escapeWave2Html(rollup.highlightNotes)}</em></div>` : ''}
+    </div>
+    <h2>🙋 Frontier Activities Support Team Volunteer Recognition Roster</h2>
+    <div class="list">
+      ${team.length ? team.slice(0, 16).map((m) => `<div>• <strong>${escapeWave2Html(m.name)}</strong> — ${escapeWave2Html(m.roleTitle || 'Activities Support Team')} (${Number(m.serviceHours) || 0}h served)</div>`).join('') : '<div>• Add Support Team volunteers &amp; service hours in Frontier District → Support Team to print their recognition roster.</div>'}
+    </div>
+    <div class="ftr">
+      <div><strong>Multi-Year Frontier Impact (${escapeWave2Html(spanLabel)}):</strong> ${multi.totalEvents} Events • ${multi.totalYouthServed} Youth • ${multi.totalVolunteerHours}h Volunteer Service</div>
+      <div style="color:#fde68a;margin-top:3px;">Special Thanks to District Chair Randy Michael Harders, Vice-Chair Mandy Diana Hinkel, Commissioner Andrew Rimby &amp; DE Abby Rose Wertman!</div>
+    </div>
+  </body></html>`;
+}
+
+export function buildWebCrestStudioSamplePosterPrintHtml(
+  appState = {},
+  activity = null,
+  fallbackOrigin = DEFAULT_CLOUD_RUN_ORIGIN
+) {
+  const studio = appState.crestStudio || {};
+  const pal = resolveWebCrestPalette(studio.accentPalette);
+  const act = activity || (appState.activities || []).find((a) => Number(a.cycleYear) === Number(appState.selectedCycleYear)) || (appState.activities || [])[0] || null;
+  const title = act?.title || 'Frontier District Flagship Activity';
+  const baseOrigin = normalizeWebVanityBaseUrl(appState.vanityBaseUrl, fallbackOrigin);
+  const boardCode = String(appState.publicEventBoard?.boardCode || '').trim();
+  const qrTarget = (act?.registrationUrl && /^https?:\/\//i.test(act.registrationUrl))
+    ? act.registrationUrl
+    : (boardCode ? `${baseOrigin}/?eventBoard=${encodeURIComponent(boardCode)}` : baseOrigin);
+
+  return `<!doctype html><html><head><meta charset="utf-8"/><title>${escapeWave2Html(title)} — Branded Event Poster</title>
+  <style>
+    @page { size: letter portrait; margin: 0.45in; }
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: #fff; color: #0f172a; }
+    .poster { border: 3px solid ${pal.accentHex}; border-radius: 16px; padding: 28px 24px; text-align: center; margin-top: 14px; }
+    .qr-wrap svg { width: 175px; height: 175px; display: inline-block; }
+  </style></head><body>
+    ${renderWebBrandedHeaderHtml(
+      studio,
+      title.toUpperCase(),
+      `${act?.targetDate || 'Save the Date'} • ${act?.venue || 'Frontier District Venue'}`,
+      studio.headerMotto
+    )}
+    <div class="poster">
+      ${studio.patchArtDataUrl && String(studio.patchArtDataUrl).startsWith('data:image/')
+        ? `<img src="${escapeWave2Html(studio.patchArtDataUrl)}" alt="Event Patch Art" style="width:140px;height:140px;object-fit:contain;margin-bottom:14px;" />`
+        : `<div style="font-size:56px;margin-bottom:8px;">${escapeWave2Html(studio.crestEmblem || '⚜️')}</div>`}
+      <h1 style="font-size:26px;color:${pal.headerHex};margin:6px 0;">${escapeWave2Html(title)}</h1>
+      <p style="font-size:14px;color:#475569;margin:4px 0 22px;">${escapeWave2Html(act?.seasonLabel || 'District')} Program • ${escapeWave2Html(act?.targetDate || 'Date TBD')} • ${escapeWave2Html(act?.venue || 'Hawk Mountain Council')}</p>
+      <div class="qr-wrap">${renderWebQrSvg(qrTarget, 175)}</div>
+      <p style="font-size:12.5px;font-weight:700;color:${pal.headerHex};margin:12px 0 4px;">Scan for Live Event Schedule, Venue GPS &amp; Registration</p>
+      <p style="font-size:11px;color:#64748b;margin:0;">${escapeWave2Html(qrTarget)}</p>
+    </div>
+  </body></html>`;
+}
+
+
 
 

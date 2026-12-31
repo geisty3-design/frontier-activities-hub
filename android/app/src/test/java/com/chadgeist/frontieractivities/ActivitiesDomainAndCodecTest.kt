@@ -2117,6 +2117,97 @@ class ActivitiesDomainAndCodecTest {
         val decoded = com.chadgeist.frontieractivities.data.ActivitiesSeedAndCodec.decodeFromJson(encoded)
         assertEquals("https://frontier-activities-hub.cloud.run", decoded.vanityBaseUrl)
     }
+
+    @Test
+    fun v1800ContinuityHandoverHallOfHonorTemplateAndCrestTest() {
+        val act = com.chadgeist.frontieractivities.model.DistrictActivity(
+            id = "act-kl-2027",
+            title = "Frontier Winter Klondike Derby",
+            track = com.chadgeist.frontieractivities.model.ActivityTrack.SCOUTS_BSA,
+            categoryKey = "KLONDIKE_CAMPOREE",
+            cycleYear = 2027,
+            seasonLabel = "Winter",
+            targetDate = "2027-01-23",
+            venue = "HMSR",
+            checkedInUnits = 9,
+            checkedInYouth = 112,
+            checkedInAdults = 28,
+            checklist = listOf(
+                com.chadgeist.frontieractivities.model.ChecklistTask("c1", "Reserve HMSR Yukon Towns", true),
+            ),
+            runOfShow = listOf(
+                com.chadgeist.frontieractivities.model.RunOfShowBlock("r1", "8:30 AM", "14-Point Sled Inspection", "Trail Marshal", true),
+            ),
+        )
+        val base = com.chadgeist.frontieractivities.model.ActivitiesHubState(
+            selectedCycleYear = 2027,
+            activities = listOf(act),
+            teamMembers = listOf(
+                com.chadgeist.frontieractivities.model.SupportTeamMember(
+                    id = "tm-kl",
+                    name = "Andrew Mayor",
+                    focusTrack = com.chadgeist.frontieractivities.model.ActivityTrack.SCOUTS_BSA,
+                    roleTitle = "Yukon Town Mayor",
+                    phone = "610-555-0199",
+                    email = "mayor@example.org",
+                    serviceHours = 14,
+                )
+            ),
+            crestStudio = com.chadgeist.frontieractivities.util.EventCrestStudioConfig(
+                crestEmblem = "🏔️",
+                accentPalette = com.chadgeist.frontieractivities.util.CrestPalettePreset.PINE_EMERALD,
+                headerTitleOverride = "FRONTIER DISTRICT • KLONDIKE",
+            ),
+        )
+
+        // 1. Snapshot 2027 into Zero-PII Multi-Year Hall-of-Honor Archive
+        val archived = com.chadgeist.frontieractivities.util.V1800CommandSuite.snapshotYearIntoHallOfHonor(
+            state = base,
+            cycleYear = 2027,
+            highlightNotes = "9 Troops braved snow at HMSR call 610-555-0123",
+            customHonorLine = "Honor Sled: Troop 358 — Raven Patrol",
+            todayIso = "2027-02-01",
+        )
+        assertEquals(1, archived.hallOfHonorArchives.size)
+        val yrRec = archived.hallOfHonorArchives.first()
+        assertEquals(112, yrRec.totalYouthServed)
+        assertEquals(14, yrRec.totalVolunteerHours)
+        assertTrue(!yrRec.highlightNotes.contains("610-555-0123"))
+
+        // 2. Sanitized Cross-District Playbook Template (.fahtemplate) strips ALL unit attendance & volunteer PII
+        val tplJson = com.chadgeist.frontieractivities.util.V1800CommandSuite.exportSanitizedCrossDistrictTemplateJson(archived, act)
+        assertTrue(!tplJson.contains("mayor@example.org"))
+        assertTrue(!tplJson.contains("112"))
+        val importedTpl = com.chadgeist.frontieractivities.util.V1800CommandSuite.importCrossDistrictTemplateIntoState(
+            state = com.chadgeist.frontieractivities.model.ActivitiesHubState(selectedCycleYear = 2028),
+            rawJson = tplJson,
+            targetCycleYear = 2028,
+        )
+        assertTrue(importedTpl.ok)
+        assertEquals(1, importedTpl.updatedState.activities.size)
+        assertEquals(2028, importedTpl.updatedState.activities.first().cycleYear)
+        assertEquals(0, importedTpl.updatedState.activities.first().checkedInYouth)
+
+        // 3. Handover Capsule (.fahhandover) + Full JSON Codec Round-Trip
+        val capsuleJson = com.chadgeist.frontieractivities.util.V1800CommandSuite.encodeHandoverCapsuleJson(
+            state = archived,
+            incomingLeadName = "Future Activities Vice-Chair",
+            handoverNotes = "Reserve HMSR 18 months ahead with Cole ext. 1218",
+        )
+        val mergedHo = com.chadgeist.frontieractivities.util.V1800CommandSuite.importHandoverCapsuleIntoState(
+            state = com.chadgeist.frontieractivities.model.ActivitiesHubState(selectedCycleYear = 2027),
+            rawJson = capsuleJson,
+        )
+        assertTrue(mergedHo.ok)
+        assertEquals(1, mergedHo.updatedState.activities.size)
+        assertEquals(1, mergedHo.updatedState.hallOfHonorArchives.size)
+        assertEquals("🏔️", mergedHo.updatedState.crestStudio.crestEmblem)
+
+        val fullEncoded = com.chadgeist.frontieractivities.data.ActivitiesSeedAndCodec.encodeToJson(archived)
+        val fullDecoded = com.chadgeist.frontieractivities.data.ActivitiesSeedAndCodec.decodeFromJson(fullEncoded)
+        assertEquals(com.chadgeist.frontieractivities.util.CrestPalettePreset.PINE_EMERALD, fullDecoded.crestStudio.accentPalette)
+        assertEquals(1, fullDecoded.hallOfHonorArchives.size)
+    }
 }
 
 
