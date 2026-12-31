@@ -311,7 +311,17 @@ class WatchStoreCodecTest {
         assertNotNull(next)
         assertEquals(4, next?.minutesUntil)
         assertTrue(next?.isWithinFiveMinWindow == true)
+
+        val v16Snap = decoded.copy(
+            parkingStatus = "OVERFLOW_FIELD_ACTIVE",
+            lntPendingCount = 3,
+        )
+        val v16Decoded = WatchStoreAndSync.decodeSnapshot(WatchStoreAndSync.encodeSnapshot(v16Snap))
+        assertEquals("OVERFLOW_FIELD_ACTIVE", v16Decoded.parkingStatus)
+        assertEquals(3, v16Decoded.lntPendingCount)
+        assertEquals("DROP_OFF_15M_ONLY", WatchStoreAndSync.nextParkingStatus(v16Decoded.parkingStatus))
     }
 }
+
 
 

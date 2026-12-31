@@ -214,6 +214,7 @@ data class WatchMultiClockPrefs(
     val klAccumulatedSec: Int = 0,
     val fiveMinRosHapticEnabled: Boolean = true,
     val camporeeAodEnabled: Boolean = false,
+    val redNightVisionEnabled: Boolean = false,
 )
 
 data class WatchRosNextCountdown(
@@ -255,6 +256,8 @@ data class WatchSnapshot(
     val venueWeather: WatchVenueWeatherStub = WatchVenueWeatherStub(),
     val gateUnits: List<WatchGateUnitStub> = emptyList(),
     val lostAndFoundItems: List<WatchLostAndFoundStub> = emptyList(),
+    val parkingStatus: String = "MAIN_LOT_OPEN",
+    val lntPendingCount: Int = 0,
 )
 
 object WatchStoreAndSync {
@@ -690,6 +693,8 @@ object WatchStoreAndSync {
             venueWeather = venueWeatherStub,
             gateUnits = gateUnitsList,
             lostAndFoundItems = lostFoundList,
+            parkingStatus = root.optString("parkingStatus", "MAIN_LOT_OPEN"),
+            lntPendingCount = root.optInt("lntPendingCount", 0),
         )
     }
 
@@ -908,7 +913,21 @@ object WatchStoreAndSync {
                 })
             }
         })
+        put("parkingStatus", s.parkingStatus)
+        put("lntPendingCount", s.lntPendingCount)
     }.toString()
+
+    fun formatParkingShortBadge(code: String): String = when (code) {
+        "OVERFLOW_FIELD_ACTIVE" -> "🟡 Overflow"
+        "DROP_OFF_15M_ONLY" -> "🟠 15m Drop"
+        else -> "🟢 Main Open"
+    }
+
+    fun nextParkingStatus(code: String): String = when (code) {
+        "MAIN_LOT_OPEN" -> "OVERFLOW_FIELD_ACTIVE"
+        "OVERFLOW_FIELD_ACTIVE" -> "DROP_OFF_15M_ONLY"
+        else -> "MAIN_LOT_OPEN"
+    }
 
     fun loadMultiClockPrefs(context: Context): WatchMultiClockPrefs {
         val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -921,6 +940,7 @@ object WatchStoreAndSync {
             klAccumulatedSec = sp.getInt("mc_kl_accum_sec", 0),
             fiveMinRosHapticEnabled = sp.getBoolean("mc_5min_ros_haptic", true),
             camporeeAodEnabled = sp.getBoolean("mc_camporee_aod", false),
+            redNightVisionEnabled = sp.getBoolean("mc_red_night_vision", false),
         )
     }
 
@@ -935,6 +955,7 @@ object WatchStoreAndSync {
             .putInt("mc_kl_accum_sec", prefs.klAccumulatedSec)
             .putBoolean("mc_5min_ros_haptic", prefs.fiveMinRosHapticEnabled)
             .putBoolean("mc_camporee_aod", prefs.camporeeAodEnabled)
+            .putBoolean("mc_red_night_vision", prefs.redNightVisionEnabled)
             .apply()
     }
 

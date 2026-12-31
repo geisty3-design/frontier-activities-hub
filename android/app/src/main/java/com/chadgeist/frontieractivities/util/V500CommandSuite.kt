@@ -462,6 +462,12 @@ object V500CommandSuite {
             }
         })
 
+        root.put("parkingTraffic", V1600CommandSuite.encodeParkingTrafficJson(state.parkingTraffic))
+        val scopedLnt = state.lntCheckouts.filter { entry ->
+            act == null || entry.activityId.isBlank() || entry.activityId == act.id
+        }
+        root.put("lntCheckouts", V1600CommandSuite.encodeLntCheckoutsArray(scopedLnt.take(40)))
+
         val serialized = root.toString()
         if (serialized.length <= 78_500) return serialized
         // Strip photo thumbnails if total boardJson approaches Firestore 80KB cap so JSON always stays valid

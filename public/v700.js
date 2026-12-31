@@ -298,6 +298,15 @@ export function applyUnitSubmissionToState(st, sub, targetActivityId) {
       if (sub.dietarySummary && !String(act.promoNotes || '').includes(sub.dietarySummary)) {
         act.promoNotes = [act.promoNotes, `Gate Allergy (${unitLabel}): ${sub.dietarySummary}`].filter(Boolean).join('\n');
       }
+    } else if (sub.submissionType === 'LNT_CHECKOUT') {
+      upsertWebLntCheckoutRequest(
+        st,
+        act.id,
+        unitLabel,
+        sub.dietarySummary || 'Campsite / Pit Table',
+        (Number(sub.youthCount) || 0) + (Number(sub.adultCount) || 0),
+        sub.aarKeep || ''
+      );
     } else {
       const stars = '★'.repeat(Math.min(5, Math.max(1, Number(sub.ratingStars) || 5)));
       if (sub.aarKeep) {
@@ -313,6 +322,15 @@ export function applyUnitSubmissionToState(st, sub, targetActivityId) {
         }
       }
     }
+  } else if (sub.submissionType === 'LNT_CHECKOUT') {
+    upsertWebLntCheckoutRequest(
+      st,
+      targetActivityId || '',
+      unitLabel,
+      sub.dietarySummary || 'Campsite / Pit Table',
+      (Number(sub.youthCount) || 0) + (Number(sub.adultCount) || 0),
+      sub.aarKeep || ''
+    );
   }
   st.unitBoardSubmissions = [...st.unitBoardSubmissions.filter((x) => x.id !== sub.id), { ...sub, appliedToActivity: true }];
   return true;
@@ -5733,4 +5751,293 @@ export function applyWebUnitGateCheckIn(st, activityId, unitId, unitLabel, arriv
   act.checkedInAdults = Math.max(0, (Number(act.checkedInAdults) || 0) + appADelta);
   return arrived ? `${cleanLabel} Checked In at Gate ✓` : `${cleanLabel} reset to Registered`;
 }
+
+// =========================================================================
+// v16.0.0 — AUTONOMOUS GYM-TV 20S CAROUSEL, AUTOMATED PERIOD-BELL ANNOUNCER,
+// LEAVE-NO-TRACE (LNT) CHECKOUT & PATCH HANDOFF, LIVE PARKING TICKER &
+// 8-UP FOLDABLE POCKET TRAIL-PASS PDF PRINTER
+// =========================================================================
+
+export const WEB_PARKING_STATUSES = [
+  'MAIN_LOT_OPEN',
+  'OVERFLOW_FIELD_ACTIVE',
+  'DROP_OFF_15M_ONLY',
+];
+
+export function formatWebParkingTrafficLabel(code = 'MAIN_LOT_OPEN') {
+  if (code === 'OVERFLOW_FIELD_ACTIVE') return '🟡 Overflow Field Active — Follow Parking Crew';
+  if (code === 'DROP_OFF_15M_ONLY') return '🟠 15-Min Gear & Trailer Drop Only (Main Lot Full)';
+  return '🟢 Main Parking Lot Open & Clear';
+}
+
+export function formatWebParkingShortBadge(code = 'MAIN_LOT_OPEN') {
+  if (code === 'OVERFLOW_FIELD_ACTIVE') return '🟡 Overflow Active';
+  if (code === 'DROP_OFF_15M_ONLY') return '🟠 15m Drop Only';
+  return '🟢 Main Lot Open';
+}
+
+export function nextWebParkingStatus(code = 'MAIN_LOT_OPEN') {
+  const idx = WEB_PARKING_STATUSES.indexOf(code);
+  return idx < 0 ? 'OVERFLOW_FIELD_ACTIVE' : WEB_PARKING_STATUSES[(idx + 1) % WEB_PARKING_STATUSES.length];
+}
+
+export const WEB_LNT_STATUSES = ['REQUESTED', 'LNT_VERIFIED', 'PATCHES_RELEASED'];
+
+export function formatWebLntStatusLabel(status = 'REQUESTED') {
+  if (status === 'LNT_VERIFIED') return '🌲 LNT Site Cleared ✓';
+  if (status === 'PATCHES_RELEASED') return '🎖️ Patches Released ✓';
+  return '🔍 LNT Check Requested';
+}
+
+export function upsertWebLntCheckoutRequest(
+  st,
+  activityId = '',
+  unitLabel = '',
+  siteOrTableZone = 'Campsite / Pit Table',
+  patchCountRequested = 0,
+  notes = ''
+) {
+  const cleanUnit = String(unitLabel || '').trim();
+  if (!st || !cleanUnit) return null;
+  st.lntCheckouts = Array.isArray(st.lntCheckouts) ? st.lntCheckouts : [];
+  const resolvedActId =
+    activityId ||
+    st.publicEventBoard?.focusedActivityId ||
+    (st.activities || []).find((a) => Number(a.cycleYear) === Number(st.selectedCycleYear))?.id ||
+    '';
+  const existing = st.lntCheckouts.find(
+    (x) =>
+      (!resolvedActId || !x.activityId || x.activityId === resolvedActId) &&
+      String(x.unitLabel || '').trim().toLowerCase() === cleanUnit.toLowerCase()
+  );
+  const nowLbl = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const updated = {
+    id: existing?.id || `lnt-${cleanUnit.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now()}`,
+    activityId: resolvedActId,
+    unitLabel: cleanUnit,
+    siteOrTableZone: String(siteOrTableZone || '').trim() || existing?.siteOrTableZone || 'Campsite / Pit Table',
+    patchCountRequested: Math.max(0, Number(patchCountRequested) || Number(existing?.patchCountRequested) || 0),
+    status: existing?.status || 'REQUESTED',
+    verifiedByLabel: existing?.verifiedByLabel || '',
+    updatedAtLabel: nowLbl,
+    notes: String(notes || '').trim() || existing?.notes || '',
+  };
+  st.lntCheckouts = [updated, ...st.lntCheckouts.filter((x) => x.id !== existing?.id)];
+  return updated;
+}
+
+export function advanceWebLntCheckoutStatus(st, entryId, verifierName = '', targetStatus = '') {
+  if (!st || !Array.isArray(st.lntCheckouts)) return null;
+  const nowLbl = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  let changedItem = null;
+  st.lntCheckouts = st.lntCheckouts.map((item) => {
+    if (item.id !== entryId) return item;
+    const nextStatus =
+      targetStatus ||
+      (item.status === 'REQUESTED'
+        ? 'LNT_VERIFIED'
+        : item.status === 'LNT_VERIFIED'
+          ? 'PATCHES_RELEASED'
+          : 'REQUESTED');
+    changedItem = {
+      ...item,
+      status: nextStatus,
+      verifiedByLabel: nextStatus === 'REQUESTED' ? '' : (verifierName || st.profile?.name || 'HQ Team'),
+      updatedAtLabel: nowLbl,
+    };
+    return changedItem;
+  });
+  return changedItem;
+}
+
+export function summarizeWebLntCheckouts(entries = [], activityId = '') {
+  const scoped = (Array.isArray(entries) ? entries : []).filter(
+    (x) => !activityId || !x.activityId || x.activityId === activityId
+  );
+  const requestedCount = scoped.filter((x) => x.status === 'REQUESTED').length;
+  const verifiedCount = scoped.filter((x) => x.status === 'LNT_VERIFIED').length;
+  const patchesReleasedCount = scoped.filter((x) => x.status === 'PATCHES_RELEASED').length;
+  const totalPatchesReleased = scoped
+    .filter((x) => x.status === 'PATCHES_RELEASED')
+    .reduce((sum, x) => sum + (Number(x.patchCountRequested) || 0), 0);
+  return {
+    scoped,
+    totalUnits: scoped.length,
+    requestedCount,
+    verifiedCount,
+    patchesReleasedCount,
+    totalPatchesReleased,
+  };
+}
+
+export const GYM_TV_CAROUSEL_BOARDS = [
+  'STANDINGS',
+  'DERBY_HEATS',
+  'ROTATION',
+  'RUN_OF_SHOW',
+  'LOST_FOUND',
+];
+
+export function nextWebGymTvCarouselBoard(currentMode = 'STANDINGS') {
+  const idx = GYM_TV_CAROUSEL_BOARDS.indexOf(currentMode);
+  return idx < 0
+    ? GYM_TV_CAROUSEL_BOARDS[0]
+    : GYM_TV_CAROUSEL_BOARDS[(idx + 1) % GYM_TV_CAROUSEL_BOARDS.length];
+}
+
+export function buildWebPeriodTwoMinWarningSpeech(periodNumber = 1, endClock = '') {
+  const endClause = endClock ? ` concluding at ${endClock}` : '';
+  return `Attention Frontier Station Leads and Patrols: Two-minute warning for Period ${periodNumber}${endClause}. Please wrap up station scoring, pack patrol gear, and prepare to rotate.`;
+}
+
+export function buildWebPeriodTransitionSpeech(nextPeriodNumber = 2, startClock = '', assignmentsSummary = '') {
+  const startClause = startClock ? ` starting at ${startClock}` : '';
+  const assignClause = assignmentsSummary ? ` Assignments: ${assignmentsSummary}.` : '';
+  return `Station rotation bell! Moving now to Period ${nextPeriodNumber}${startClause}. All dens and patrols rotate safely with your two-deep adult leaders.${assignClause}`;
+}
+
+export function ringWebPeriodBellChime() {
+  if (typeof window === 'undefined') return false;
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) return false;
+  try {
+    const ctx = new AudioCtx();
+    const playTone = (freq, startOffset, durationSec) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, ctx.currentTime + startOffset);
+      gain.gain.setValueAtTime(0.001, ctx.currentTime + startOffset);
+      gain.gain.exponentialRampToValueAtTime(0.28, ctx.currentTime + startOffset + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + startOffset + durationSec);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(ctx.currentTime + startOffset);
+      osc.stop(ctx.currentTime + startOffset + durationSec + 0.02);
+    };
+    playTone(659.25, 0, 0.45);
+    playTone(880.0, 0.34, 0.65);
+    setTimeout(() => {
+      try { ctx.close(); } catch (_) {}
+    }, 1300);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+export function speakWebPeriodCallout(text = '') {
+  if (typeof window === 'undefined' || !window.speechSynthesis || !text) return false;
+  try {
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(String(text));
+    u.rate = 0.98;
+    u.pitch = 1.0;
+    window.speechSynthesis.speak(u);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+export function buildWebEightUpPocketTrailPassPrintHtml(appState = {}, activity = null, originUrl = '') {
+  const act =
+    activity ||
+    (appState.activities || []).find((a) => a.id === appState.publicEventBoard?.focusedActivityId) ||
+    (appState.activities || []).find((a) => Number(a.cycleYear) === Number(appState.selectedCycleYear)) ||
+    (appState.activities || [])[0] ||
+    null;
+  const eventTitle = act?.title || 'Frontier District Activity';
+  const venues = Array.isArray(appState.venueDirectory) ? appState.venueDirectory : [];
+  const matchedVenue =
+    venues.find((v) => act?.venue && String(act.venue).toLowerCase().includes(String(v.name || '').slice(0, 12).toLowerCase())) ||
+    venues[0] ||
+    null;
+  const venueName = act?.venue || matchedVenue?.name || 'Frontier Venue';
+  const datePart = act?.targetDate || String(appState.selectedCycleYear || 2027);
+  const parkingBadge = formatWebParkingShortBadge(appState.parkingTraffic?.status || 'MAIN_LOT_OPEN');
+
+  const rosLines = (act?.runOfShow || [])
+    .slice(0, 4)
+    .map((b) => `${b.timeLabel || ''} ${b.title || ''}`.trim())
+    .filter(Boolean);
+  if (!rosLines.length) rosLines.push('Scan QR for live Run-of-Show');
+
+  const rotCfg = appState.rotationConfig || { totalPeriods: 6, blockMinutes: 25, startClock: '9:45 AM', activePeriodNumber: 1 };
+  const groups = Array.isArray(rotCfg.groupNames) && rotCfg.groupNames.length
+    ? rotCfg.groupNames
+    : ['Group A', 'Group B', 'Group C'];
+  const stations = Array.isArray(rotCfg.stationNames) && rotCfg.stationNames.length
+    ? rotCfg.stationNames
+    : ['Station 1', 'Station 2', 'Station 3'];
+  const rotLines = [
+    `${rotCfg.totalPeriods || 6} Periods • ${rotCfg.blockMinutes || 25}m (${rotCfg.startClock || '9:45 AM'})`,
+    ...groups.slice(0, 3).map((g, i) => `${g} → ${stations[i % stations.length]}`),
+  ];
+
+  const pins = (appState.venueMapPins || [])
+    .filter((p) => !matchedVenue?.id || p.venueId === matchedVenue.id)
+    .slice(0, 3)
+    .map((p) => `• ${p.label} (${p.category})`);
+  const shelterLine = matchedVenue?.rainShelter ? `⛈️ Shelter: ${matchedVenue.rainShelter}` : '⛈️ Shelter: HQ Pavilion';
+  const siteLines = [shelterLine, ...pins].slice(0, 4);
+
+  const baseOrigin = originUrl || 'https://frontier-activities-hub-160011858577.us-east1.run.app';
+  const boardCode = String(appState.publicEventBoard?.boardCode || '').trim();
+  const qrUrl = boardCode
+    ? `${baseOrigin}/?eventBoard=${encodeURIComponent(boardCode)}`
+    : (act?.registrationUrl || baseOrigin);
+  const qrSvg = renderWebQrSvg(qrUrl, 68);
+
+  const cardsHtml = Array.from({ length: 8 }, (_, idx) => `
+    <div class="pass">
+      <div class="pass-hdr">
+        <div class="pass-title">${escapeWave2Html(eventTitle.slice(0, 34))} • PASS #${idx + 1}</div>
+        <div class="pass-sub">${escapeWave2Html(datePart)} • ${escapeWave2Html(venueName.slice(0, 26))} • ${escapeWave2Html(parkingBadge)}</div>
+      </div>
+      <div class="pass-grid">
+        <div class="pane-l">
+          <div class="sec">RUN-OF-SHOW</div>
+          ${rosLines.map((ln) => `<div class="ln">${escapeWave2Html(ln.slice(0, 32))}</div>`).join('')}
+          <div class="sec" style="margin-top:4px;">STATION ROTATIONS</div>
+          ${rotLines.map((ln) => `<div class="ln">${escapeWave2Html(ln.slice(0, 32))}</div>`).join('')}
+        </div>
+        <div class="pane-r">
+          <div class="sec">VENUE &amp; SHELTER</div>
+          ${siteLines.map((ln) => `<div class="ln">${escapeWave2Html(ln.slice(0, 28))}</div>`).join('')}
+          <div class="qr-row">
+            <div>
+              <div class="sec">${boardCode ? `QR: ${escapeWave2Html(boardCode)}` : 'LIVE EVENT HQ'}</div>
+              <div class="ln">Live Standings,</div>
+              <div class="ln">Parking &amp; LNT</div>
+            </div>
+            <div class="qr-box">${qrSvg}</div>
+          </div>
+        </div>
+      </div>
+      <div class="pass-ftr">📻 Ch 1 HQ • Ch 2 Stations • Ch 3 Medical/EMT &nbsp;|&nbsp; LNT Cleared [ &nbsp; ] &nbsp; Patches [ &nbsp; ]</div>
+    </div>
+  `).join('');
+
+  return `<!doctype html><html><head><meta charset="utf-8"/><title>8-Up Pocket Trail-Passes — ${escapeWave2Html(eventTitle)}</title>
+  <style>
+    @page { size: letter portrait; margin: 0.25in; }
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 0; padding: 0; background: #fff; color: #0f172a; }
+    .sheet { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(4, 2.55in); gap: 0.1in; width: 100%; }
+    .pass { border: 1.2px dashed #94a3b8; border-radius: 8px; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; break-inside: avoid; }
+    .pass-hdr { background: #0c222a; color: #fff; padding: 5px 8px; border-bottom: 3px solid #d97706; }
+    .pass-title { font-size: 10.5px; font-weight: 800; line-height: 1.2; }
+    .pass-sub { font-size: 8.5px; color: #bfe8da; margin-top: 1px; }
+    .pass-grid { display: grid; grid-template-columns: 1.08fr 0.92fr; flex: 1; padding: 5px 8px 2px; gap: 6px; }
+    .pane-l { border-right: 1px dotted #cbd5e1; padding-right: 5px; }
+    .pane-r { display: flex; flex-direction: column; justify-content: space-between; }
+    .sec { font-size: 8.5px; font-weight: 800; color: #0c222a; letter-spacing: 0.03em; margin-bottom: 1px; }
+    .ln { font-size: 8px; color: #334155; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .qr-row { display: flex; align-items: center; justify-content: space-between; gap: 4px; margin-top: 2px; }
+    .qr-box svg { width: 58px; height: 58px; display: block; }
+    .pass-ftr { font-size: 8px; font-weight: 700; color: #b45309; background: #fffbeb; border-top: 1px solid #fde68a; padding: 3px 8px; }
+  </style></head><body><div class="sheet">${cardsHtml}</div></body></html>`;
+}
+
 

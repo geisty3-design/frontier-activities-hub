@@ -519,6 +519,9 @@ function buildDefaultState() {
     vehicleLoadManifest: [],
     carryoverCredits: [],
     mileageLogs: [],
+    lntCheckouts: [],
+    parkingTraffic: { status: 'MAIN_LOT_OPEN', note: '', updatedAtLabel: '' },
+    gymTvSignage: { autoCycleEnabled: false, intervalSec: 20, bellChimeEnabled: true, spokenAnnouncerEnabled: true },
   };
 }
 
@@ -566,6 +569,17 @@ const openDrawers = new ExclusiveAccordionSet([DEFAULT_PLAN_DRAWER_BY_ORG.CUB_SC
 let gymTvActive = false;
 let gymTvMode = 'FIRST_AID';
 let gymTvCustomCompIdx = 0;
+let gymTvCarouselCountdown = 20;
+let gymTvCarouselIdx = 0;
+let gymTvPeriodTimerRunning = false;
+let gymTvPeriodRemSec = 0;
+let gymTvAnnouncedTwoMinForPeriod = 0;
+let redNightVisionActive = (() => {
+  try { return localStorage.getItem('fah_red_night') === '1'; } catch (_) { return false; }
+})();
+if (redNightVisionActive && typeof document !== 'undefined') {
+  document.body?.classList?.add('red-night-vision');
+}
 let firebaseAppInstance = null;
 let auth = null;
 let db = null;
@@ -771,6 +785,25 @@ function buildPublicEventBoardFirestoreDoc(uid, state, boardCode, focusedActivit
       rawTimeLabel: V700.formatWebDurationMmSs(st.rawElapsedSec),
       netTimeLabel: V700.formatWebDurationMmSs(st.netAdjustedSec),
     })),
+    parkingTraffic: {
+      status: state.parkingTraffic?.status || 'MAIN_LOT_OPEN',
+      label: V700.formatWebParkingTrafficLabel(state.parkingTraffic?.status || 'MAIN_LOT_OPEN'),
+      shortBadge: V700.formatWebParkingShortBadge(state.parkingTraffic?.status || 'MAIN_LOT_OPEN'),
+      note: state.parkingTraffic?.note || '',
+      updatedAtLabel: state.parkingTraffic?.updatedAtLabel || '',
+    },
+    lntCheckouts: (state.lntCheckouts || [])
+      .filter((x) => !act?.id || !x.activityId || x.activityId === act.id)
+      .slice(0, 40)
+      .map((x) => ({
+        id: x.id,
+        unitLabel: x.unitLabel,
+        siteOrTableZone: x.siteOrTableZone || 'Campsite / Pit Table',
+        patchCountRequested: Number(x.patchCountRequested) || 0,
+        status: x.status || 'REQUESTED',
+        statusLabel: V700.formatWebLntStatusLabel(x.status || 'REQUESTED'),
+        updatedAtLabel: x.updatedAtLabel || '',
+      })),
   });
 
   let safeBoardJson = JSON.stringify(makePayload(true));
@@ -1243,6 +1276,9 @@ async function initFirebase() {
                 vehicleLoadManifest: Array.isArray(parsed.vehicleLoadManifest) ? parsed.vehicleLoadManifest : [],
                 carryoverCredits: Array.isArray(parsed.carryoverCredits) ? parsed.carryoverCredits : [],
                 mileageLogs: Array.isArray(parsed.mileageLogs) ? parsed.mileageLogs : [],
+                lntCheckouts: Array.isArray(parsed.lntCheckouts) ? parsed.lntCheckouts : [],
+                parkingTraffic: { ...def.parkingTraffic, ...(parsed.parkingTraffic || {}) },
+                gymTvSignage: { ...def.gymTvSignage, ...(parsed.gymTvSignage || {}) },
                 klondikeDerby: { ...def.klondikeDerby, ...(parsed.klondikeDerby || {}) },
                 cubSpringDerby: { ...def.cubSpringDerby, ...(parsed.cubSpringDerby || {}) },
                 unitBoardSubmissions: Array.isArray(parsed.unitBoardSubmissions) ? parsed.unitBoardSubmissions : [],
@@ -1895,6 +1931,8 @@ function renderUnitLeaderEventBoard() {
   const shelterRoll = payload.shelterRollCall && Array.isArray(payload.shelterRollCall.entries)
     ? payload.shelterRollCall
     : { totalUnits: 0, accountedUnits: 0, allClear: false, entries: [] };
+  const parkingTraffic = payload.parkingTraffic || { status: 'MAIN_LOT_OPEN', label: '🟢 Main Parking Lot Open & Clear', note: '' };
+  const lntCheckouts = Array.isArray(payload.lntCheckouts) ? payload.lntCheckouts : [];
 
   document.getElementById('heroTitle').textContent = publicBoardDoc.eventTitle || payload.eventTitle || 'Frontier District Live Event HQ';
   document.getElementById('heroSub').textContent = `${publicBoardDoc.venueSummary || payload.venue || 'Frontier District'} • Updated ${new Date(publicBoardDoc.updatedAt).toLocaleTimeString()}`;
@@ -1905,8 +1943,24 @@ function renderUnitLeaderEventBoard() {
     <div class="kpi"><div class="kpi-label">Trail Status</div><div class="kpi-val">${weatherHold ? '⚡ HOLD' : 'GREEN ✓'}</div></div>
   `;
 
+  const parkBorder = parkingTraffic.status === 'DROP_OFF_15M_ONLY'
+    ? '#f97316'
+    : parkingTraffic.status === 'OVERFLOW_FIELD_ACTIVE'
+      ? '#eab308'
+      : 'var(--emerald)';
+
   canvas.innerHTML = `
     <div style="display:grid;gap:18px;">
+      <div class="card" style="border-color:${parkBorder};padding:12px 16px;">
+        <div class="row-between" style="flex-wrap:wrap;gap:10px;">
+          <div>
+            <div style="font-weight:800;font-size:14px;">🚗 ${escapeHtml(parkingTraffic.label || V700.formatWebParkingTrafficLabel(parkingTraffic.status))}</div>
+            ${parkingTraffic.note ? `<div class="muted" style="font-size:12.5px;">${escapeHtml(parkingTraffic.note)}${parkingTraffic.updatedAtLabel ? ` • Updated ${escapeHtml(parkingTraffic.updatedAtLabel)}` : ''}</div>` : ''}
+          </div>
+          <button type="button" id="ubToggleRedNightBtn">${redNightVisionActive ? '🔴 Night Vision ON' : '🔴 Red Night Vision'}</button>
+        </div>
+      </div>
+
       ${weatherHold ? `
         <div class="alert-banner" role="alert" style="display:flex;border-color:#f87171;">
           <strong>${escapeHtml(weatherHold)} — Pause outdoor stations &amp; report to designated rain shelter!</strong>
@@ -2047,6 +2101,36 @@ function renderUnitLeaderEventBoard() {
         </div>
       </div>
 
+      <div class="card">
+        <div class="row-between" style="flex-wrap:wrap;gap:8px;">
+          <h3>🌲 Leave-No-Trace (LNT) Site / Pit Table Check-Out &amp; Closing Patch Handoff</h3>
+          <span class="pill ${lntCheckouts.some((x) => x.status === 'PATCHES_RELEASED') ? 'good' : ''}">${lntCheckouts.filter((x) => x.status === 'PATCHES_RELEASED').length}/${lntCheckouts.length} Units Released</span>
+        </div>
+        <p class="muted">Ready to pack out? Submit a 1-tap LNT site / pit-table clearance request below. HQ verifies your area is spotless and releases your closing event patches!</p>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;align-items:end;">
+          <label class="muted">Pack / Troop #<input id="ubLntUnit" maxlength="40" placeholder="e.g. Troop 415" /></label>
+          <label class="muted">Campsite / Pit Table Zone<input id="ubLntZone" maxlength="200" placeholder="e.g. Campsite 4 / Pit Table B" /></label>
+          <label class="muted">Patches Needed (Youth+Adults)<input id="ubLntPatches" type="number" min="0" max="500" value="15" /></label>
+          <label class="muted">LNT Sweep Note<input id="ubLntNote" maxlength="400" placeholder="Trash packed out &amp; fire ring cold" /></label>
+        </div>
+        <div style="margin-top:8px;">
+          <button type="button" class="emerald" id="ubSubmitLntBtn">${currentUser ? '🌲 Request LNT Clearance & Closing Patches' : 'Sign in with Google & Request LNT Clearance'}</button>
+        </div>
+        ${lntCheckouts.length ? `
+          <div class="grid-2" style="margin-top:10px;">
+            ${lntCheckouts.map((x) => `
+              <div class="subtile row-between">
+                <div>
+                  <strong>${escapeHtml(x.unitLabel)}</strong> • ${escapeHtml(x.siteOrTableZone || 'Site')}
+                  <div class="muted">${x.patchCountRequested ? `${x.patchCountRequested} patches` : 'Closing checkout'}${x.updatedAtLabel ? ` • ${escapeHtml(x.updatedAtLabel)}` : ''}</div>
+                </div>
+                <span class="pill ${x.status === 'PATCHES_RELEASED' ? 'good' : x.status === 'LNT_VERIFIED' ? 'warn' : ''}">${escapeHtml(x.statusLabel || V700.formatWebLntStatusLabel(x.status))}</span>
+              </div>
+            `).join('')}
+          </div>
+        ` : ''}
+      </div>
+
       <div class="grid-2">
         <div class="card">
           <h3>Active Station Rotation ${rot ? `• Period ${rot.periodNumber} (${escapeHtml(rot.startClock)} – ${escapeHtml(rot.endClock)})` : ''}</h3>
@@ -2153,18 +2237,36 @@ function renderUnitLeaderEventBoard() {
   async function submitUnitBoardItem(kind) {
     if (!auth) return;
     if (!auth.currentUser) {
-      try { await signInWithPopup(auth, new GoogleAuthProvider()); } catch { showBanner('Sign in with Google to send your unit check-in or AAR feedback.', true); return; }
+      try { await signInWithPopup(auth, new GoogleAuthProvider()); } catch { showBanner('Sign in with Google to send your unit check-in, LNT check-out, or AAR feedback.', true); return; }
     }
     const user = auth.currentUser;
     if (!user || !publicBoardDoc?.isLive) return;
     const isGate = kind === 'GATE_CHECKIN';
-    const unitLabel = ((isGate ? document.getElementById('ubGateUnit').value : document.getElementById('ubAarUnit').value).trim() || 'Frontier Unit').slice(0, 40);
-    const youthCount = isGate ? Math.min(500, Math.max(0, Math.round(Number(document.getElementById('ubGateYouth').value) || 0))) : 0;
-    const adultCount = isGate ? Math.min(200, Math.max(0, Math.round(Number(document.getElementById('ubGateAdults').value) || 0))) : 0;
-    const dietarySummary = isGate ? document.getElementById('ubGateDietary').value.trim().slice(0, 200) : '';
-    const ratingStars = isGate ? 0 : Math.min(5, Math.max(1, Math.round(Number(document.getElementById('ubAarStars').value) || 5)));
-    const aarKeep = isGate ? '' : document.getElementById('ubAarKeep').value.trim().slice(0, 400);
-    const aarFix = isGate ? '' : document.getElementById('ubAarFix').value.trim().slice(0, 400);
+    const isLnt = kind === 'LNT_CHECKOUT';
+    const rawUnit = isGate
+      ? document.getElementById('ubGateUnit')?.value
+      : isLnt
+        ? document.getElementById('ubLntUnit')?.value
+        : document.getElementById('ubAarUnit')?.value;
+    const unitLabel = (String(rawUnit || '').trim() || 'Frontier Unit').slice(0, 40);
+    const youthCount = isGate
+      ? Math.min(500, Math.max(0, Math.round(Number(document.getElementById('ubGateYouth')?.value) || 0)))
+      : isLnt
+        ? Math.min(500, Math.max(0, Math.round(Number(document.getElementById('ubLntPatches')?.value) || 0)))
+        : 0;
+    const adultCount = isGate ? Math.min(200, Math.max(0, Math.round(Number(document.getElementById('ubGateAdults')?.value) || 0))) : 0;
+    const dietarySummary = isGate
+      ? String(document.getElementById('ubGateDietary')?.value || '').trim().slice(0, 200)
+      : isLnt
+        ? String(document.getElementById('ubLntZone')?.value || 'Campsite / Pit Table').trim().slice(0, 200)
+        : '';
+    const ratingStars = (isGate || isLnt) ? 0 : Math.min(5, Math.max(1, Math.round(Number(document.getElementById('ubAarStars')?.value) || 5)));
+    const aarKeep = isGate
+      ? ''
+      : isLnt
+        ? String(document.getElementById('ubLntNote')?.value || '').trim().slice(0, 400)
+        : String(document.getElementById('ubAarKeep')?.value || '').trim().slice(0, 400);
+    const aarFix = (isGate || isLnt) ? '' : String(document.getElementById('ubAarFix')?.value || '').trim().slice(0, 400);
 
     const slug = `${kind}-${unitLabel}`.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 64);
     const subId = `${user.uid.slice(0, 16)}-${slug}`;
@@ -2182,7 +2284,13 @@ function renderUnitLeaderEventBoard() {
         aarFix,
         updatedAt: new Date().toISOString(),
       });
-      showBanner(isGate ? `Gate Check-In received for ${escapeHtml(unitLabel)} (${youthCount}Y / ${adultCount}A) ✓` : `Thank you! ${escapeHtml(unitLabel)} AAR rating (${ratingStars}★) recorded ✓`);
+      showBanner(
+        isGate
+          ? `Gate Check-In received for ${escapeHtml(unitLabel)} (${youthCount}Y / ${adultCount}A) ✓`
+          : isLnt
+            ? `🌲 LNT Clearance & Patch Request sent for ${escapeHtml(unitLabel)} (${escapeHtml(dietarySummary || 'Site')}) ✓`
+            : `Thank you! ${escapeHtml(unitLabel)} AAR rating (${ratingStars}★) recorded ✓`
+      );
     } catch (err) {
       handleFirestoreError(err, 'write', `publicEventBoards/${eventBoardParam}/unitSubmissions/${subId}`);
     }
@@ -2190,6 +2298,17 @@ function renderUnitLeaderEventBoard() {
 
   document.getElementById('ubSubmitGateBtn').onclick = () => submitUnitBoardItem('GATE_CHECKIN');
   document.getElementById('ubSubmitAarBtn').onclick = () => submitUnitBoardItem('UNIT_AAR');
+  const lntBtn = document.getElementById('ubSubmitLntBtn');
+  if (lntBtn) lntBtn.onclick = () => submitUnitBoardItem('LNT_CHECKOUT');
+  const ubNightBtn = document.getElementById('ubToggleRedNightBtn');
+  if (ubNightBtn) {
+    ubNightBtn.onclick = () => {
+      redNightVisionActive = !redNightVisionActive;
+      document.body.classList.toggle('red-night-vision', redNightVisionActive);
+      try { localStorage.setItem('fah_red_night', redNightVisionActive ? '1' : '0'); } catch (_) {}
+      render();
+    };
+  }
 }
 
 function renderCoLeadSharePortal() {
@@ -2537,6 +2656,48 @@ function render() {
               <span style="color:${st.status === 'FINISHED' ? 'var(--emerald)' : 'var(--copper)'};">${st.status === 'FINISHED' ? `Net ${V700.formatWebDurationMmSs(st.netAdjustedSec)}` : st.status === 'ON_TRAIL' ? `⏱️ ${V700.formatWebDurationMmSs(st.rawElapsedSec)}` : 'STAGED'}</span>
             </div>`).join('')
         : `<div class="tv-row"><span>Awaiting Staggered Orienteering Patrol Waves...</span><span>00:00</span></div>`;
+    } else if (gymTvMode === 'ROTATION') {
+      const rotSlots = generateStationRotationGrid(appState.rotationConfig);
+      const curP = Number(appState.rotationConfig?.activePeriodNumber) || 1;
+      const curSlot = rotSlots.find((s) => s.periodNumber === curP) || rotSlots[0] || null;
+      tvTitle = curSlot
+        ? `🔔 Active Station Rotation • Period ${curSlot.periodNumber} (${escapeHtml(curSlot.startClock)} – ${escapeHtml(curSlot.endClock)})`
+        : '🔔 District Station Rotation Matrix';
+      rowsHtml = curSlot && Array.isArray(curSlot.assignments) && curSlot.assignments.length
+        ? curSlot.assignments.map((a) => `
+            <div class="tv-row">
+              <span><strong>${escapeHtml(a.group)}</strong></span>
+              <span style="color:var(--emerald);">→ ${escapeHtml(a.station)}</span>
+            </div>`).join('')
+        : `<div class="tv-row"><span>Open Station Rotation Active</span><span>${appState.rotationConfig?.blockMinutes || 25}m Blocks</span></div>`;
+    } else if (gymTvMode === 'RUN_OF_SHOW') {
+      const tvAct =
+        (appState.activities || []).find((a) => a.id === appState.publicEventBoard?.focusedActivityId) ||
+        yrActs[0] ||
+        (appState.activities || [])[0] ||
+        null;
+      const tvRos = tvAct?.runOfShow || [];
+      tvTitle = `📋 Event-Day Run-of-Show${tvAct ? ` • ${escapeHtml(tvAct.title)}` : ''}`;
+      rowsHtml = tvRos.length
+        ? tvRos.map((b) => `
+            <div class="tv-row">
+              <span><strong>${escapeHtml(b.timeLabel)}</strong> — ${escapeHtml(b.title)}${b.ownerRole ? ` (${escapeHtml(b.ownerRole)})` : ''}</span>
+              <span style="color:${b.done ? 'var(--emerald)' : 'var(--copper)'};">${b.done ? 'DONE ✓' : 'UPCOMING'}</span>
+            </div>`).join('')
+        : `<div class="tv-row"><span>Add timed Run-of-Show blocks on your active event to project here</span><span>Schedule</span></div>`;
+    } else if (gymTvMode === 'LOST_FOUND') {
+      const openLf = (appState.lostAndFoundItems || []).filter((x) => !x.isClaimed);
+      const lntSum = V700.summarizeWebLntCheckouts(appState.lntCheckouts || [], appState.publicEventBoard?.focusedActivityId || '');
+      tvTitle = `🧳 Zero-PII Lost & Found (#LF-XX) • Leave-No-Trace Check-Out`;
+      const lfRows = openLf.length
+        ? openLf.slice(0, 6).map((lf) => `
+            <div class="tv-row">
+              <span><strong>#${escapeHtml(lf.itemCode)}</strong> — ${escapeHtml(lf.description)} <em>(Found @ ${escapeHtml(lf.foundAtZone || 'Field')})</em></span>
+              <span style="color:var(--copper);">Pickup: ${escapeHtml(lf.pickupLocation || 'HQ Canopy')}</span>
+            </div>`).join('')
+        : `<div class="tv-row"><span>🎉 Zero Unclaimed Lost &amp; Found Items at HQ Canopy!</span><span style="color:var(--emerald);">All Clear ✓</span></div>`;
+      const lntBanner = `<div class="tv-row"><span>🌲 Leave-No-Trace Site Check-Out &amp; Closing Patch Handoff</span><span style="color:var(--emerald);">${lntSum.patchesReleasedCount}/${lntSum.totalUnits} Units Released • ${V700.formatWebParkingShortBadge(appState.parkingTraffic?.status)}</span></div>`;
+      rowsHtml = lntBanner + lfRows;
     } else if (heats.length > 0 || (appState.derbyPitQueue || []).length > 0) {
       tvTitle = 'District Pinewood Derby Race & Pit-Repair Board';
       const activePitCars = (appState.derbyPitQueue || []).filter((p) => p.status !== 'PASSED_INSPECTION');
@@ -2566,17 +2727,26 @@ function render() {
         </div>`).join('');
     }
 
-    const tvModes = ['FIRST_AID', 'DERBY', 'KLONDIKE', 'ORIENTEERING', 'SPRING', 'CUSTOM_COMP', 'ROUNDTABLE'];
+    const tvModes = ['FIRST_AID', 'DERBY', 'ROTATION', 'RUN_OF_SHOW', 'LOST_FOUND', 'KLONDIKE', 'ORIENTEERING', 'SPRING', 'CUSTOM_COMP', 'ROUNDTABLE'];
+    const autoOn = Boolean(appState.gymTvSignage?.autoCycleEnabled);
+    const periodBellLabel = gymTvPeriodTimerRunning
+      ? `⏱️ P${appState.rotationConfig?.activePeriodNumber || 1} ${V700.formatWebDurationMmSs(gymTvPeriodRemSec)}`
+      : `▶ Start P${appState.rotationConfig?.activePeriodNumber || 1} Bell (${appState.rotationConfig?.blockMinutes || 25}m)`;
+
     canvas.innerHTML = `
       <div class="tv-board" style="margin-top:20px;">
-        <div class="row-between">
+        <div class="row-between" style="flex-wrap:wrap;gap:12px;">
           <div>
-            <div class="eyebrow">LIVE STADIUM / GYM-TV DISPLAY • FRONTIER DISTRICT ${room.roomCode && gymTvMode === 'FIRST_AID' ? `• ROOM ${escapeHtml(room.roomCode)}` : ''}</div>
+            <div class="eyebrow">LIVE STADIUM / GYM-TV DISPLAY • FRONTIER DISTRICT • ${escapeHtml(V700.formatWebParkingShortBadge(appState.parkingTraffic?.status))}${room.roomCode && gymTvMode === 'FIRST_AID' ? ` • ROOM ${escapeHtml(room.roomCode)}` : ''}</div>
             <h2 style="font-size:32px;margin:4px 0;">${tvTitle}</h2>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" id="tvToggleCarouselBtn" class="${autoOn ? 'emerald' : ''}">${autoOn ? `⏸ Auto-Carousel (${gymTvCarouselCountdown}s)` : '▶ Auto-Cycle 20s'}</button>
+            <button type="button" id="tvTogglePeriodTimerBtn">${escapeHtml(periodBellLabel)}</button>
+            <button type="button" id="tvTwoMinWarnBtn">⚠️ 2m Warn</button>
+            <button type="button" id="tvRingPeriodBellBtn">🔔 Bell → Next Period</button>
             ${gymTvMode === 'CUSTOM_COMP' && customComps.length > 1 ? `<button type="button" id="tvNextCustomCompBtn">Switch Scorecard (${(gymTvCustomCompIdx % customComps.length) + 1}/${customComps.length})</button>` : ''}
-            <button type="button" id="tvRoundtableQuickBtn" class="${gymTvMode === 'ROUNDTABLE' ? 'emerald' : ''}">📽️ RT Slide (Mode 6)</button>
+            <button type="button" id="tvRoundtableQuickBtn" class="${gymTvMode === 'ROUNDTABLE' ? 'emerald' : ''}">📽️ RT Slide</button>
             <button type="button" id="tvSwitchModeBtn" class="primary">Next Board (${gymTvMode}) ↻</button>
             <button type="button" id="tvExitBtn">Exit Gym-TV</button>
           </div>
@@ -2591,12 +2761,61 @@ function render() {
         render();
       };
     }
+    document.getElementById('tvToggleCarouselBtn').onclick = () => {
+      appState.gymTvSignage = appState.gymTvSignage || { autoCycleEnabled: false, intervalSec: 20, bellChimeEnabled: true, spokenAnnouncerEnabled: true };
+      appState.gymTvSignage.autoCycleEnabled = !appState.gymTvSignage.autoCycleEnabled;
+      gymTvCarouselCountdown = Number(appState.gymTvSignage.intervalSec) || 20;
+      render();
+    };
+    document.getElementById('tvTogglePeriodTimerBtn').onclick = () => {
+      if (gymTvPeriodTimerRunning) {
+        gymTvPeriodTimerRunning = false;
+      } else {
+        if (gymTvPeriodRemSec <= 0) {
+          gymTvPeriodRemSec = (Number(appState.rotationConfig?.blockMinutes) || 25) * 60;
+        }
+        gymTvAnnouncedTwoMinForPeriod = 0;
+        gymTvPeriodTimerRunning = true;
+      }
+      render();
+    };
+    document.getElementById('tvTwoMinWarnBtn').onclick = () => {
+      const pNum = Number(appState.rotationConfig?.activePeriodNumber) || 1;
+      const rotSlots = generateStationRotationGrid(appState.rotationConfig);
+      const curSlot = rotSlots.find((s) => s.periodNumber === pNum);
+      if (appState.gymTvSignage?.bellChimeEnabled !== false) V700.ringWebPeriodBellChime();
+      if (appState.gymTvSignage?.spokenAnnouncerEnabled !== false) {
+        V700.speakWebPeriodCallout(V700.buildWebPeriodTwoMinWarningSpeech(pNum, curSlot?.endClock || ''));
+      }
+    };
+    document.getElementById('tvRingPeriodBellBtn').onclick = () => {
+      const totalP = Math.max(1, Number(appState.rotationConfig?.totalPeriods) || 6);
+      const nextP = ((Number(appState.rotationConfig?.activePeriodNumber) || 1) % totalP) + 1;
+      appState.rotationConfig = { ...(appState.rotationConfig || {}), activePeriodNumber: nextP };
+      gymTvPeriodRemSec = (Number(appState.rotationConfig?.blockMinutes) || 25) * 60;
+      gymTvAnnouncedTwoMinForPeriod = 0;
+      const rotSlots = generateStationRotationGrid(appState.rotationConfig);
+      const nextSlot = rotSlots.find((s) => s.periodNumber === nextP);
+      const assignSummary = (nextSlot?.assignments || []).slice(0, 4).map((a) => `${a.group} to ${a.station}`).join(', ');
+      if (appState.gymTvSignage?.bellChimeEnabled !== false) V700.ringWebPeriodBellChime();
+      if (appState.gymTvSignage?.spokenAnnouncerEnabled !== false) {
+        V700.speakWebPeriodCallout(V700.buildWebPeriodTransitionSpeech(nextP, nextSlot?.startClock || '', assignSummary));
+      }
+      if (auth?.currentUser) {
+        ensureSignedInAndSave((st) => {
+          st.rotationConfig = { ...(st.rotationConfig || {}), activePeriodNumber: nextP };
+        });
+      } else {
+        render();
+      }
+    };
     document.getElementById('tvRoundtableQuickBtn').onclick = () => {
       gymTvMode = 'ROUNDTABLE';
       render();
     };
     document.getElementById('tvSwitchModeBtn').onclick = () => {
       gymTvMode = tvModes[(tvModes.indexOf(gymTvMode) + 1) % tvModes.length];
+      gymTvCarouselCountdown = Number(appState.gymTvSignage?.intervalSec) || 20;
       render();
     };
     document.getElementById('tvExitBtn').onclick = () => {
@@ -4579,6 +4798,153 @@ function render() {
     );
   };
 
+  // --- 8-Up Foldable Pocket Trail-Pass PDF Printer (2. Safety & Setup) ---
+  const renderEightUpPocketTrailPassDrawerHtml = (drawerId, scopedActs = []) => {
+    const pool = scopedActs.length ? scopedActs : (appState.activities || []);
+    const act = pool.find((a) => a.id === window.__fahV16PassActId) ||
+      pool.find((a) => a.id === appState.publicEventBoard?.focusedActivityId) ||
+      pool[0] || null;
+    const actId = act?.id || '';
+    const rosCount = (act?.runOfShow || []).length;
+    const body = `
+      <div class="muted">Prints 8 compact foldable Unit Leader Pocket Trail-Passes on a single 8.5&quot;×11&quot; Letter sheet (with dashed cut &amp; fold guides) containing your event's Run-of-Show, rotation groups, tactical venue pins, rain shelter, FRS radio channels (<code>Ch 1 HQ • Ch 3 Medical</code>), and live <code>?eventBoard=CODE</code> QR code.</div>
+      ${pool.length > 1 ? `
+        <div class="inline-form">
+          <label for="v16PocketPassActSel" style="font-size:12px;font-weight:700;">Target Event:</label>
+          <select id="v16PocketPassActSel" aria-label="Target event for pocket passes">
+            ${pool.map((a) => `<option value="${escapeHtml(a.id)}" ${a.id === actId ? 'selected' : ''}>${escapeHtml(a.title)} (${escapeHtml(a.targetDate || a.cycleYear || '')})</option>`).join('')}
+          </select>
+        </div>
+      ` : ''}
+      <div class="meta-box">
+        <div><strong>${escapeHtml(act?.title || 'Add or select an event')}</strong> • ${escapeHtml(act?.targetDate || String(appState.selectedCycleYear || 2027))} • ${escapeHtml(act?.venue || 'Frontier Venue')}</div>
+        <div class="muted" style="margin-top:4px;">Includes ${rosCount} Run-of-Show block(s) • ${appState.rotationConfig?.totalPeriods || 6} Rotation Periods (${appState.rotationConfig?.blockMinutes || 25}m) • ${V700.formatWebParkingShortBadge(appState.parkingTraffic?.status)} • LNT &amp; Patch Handoff Checkboxes</div>
+      </div>
+      <div>
+        <button type="button" class="primary" id="v16PrintPocketPassBtn" data-act-id="${escapeHtml(actId)}">🖨️ Open &amp; Print 8-Up Foldable Pocket Trail-Passes PDF</button>
+      </div>
+    `;
+    return drawerHtml(
+      drawerId,
+      '🪪 8-Up Foldable Pocket Trail-Pass PDF Printer',
+      `<span class="pill good">8 Passes / Sheet</span>`,
+      body
+    );
+  };
+
+  // --- Live Parking Lot Traffic Ticker, Automated Period-Bell Announcer & Red Night Vision (3. Live Ops) ---
+  const renderParkingBellNightDrawerHtml = (drawerId) => {
+    const pt = appState.parkingTraffic || { status: 'MAIN_LOT_OPEN', note: '', updatedAtLabel: '' };
+    const tvCfg = appState.gymTvSignage || { autoCycleEnabled: false, intervalSec: 20, bellChimeEnabled: true, spokenAnnouncerEnabled: true };
+    const badgeCls = pt.status === 'DROP_OFF_15M_ONLY' ? 'urgent' : pt.status === 'OVERFLOW_FIELD_ACTIVE' ? 'warn' : 'good';
+    const body = `
+      <div class="muted">Broadcasts live parking &amp; troop-trailer drop-off status to the top of <code>?eventBoard=&lt;CODE&gt;</code> and Gym-TV, controls hands-free Gym-TV 20s multi-board carousel &amp; spoken period bells, and toggles zero-blue Red-Light Night-Vision mode.</div>
+      <div class="meta-box">
+        <div style="font-weight:700;font-size:12.5px;margin-bottom:6px;">🚗 Live Parking Lot &amp; Trailer Drop-Off Traffic Status</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+          ${V700.WEB_PARKING_STATUSES.map((code) => `
+            <button type="button" class="${pt.status === code ? 'primary' : ''}" data-v16-park-status="${escapeHtml(code)}">${escapeHtml(V700.formatWebParkingShortBadge(code))}</button>
+          `).join('')}
+        </div>
+        <div class="inline-form">
+          <input id="v16ParkNoteInput" aria-label="Parking arrival note" value="${escapeHtml(pt.note || '')}" placeholder="Optional arrival note (e.g. Troop trailers stage in North Field — follow OA crew)" style="flex:2;min-width:220px;" />
+          <button type="button" id="v16SaveParkNoteBtn">Save Note</button>
+        </div>
+      </div>
+
+      <div class="meta-box">
+        <div style="font-weight:700;font-size:12.5px;margin-bottom:6px;">📺 Autonomous 20s Gym-TV Carousel &amp; 🔔 Spoken Period-Bell Announcer</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <button type="button" class="${tvCfg.autoCycleEnabled ? 'emerald' : ''}" id="v16ToggleTvCarouselBtn">${tvCfg.autoCycleEnabled ? '⏸ Gym-TV 20s Auto-Carousel ON' : '▶ Enable Gym-TV 20s Auto-Carousel'}</button>
+          <button type="button" id="v16LaunchAutoGymTvBtn" class="primary">📺 Launch Autonomous Gym-TV Now</button>
+          <button type="button" id="v16TwoMinWarnBtn">⚠️ Ring 2-Min Warning</button>
+          <button type="button" id="v16RingPeriodBellBtn">🔔 Ring Bell → Next Period (P${((Number(appState.rotationConfig?.activePeriodNumber) || 1) % Math.max(1, Number(appState.rotationConfig?.totalPeriods) || 6)) + 1})</button>
+        </div>
+      </div>
+
+      <div class="row-between" style="flex-wrap:wrap;gap:8px;">
+        <div>
+          <strong>🔴 Red-Light Night-Vision Camporee Theme</strong>
+          <div class="muted" style="font-size:12px;">True red-on-black zero-blue/zero-green display for evening campfires, night orienteering &amp; cracker-barrels.</div>
+        </div>
+        <button type="button" id="v16ToggleRedNightBtn" class="${redNightVisionActive ? 'primary' : ''}">${redNightVisionActive ? '🔴 Night Vision ON • Turn Off' : '🔴 Enable Red Night Vision'}</button>
+      </div>
+    `;
+    return drawerHtml(
+      drawerId,
+      '🚗 Live Parking Ticker, Gym-TV Bell Announcer &amp; Red Night Vision',
+      `<span class="pill ${badgeCls}">${escapeHtml(V700.formatWebParkingShortBadge(pt.status))}</span>`,
+      body
+    );
+  };
+
+  // --- Leave-No-Trace (LNT) Site Clearance & Closing Patch Handoff (4. Closeout & Restock) ---
+  const renderLntCheckoutDrawerHtml = (drawerId, scopedActs = []) => {
+    const pool = scopedActs.length ? scopedActs : (appState.activities || []);
+    const act = pool.find((a) => a.id === window.__fahV16LntActId) ||
+      pool.find((a) => a.id === appState.publicEventBoard?.focusedActivityId) ||
+      pool[0] || null;
+    const actId = act?.id || '';
+    const sum = V700.summarizeWebLntCheckouts(appState.lntCheckouts || [], actId);
+    const pillCls = sum.requestedCount > 0 ? 'warn' : 'good';
+    const body = `
+      <div class="muted">Units submit 1-tap <code>Campsite / Pit Table Cleared ✓</code> requests on <code>?eventBoard=&lt;CODE&gt;</code> (Zero Youth PII). Verify LNT site clearance here and release closing event patches!</div>
+      <div class="inline-form">
+        <input id="v16LntUnitInput" aria-label="Pack or Troop unit" placeholder="Unit (e.g. Troop 415)" style="max-width:160px;" />
+        <input id="v16LntZoneInput" aria-label="Campsite or Pit Table zone" placeholder="Site / Pit Table (e.g. Site 4 Ridge)" style="flex:1;min-width:170px;" />
+        <input id="v16LntPatchesInput" aria-label="Patches requested" type="number" min="0" max="500" placeholder="Patches" style="max-width:105px;" />
+        <button type="button" class="primary" id="v16AddLntBtn" data-act-id="${escapeHtml(actId)}">+ Log Check-Out</button>
+      </div>
+      ${sum.scoped.length === 0 ? `
+        <div class="empty-hint">No Leave-No-Trace check-out requests yet. Requests submitted by unit leaders on <code>?eventBoard=&lt;CODE&gt;</code> appear here automatically.</div>
+      ` : `
+        <div style="overflow-x:auto;">
+          <table style="width:100%;border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums;">
+            <thead>
+              <tr style="border-bottom:1.5px solid var(--border);text-align:left;">
+                <th scope="col" style="padding:6px 4px;">Unit</th>
+                <th scope="col" style="padding:6px 4px;">Site / Pit Table</th>
+                <th scope="col" style="padding:6px 4px;">Patches</th>
+                <th scope="col" style="padding:6px 4px;">LNT &amp; Patch Status</th>
+                <th scope="col" style="padding:6px 4px;">HQ Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${sum.scoped.map((item) => {
+                const stCls = item.status === 'PATCHES_RELEASED' ? 'good' : item.status === 'LNT_VERIFIED' ? 'warn' : '';
+                const nextBtnLbl = item.status === 'REQUESTED'
+                  ? '🌲 Verify LNT Clear'
+                  : item.status === 'LNT_VERIFIED'
+                    ? '🎖️ Release Patches'
+                    : '↺ Reopen';
+                return `
+                  <tr style="border-bottom:1px solid var(--border);">
+                    <th scope="row" style="padding:6px 4px;font-weight:700;">${escapeHtml(item.unitLabel)}</th>
+                    <td style="padding:6px 4px;">${escapeHtml(item.siteOrTableZone || 'Site')}${item.notes ? `<div class="muted" style="font-size:11px;">${escapeHtml(item.notes)}</div>` : ''}</td>
+                    <td style="padding:6px 4px;">${Number(item.patchCountRequested) || 0}</td>
+                    <td style="padding:6px 4px;"><span class="pill ${stCls}">${escapeHtml(V700.formatWebLntStatusLabel(item.status))}</span></td>
+                    <td style="padding:6px 4px;">
+                      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                        <button type="button" class="${item.status === 'PATCHES_RELEASED' ? '' : 'primary'}" data-v16-step-lnt="${escapeHtml(item.id)}">${nextBtnLbl}</button>
+                        <button type="button" data-v16-del-lnt="${escapeHtml(item.id)}" aria-label="Remove LNT entry">✕</button>
+                      </div>
+                    </td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      `}
+    `;
+    return drawerHtml(
+      drawerId,
+      '🌲 Leave-No-Trace Site Check-Out &amp; Closing Patch Handoff',
+      `<span class="pill ${pillCls}">${sum.patchesReleasedCount}/${sum.totalUnits} Released</span>`,
+      body
+    );
+  };
+
 
   // =========================================================================
   // 1. CUB SCOUTS (PACKS) WORKSPACE
@@ -5501,11 +5867,13 @@ function render() {
         ${drawerHtml('dist-venues', '🛰 Frontier District Venues, Tactical Grid, WGS84 GPS &amp; ER Routes', `<span class="pill">${venues.length} Venues</span>`, venuesBody)}
         ${renderSafeAndRangeDrawerHtml('FRONTIER_DISTRICT', 'dist-w3-safe', yrActs)}
         ${renderStationPlacardsDrawerHtml('dist-placards', yrActs, 'ROTATIONS')}
+        ${renderEightUpPocketTrailPassDrawerHtml('dist-pocket-pass', yrActs)}
       `;
     } else if (curStage === 'LIVE') {
       stageHtml = `
-        <div class="org-section-label">3. Live Ops &amp; Scoring — Unit Live Board, Pixel Watch 4 Field Command, Offline Mesh Sync, Comms Blast &amp; Shelter Roll-Call</div>
+        <div class="org-section-label">3. Live Ops &amp; Scoring — Unit Live Board, Parking Ticker &amp; Gym-TV Bell, Watch 4 Command, Mesh Sync &amp; Shelter Roll-Call</div>
         ${drawerHtml('dist-live', '📻 Two-Way Unit Leader Live Board, 30m Weather Hold &amp; Radio Dispatch', `<span class="pill ${board.isLive ? 'good' : ''}">${board.isLive && board.boardCode ? `LIVE • ${escapeHtml(board.boardCode)}` : `${activeDispatches.length} Dispatches`}</span>`, liveOpsBody)}
+        ${renderParkingBellNightDrawerHtml('dist-parking-night')}
         ${renderFieldWatchAndQuickLfDrawerHtml('dist-watch-field', yrActs)}
         ${renderMeshSyncDrawerHtml('dist-w4-mesh', yrActs)}
         ${commsBlastDrawerHtml}
@@ -5514,7 +5882,8 @@ function render() {
       `;
     } else {
       stageHtml = `
-        <div class="org-section-label">4. Closeout &amp; Restock — Volunteer Thank-Yous, Gear Loans, Tote Calibration, Burn &amp; Lost/Found</div>
+        <div class="org-section-label">4. Closeout &amp; Restock — Leave-No-Trace Check-Out &amp; Patches, Volunteer Thank-Yous, Gear Loans, Burn &amp; Lost/Found</div>
+        ${renderLntCheckoutDrawerHtml('dist-lnt-checkout', yrActs)}
         ${renderVolunteerThankYouDrawerHtml('dist-v13-thanks', yrActs)}
         ${drawerHtml('dist-loans', '🧰 District Track &amp; Gear Loan Sign-Out Tracker (Track, Timer, Scale &amp; Totes)', `<span class="pill ${activeLoansCount ? 'warn' : 'good'}">${activeLoansCount} Out on Loan</span>`, gearLoansBody)}
         ${renderGearToteCalibrationDrawerHtml('dist-w3-totes')}
@@ -6219,7 +6588,7 @@ function render() {
     const dlFahBtn = document.getElementById('downloadFahBackupBtn');
     if (dlFahBtn) {
       dlFahBtn.onclick = () => {
-        const json = V700.encodeWebFahBackupBundle(appState, '15.0.0');
+        const json = V700.encodeWebFahBackupBundle(appState, '16.0.0');
         const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
@@ -6242,7 +6611,7 @@ function render() {
           onConfirm: async () => {
             setSheetsBackupNotice('Uploading .fahbackup snapshot to Google Drive...');
             try {
-              const bundle = V700.encodeWebFahBackupBundle(appState, '15.0.0');
+              const bundle = V700.encodeWebFahBackupBundle(appState, '16.0.0');
               const uploaded = await V700.uploadFahBackupToGoogleDrive(mapsServerConfig?.googleClientId || '', fileName, bundle);
               setSheetsBackupNotice(
                 uploaded?.webViewLink
@@ -9815,6 +10184,225 @@ function render() {
       });
     };
   });
+
+  // --- v16.0.0 8-Up Pocket Trail-Passes, Parking Ticker, Gym-TV Bell, Red Night & LNT Check-Out ---
+  const passSel = document.getElementById('v16PocketPassActSel');
+  if (passSel) {
+    passSel.onchange = () => {
+      window.__fahV16PassActId = passSel.value;
+      openDrawers.clear();
+      openDrawers.add('dist-pocket-pass');
+      render();
+    };
+  }
+
+  onId('v16PrintPocketPassBtn', (btn) => {
+    openDrawers.clear();
+    openDrawers.add('dist-pocket-pass');
+    const actId = btn.dataset.actId || '';
+    const act = (appState.activities || []).find((a) => a.id === actId) || null;
+    const html = V700.buildWebEightUpPocketTrailPassPrintHtml(appState, act, window.location.origin);
+    const win = window.open('', '_blank');
+    if (!win) {
+      showBanner('Allow popups to print or save the 8-Up Foldable Pocket Trail-Passes PDF.');
+      return;
+    }
+    win.document.open();
+    win.document.write(html);
+    win.document.close();
+    win.focus();
+    setTimeout(() => { try { win.print(); } catch (_) {} }, 350);
+  });
+
+  canvas.querySelectorAll('[data-v16-park-status]').forEach((btn) => {
+    btn.onclick = () => {
+      const code = btn.dataset.v16ParkStatus || 'MAIN_LOT_OPEN';
+      const note = document.getElementById('v16ParkNoteInput')?.value.trim() || appState.parkingTraffic?.note || '';
+      const ts = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+      openDrawers.clear();
+      openDrawers.add('dist-parking-night');
+      ensureSignedInAndSave((st) => {
+        st.parkingTraffic = { status: code, note, updatedAtLabel: ts };
+      });
+      showBanner(`🚗 Parking Ticker updated: ${V700.formatWebParkingShortBadge(code)} ✓`);
+    };
+  });
+
+  onId('v16SaveParkNoteBtn', () => {
+    const note = document.getElementById('v16ParkNoteInput')?.value.trim() || '';
+    const ts = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    openDrawers.clear();
+    openDrawers.add('dist-parking-night');
+    ensureSignedInAndSave((st) => {
+      st.parkingTraffic = { ...(st.parkingTraffic || { status: 'MAIN_LOT_OPEN' }), note, updatedAtLabel: ts };
+    });
+    showBanner('Saved live parking arrival note ✓');
+  });
+
+  onId('v16ToggleTvCarouselBtn', () => {
+    openDrawers.clear();
+    openDrawers.add('dist-parking-night');
+    ensureSignedInAndSave((st) => {
+      st.gymTvSignage = st.gymTvSignage || { autoCycleEnabled: false, intervalSec: 20, bellChimeEnabled: true, spokenAnnouncerEnabled: true };
+      st.gymTvSignage.autoCycleEnabled = !st.gymTvSignage.autoCycleEnabled;
+      gymTvCarouselCountdown = Number(st.gymTvSignage.intervalSec) || 20;
+    });
+  });
+
+  onId('v16LaunchAutoGymTvBtn', () => {
+    appState.gymTvSignage = appState.gymTvSignage || { autoCycleEnabled: true, intervalSec: 20, bellChimeEnabled: true, spokenAnnouncerEnabled: true };
+    appState.gymTvSignage.autoCycleEnabled = true;
+    gymTvCarouselCountdown = 20;
+    gymTvActive = true;
+    gymTvMode = 'FIRST_AID';
+    render();
+  });
+
+  onId('v16TwoMinWarnBtn', () => {
+    const pNum = Number(appState.rotationConfig?.activePeriodNumber) || 1;
+    const rotSlots = generateStationRotationGrid(appState.rotationConfig);
+    const curSlot = rotSlots.find((s) => s.periodNumber === pNum);
+    V700.ringWebPeriodBellChime();
+    V700.speakWebPeriodCallout(V700.buildWebPeriodTwoMinWarningSpeech(pNum, curSlot?.endClock || ''));
+    showBanner(`🔔 Announced 2-Minute Warning for Period ${pNum}`);
+  });
+
+  onId('v16RingPeriodBellBtn', () => {
+    openDrawers.clear();
+    openDrawers.add('dist-parking-night');
+    const totalP = Math.max(1, Number(appState.rotationConfig?.totalPeriods) || 6);
+    const nextP = ((Number(appState.rotationConfig?.activePeriodNumber) || 1) % totalP) + 1;
+    const nextCfg = { ...(appState.rotationConfig || {}), activePeriodNumber: nextP };
+    const rotSlots = generateStationRotationGrid(nextCfg);
+    const nextSlot = rotSlots.find((s) => s.periodNumber === nextP);
+    const assignSummary = (nextSlot?.assignments || []).slice(0, 4).map((a) => `${a.group} to ${a.station}`).join(', ');
+    V700.ringWebPeriodBellChime();
+    V700.speakWebPeriodCallout(V700.buildWebPeriodTransitionSpeech(nextP, nextSlot?.startClock || '', assignSummary));
+    ensureSignedInAndSave((st) => {
+      st.rotationConfig = { ...(st.rotationConfig || {}), activePeriodNumber: nextP };
+    });
+    showBanner(`🔔 Rang Bell & Advanced to Period ${nextP} ✓`);
+  });
+
+  onId('v16ToggleRedNightBtn', () => {
+    openDrawers.clear();
+    openDrawers.add('dist-parking-night');
+    redNightVisionActive = !redNightVisionActive;
+    document.body.classList.toggle('red-night-vision', redNightVisionActive);
+    try { localStorage.setItem('fah_red_night', redNightVisionActive ? '1' : '0'); } catch (_) {}
+    render();
+    showBanner(redNightVisionActive ? '🔴 Red-Light Night-Vision Theme Enabled' : 'Standard Theme Restored');
+  });
+
+  onId('v16AddLntBtn', (btn) => {
+    const unitLabel = document.getElementById('v16LntUnitInput')?.value.trim() || '';
+    const zone = document.getElementById('v16LntZoneInput')?.value.trim() || 'Campsite / Pit Table';
+    const patches = Number(document.getElementById('v16LntPatchesInput')?.value) || 0;
+    const actId = btn.dataset.actId || '';
+    if (!unitLabel) {
+      showBanner('Enter a Pack or Troop unit label first.');
+      return;
+    }
+    openDrawers.clear();
+    openDrawers.add('dist-lnt-checkout');
+    ensureSignedInAndSave((st) => {
+      V700.upsertWebLntCheckoutRequest(st, actId, unitLabel, zone, patches, '');
+    });
+    showBanner(`🌲 Logged Leave-No-Trace Check-Out for ${escapeHtml(unitLabel)} ✓`);
+  });
+
+  canvas.querySelectorAll('[data-v16-step-lnt]').forEach((btn) => {
+    btn.onclick = () => {
+      const entryId = btn.dataset.v16StepLnt;
+      openDrawers.clear();
+      openDrawers.add('dist-lnt-checkout');
+      let updated = null;
+      ensureSignedInAndSave((st) => {
+        updated = V700.advanceWebLntCheckoutStatus(st, entryId, st.profile?.name || 'HQ Team');
+      });
+      if (updated) {
+        showBanner(`${escapeHtml(updated.unitLabel)}: ${V700.formatWebLntStatusLabel(updated.status)}`);
+      }
+    };
+  });
+
+  canvas.querySelectorAll('[data-v16-del-lnt]').forEach((btn) => {
+    btn.onclick = () => {
+      const entryId = btn.dataset.v16DelLnt;
+      openDrawers.clear();
+      openDrawers.add('dist-lnt-checkout');
+      ensureSignedInAndSave((st) => {
+        st.lntCheckouts = (st.lntCheckouts || []).filter((x) => x.id !== entryId);
+      });
+    };
+  });
+}
+
+// Topbar Red-Light Night-Vision button & Autonomous 20s Gym-TV Carousel + Period-Bell Engine
+const redNightTopBtn = document.getElementById('redNightTopBtn');
+if (redNightTopBtn) {
+  redNightTopBtn.onclick = () => {
+    redNightVisionActive = !redNightVisionActive;
+    document.body.classList.toggle('red-night-vision', redNightVisionActive);
+    try { localStorage.setItem('fah_red_night', redNightVisionActive ? '1' : '0'); } catch (_) {}
+    document.getElementById('quickToolsPopover')?.hidePopover?.();
+    render();
+    showBanner(redNightVisionActive ? '🔴 Red-Light Night-Vision Camporee Mode ON' : 'Night-Vision Mode OFF');
+  };
+}
+
+if (typeof window !== 'undefined' && !window.__fahV16GymTvTicker) {
+  const carouselCycleModes = ['FIRST_AID', 'DERBY', 'ROTATION', 'RUN_OF_SHOW', 'LOST_FOUND'];
+  window.__fahV16GymTvTicker = setInterval(() => {
+    if (!gymTvActive) return;
+    let shouldRender = false;
+
+    if (appState.gymTvSignage?.autoCycleEnabled) {
+      gymTvCarouselCountdown -= 1;
+      if (gymTvCarouselCountdown <= 0) {
+        gymTvCarouselIdx = (gymTvCarouselIdx + 1) % carouselCycleModes.length;
+        gymTvMode = carouselCycleModes[gymTvCarouselIdx];
+        gymTvCarouselCountdown = Math.max(10, Number(appState.gymTvSignage?.intervalSec) || 20);
+        shouldRender = true;
+      } else {
+        const btn = document.getElementById('tvToggleCarouselBtn');
+        if (btn) btn.textContent = `⏸ Auto-Carousel (${gymTvCarouselCountdown}s)`;
+      }
+    }
+
+    if (gymTvPeriodTimerRunning) {
+      gymTvPeriodRemSec = Math.max(0, gymTvPeriodRemSec - 1);
+      const curP = Number(appState.rotationConfig?.activePeriodNumber) || 1;
+      if (gymTvPeriodRemSec === 120 && gymTvAnnouncedTwoMinForPeriod !== curP) {
+        gymTvAnnouncedTwoMinForPeriod = curP;
+        const rotSlots = generateStationRotationGrid(appState.rotationConfig);
+        const curSlot = rotSlots.find((s) => s.periodNumber === curP);
+        if (appState.gymTvSignage?.bellChimeEnabled !== false) V700.ringWebPeriodBellChime();
+        if (appState.gymTvSignage?.spokenAnnouncerEnabled !== false) {
+          V700.speakWebPeriodCallout(V700.buildWebPeriodTwoMinWarningSpeech(curP, curSlot?.endClock || ''));
+        }
+      } else if (gymTvPeriodRemSec === 0) {
+        const totalP = Math.max(1, Number(appState.rotationConfig?.totalPeriods) || 6);
+        const nextP = (curP % totalP) + 1;
+        appState.rotationConfig = { ...(appState.rotationConfig || {}), activePeriodNumber: nextP };
+        gymTvPeriodRemSec = (Number(appState.rotationConfig?.blockMinutes) || 25) * 60;
+        gymTvAnnouncedTwoMinForPeriod = 0;
+        const rotSlots = generateStationRotationGrid(appState.rotationConfig);
+        const nextSlot = rotSlots.find((s) => s.periodNumber === nextP);
+        const assignSummary = (nextSlot?.assignments || []).slice(0, 4).map((a) => `${a.group} to ${a.station}`).join(', ');
+        if (appState.gymTvSignage?.bellChimeEnabled !== false) V700.ringWebPeriodBellChime();
+        if (appState.gymTvSignage?.spokenAnnouncerEnabled !== false) {
+          V700.speakWebPeriodCallout(V700.buildWebPeriodTransitionSpeech(nextP, nextSlot?.startClock || '', assignSummary));
+        }
+        shouldRender = true;
+      } else {
+        const pBtn = document.getElementById('tvTogglePeriodTimerBtn');
+        if (pBtn) pBtn.textContent = `⏱️ P${curP} ${V700.formatWebDurationMmSs(gymTvPeriodRemSec)}`;
+      }
+    }
+
+    if (shouldRender) render();
+  }, 1000);
 }
 
 // Local P2P Mesh BroadcastChannel Relay (zero-internet same-device / multi-tab mesh testing)

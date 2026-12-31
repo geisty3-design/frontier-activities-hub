@@ -476,6 +476,7 @@ fun FrontierActivitiesScreen(
                                     DropdownMenuItem(
                                         text = {
                                             val modeLabel = when (themeMode) {
+                                                "rednight" -> "🔴 Red-Light Night Vision"
                                                 "campfire" -> "Campfire Night"
                                                 "daylight" -> "Daylight Trail"
                                                 else -> "Ridge OLED Dark"
@@ -664,6 +665,8 @@ fun FrontierActivitiesScreen(
                             onImportBackup = onImportBackup,
                             onSaveSnapshot = onSaveSnapshot,
                             onRestoreSnapshot = onRestoreSnapshot,
+                            themeMode = themeMode,
+                            onCycleThemeMode = onCycleThemeMode,
                         )
                         Spacer(Modifier.height(28.dp))
                     }

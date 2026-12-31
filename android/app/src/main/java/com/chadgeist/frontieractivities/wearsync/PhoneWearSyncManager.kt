@@ -406,6 +406,13 @@ object PhoneWearSyncManager {
                 })
             }
         })
+        root.put("parkingStatus", state.parkingTraffic.status)
+        root.put(
+            "lntPendingCount",
+            state.lntCheckouts.count {
+                it.status != com.chadgeist.frontieractivities.util.LntCheckoutStatus.PATCHES_RELEASED
+            },
+        )
 
         return root.toString()
     }
@@ -992,6 +999,26 @@ object PhoneWearSyncManager {
                     updatedState = nextState,
                     stateChanged = true,
                     summaryLabel = "#${item.itemCode} → ${if (item.isClaimed) "Claimed ✓" else "Unclaimed"} (Watch 4)",
+                )
+            }
+
+            "CYCLE_PARKING_STATUS" -> {
+                val requested = obj.optString("status", "").trim()
+                val nextCode = if (requested in com.chadgeist.frontieractivities.util.ParkingTrafficStatus.ordered) {
+                    requested
+                } else {
+                    com.chadgeist.frontieractivities.util.ParkingTrafficStatus.next(state.parkingTraffic.status)
+                }
+                val updated = state.copy(
+                    parkingTraffic = state.parkingTraffic.copy(
+                        status = nextCode,
+                        updatedAtLabel = com.chadgeist.frontieractivities.util.V1600CommandSuite.nowClockLabel(),
+                    )
+                )
+                WatchCommandOutcome(
+                    updatedState = updated,
+                    stateChanged = true,
+                    summaryLabel = "Parking Ticker → ${com.chadgeist.frontieractivities.util.ParkingTrafficStatus.shortBadge(nextCode)} (Watch 4)",
                 )
             }
 

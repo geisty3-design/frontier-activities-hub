@@ -1,7 +1,7 @@
 rules_version = '2';
 
 // ===============================================================
-// Assumed Data Model (Frontier Activities Hub v13.0.0)
+// Assumed Data Model (Frontier Activities Hub v16.0.0)
 // ===============================================================
 //
 // This security rules file assumes the following data structures:
@@ -10,7 +10,7 @@ rules_version = '2';
 //    Document ID: {workspaceId} (must equal request.auth.uid, 1..128 chars)
 //    Fields (strictly 4 required fields, no extraneous fields permitted):
 //      - ownerId: string (required, immutable on update, 1..128 chars, must equal request.auth.uid and workspaceId) - Firebase Auth UID of the workspace owner
-//      - payloadJson: string (required, mutable, 2..600000 chars) - JSON-serialized zero-youth-PII ActivitiesHubState (v13.0.0) workspace
+//      - payloadJson: string (required, mutable, 2..600000 chars) - JSON-serialized zero-youth-PII ActivitiesHubState (v16.0.0) workspace
 //      - schemaVersion: int (required, mutable, 1..100) - Workspace JSON schema version integer
 //      - updatedAt: string (required, mutable, 10..40 chars, ISO-8601 timestamp) - ISO-8601 UTC timestamp of last workspace modification
 //
@@ -55,21 +55,22 @@ rules_version = '2';
 //      - updatedAt: string (required, mutable, 10..40 chars, ISO-8601 timestamp) - ISO-8601 UTC timestamp of last board broadcast
 //
 // 5. Subcollection: publicEventBoards/{boardCode}/unitSubmissions
-//    Two-Way Unit Gate Check-In & Instant Unit AAR Survey submitted by authenticated Cubmasters/Scoutmasters
-//    viewing ?eventBoard=<CODE>. Zero youth PII (unit labels and aggregate headcounts/allergy counts only),
-//    privately readable only by the board owner and the submitting unit leader.
+//    Two-Way Unit Gate Check-In, Instant Unit AAR Survey, & Leave-No-Trace (LNT) Site Clearance / Patch Handoff
+//    Check-Out submitted by authenticated Cubmasters/Scoutmasters viewing ?eventBoard=<CODE>. Zero youth PII
+//    (unit labels and aggregate headcounts/allergy counts only), privately readable only by the board owner
+//    and the submitting unit leader.
 //    Document ID: {submissionId} (1..128 chars)
 //    Fields (strictly 11 required fields, no extraneous fields permitted):
 //      - boardOwnerId: string (required, immutable on update, 1..128 chars, must match parent PublicEventBoard ownerId on create)
 //      - submitterUid: string (required, immutable on update, 1..128 chars, must equal request.auth.uid on create)
-//      - submissionType: string (required, immutable on update, enum in ['GATE_CHECKIN', 'UNIT_AAR'])
+//      - submissionType: string (required, immutable on update, enum in ['GATE_CHECKIN', 'UNIT_AAR', 'LNT_CHECKOUT'])
 //      - unitLabel: string (required, mutable, 1..40 chars) - Pack/Troop unit label only (zero youth PII)
-//      - youthCount: int (required, mutable, 0..500) - Aggregate youth headcount at gate arrival
-//      - adultCount: int (required, mutable, 0..200) - Aggregate adult leader headcount at gate arrival
-//      - dietarySummary: string (required, mutable, 0..200 chars) - Anonymous aggregate allergy/dietary counts only (zero youth PII)
-//      - ratingStars: int (required, mutable, 0..5; 0 when submissionType == 'GATE_CHECKIN', 1..5 when submissionType == 'UNIT_AAR')
-//      - aarKeep: string (required, mutable, 0..400 chars) - What worked well / keep for next year
-//      - aarFix: string (required, mutable, 0..400 chars) - What needs improvement / fix for next year
+//      - youthCount: int (required, mutable, 0..500) - Aggregate youth headcount at gate arrival or checkout
+//      - adultCount: int (required, mutable, 0..200) - Aggregate adult leader headcount at gate arrival or checkout
+//      - dietarySummary: string (required, mutable, 0..200 chars) - Anonymous aggregate allergy/dietary counts or LNT campsite label (zero youth PII)
+//      - ratingStars: int (required, mutable, 0..5; 0 when submissionType == 'GATE_CHECKIN' or 'LNT_CHECKOUT', 1..5 when submissionType == 'UNIT_AAR')
+//      - aarKeep: string (required, mutable, 0..400 chars) - What worked well / keep for next year (or LNT checkout attestation summary)
+//      - aarFix: string (required, mutable, 0..400 chars) - What needs improvement / fix for next year (or LNT checkout notes)
 //      - updatedAt: string (required, mutable, 10..40 chars, ISO-8601 timestamp) - ISO-8601 UTC timestamp of submission
 //
 // 6. Collection: publicVolunteerBoards
@@ -436,7 +437,7 @@ service cloud.firestore {
         && data.submitterUid.size() >= 1
         && data.submitterUid.size() <= 128
         && data.submissionType is string
-        && data.submissionType in ['GATE_CHECKIN', 'UNIT_AAR']
+        && data.submissionType in ['GATE_CHECKIN', 'UNIT_AAR', 'LNT_CHECKOUT']
         && data.unitLabel is string
         && data.unitLabel.size() >= 1
         && data.unitLabel.size() <= 40
@@ -452,7 +453,7 @@ service cloud.firestore {
         && data.ratingStars >= 0
         && data.ratingStars <= 5
         && (
-          (data.submissionType == 'GATE_CHECKIN' && data.ratingStars == 0)
+          ((data.submissionType == 'GATE_CHECKIN' || data.submissionType == 'LNT_CHECKOUT') && data.ratingStars == 0)
           || (data.submissionType == 'UNIT_AAR' && data.ratingStars >= 1 && data.ratingStars <= 5)
         )
         && data.aarKeep is string
@@ -748,7 +749,7 @@ service cloud.firestore {
         && resource != null
         && resource.data.get('ownerId', '') == request.auth.uid;
 
-      // Authenticated Two-Way Unit Gate Check-In & Instant Unit AAR Survey submissions (zero youth PII)
+      // Authenticated Two-Way Unit Gate Check-In, Instant Unit AAR Survey, & LNT Site Clearance Check-Out submissions (zero youth PII)
       match /unitSubmissions/{submissionId} {
         allow get: if isAuthenticated()
           && isValidRoomCode(boardCode)

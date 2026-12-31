@@ -72,6 +72,8 @@ fun OrganizationSectionsHost(
     onImportBackup: () -> Unit = {},
     onSaveSnapshot: (String) -> Unit = {},
     onRestoreSnapshot: (SnapshotSlot) -> Unit = {},
+    themeMode: String = "ridge",
+    onCycleThemeMode: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -1607,6 +1609,19 @@ fun OrganizationSectionsHost(
                                 onShowToast = onShowToast,
                             )
                         }
+                        LifecycleAccordionCard(
+                            cardId = "dist-pocket-pass",
+                            title = "🪪 8-Up Foldable Pocket Trail-Pass PDF Printer",
+                            subtitle = "8 compact foldable leader pocket passes per sheet with Run-of-Show, rotations, map pins & radio net",
+                            badge = "8-Up PDF",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1600EightUpPocketTrailPassCard(
+                                state = state,
+                                onShowToast = onShowToast,
+                            )
+                        }
                     }
 
                     EventLifecycleStage.LIVE -> {
@@ -1631,6 +1646,22 @@ fun OrganizationSectionsHost(
                                     onShowToast = onShowToast,
                                 )
                             }
+                        }
+                        LifecycleAccordionCard(
+                            cardId = "dist-parking-night",
+                            title = "🚗 Live Parking Ticker, Period Bell & Red Night Mode",
+                            subtitle = "1-tap lot traffic status on ?eventBoard=<CODE>, spoken period bells & zero-blue night vision",
+                            badge = com.chadgeist.frontieractivities.util.ParkingTrafficStatus.shortBadge(state.parkingTraffic.status),
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1600ParkingBellAndNightVisionCard(
+                                state = state,
+                                themeMode = themeMode,
+                                onCycleThemeMode = onCycleThemeMode,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
                         }
                         LifecycleAccordionCard(
                             cardId = "dist-mesh",
@@ -1701,6 +1732,24 @@ fun OrganizationSectionsHost(
                     }
 
                     else -> {
+                        val openLntCount = state.lntCheckouts.count {
+                            it.status != com.chadgeist.frontieractivities.util.LntCheckoutStatus.PATCHES_RELEASED
+                        }
+                        LifecycleAccordionCard(
+                            cardId = "dist-lnt-checkout",
+                            title = "🌲 Leave-No-Trace Check-Out & Closing Patch Handoff",
+                            subtitle = "Verify campsite / pit-table LNT clearance from ?eventBoard=<CODE> & release closing patches",
+                            badge = if (openLntCount > 0) "$openLntCount Pending" else "${state.lntCheckouts.size} Cleared",
+                            isHighlighted = openLntCount > 0,
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1600LeaveNoTraceCheckoutCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
                         LifecycleAccordionCard(
                             cardId = "dist-thankyou",
                             title = "💌 Post-Event Volunteer Thank-You & Hours Dispatcher",

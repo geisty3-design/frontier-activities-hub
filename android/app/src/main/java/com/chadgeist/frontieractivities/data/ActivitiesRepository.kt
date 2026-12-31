@@ -1365,6 +1365,9 @@ object ActivitiesSeedAndCodec {
         root.put("vehicleLoadManifest", com.chadgeist.frontieractivities.util.V1400CommandSuite.encodeVehicleLoadArray(state.vehicleLoadManifest))
         root.put("carryoverCredits", com.chadgeist.frontieractivities.util.V1400CommandSuite.encodeCarryoverArray(state.carryoverCredits))
         root.put("mileageLogs", com.chadgeist.frontieractivities.util.V1400CommandSuite.encodeMileageArray(state.mileageLogs))
+        root.put("lntCheckouts", com.chadgeist.frontieractivities.util.V1600CommandSuite.encodeLntCheckoutsArray(state.lntCheckouts))
+        root.put("parkingTraffic", com.chadgeist.frontieractivities.util.V1600CommandSuite.encodeParkingTrafficJson(state.parkingTraffic))
+        root.put("gymTvSignage", com.chadgeist.frontieractivities.util.V1600CommandSuite.encodeGymTvSignageJson(state.gymTvSignage))
 
         return root.toString(2)
     }
@@ -2704,6 +2707,15 @@ object ActivitiesSeedAndCodec {
         val mileageLogs = com.chadgeist.frontieractivities.util.V1400CommandSuite.decodeMileageArray(
             root.optJSONArray("mileageLogs")
         )
+        val lntCheckouts = com.chadgeist.frontieractivities.util.V1600CommandSuite.decodeLntCheckoutsArray(
+            root.optJSONArray("lntCheckouts")
+        )
+        val parkingTraffic = com.chadgeist.frontieractivities.util.V1600CommandSuite.decodeParkingTrafficJson(
+            root.optJSONObject("parkingTraffic")
+        )
+        val gymTvSignage = com.chadgeist.frontieractivities.util.V1600CommandSuite.decodeGymTvSignageJson(
+            root.optJSONObject("gymTvSignage")
+        )
 
         val decodedRaw = ActivitiesHubState(
             schemaVersion = rawSchemaVersion,
@@ -2757,6 +2769,9 @@ object ActivitiesSeedAndCodec {
             vehicleLoadManifest = vehicleLoadManifest,
             carryoverCredits = carryoverCredits,
             mileageLogs = mileageLogs,
+            lntCheckouts = lntCheckouts,
+            parkingTraffic = parkingTraffic,
+            gymTvSignage = gymTvSignage,
             dayCampSupport = dayCampSupport,
             meetingNotes = meetingNotes,
             actionItems = actionItems,

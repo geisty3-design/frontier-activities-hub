@@ -1952,7 +1952,95 @@ class ActivitiesDomainAndCodecTest {
         assertEquals(4, rosNext?.minutesUntil)
         assertTrue(rosNext?.isWithinFiveMinAlertWindow == true)
     }
+
+    @Test
+    fun v1600LntParkingPocketPassAndCodecTest() {
+        val act = com.chadgeist.frontieractivities.model.DistrictActivity(
+            id = "act-2027-camporee",
+            title = "2027 Frontier Spring Camporee",
+            track = com.chadgeist.frontieractivities.model.ActivityTrack.SCOUTS_BSA,
+            categoryKey = "CAMPOREE",
+            cycleYear = 2027,
+            seasonLabel = "Spring",
+            targetDate = "2027-04-24",
+            venue = "HMSR Camp",
+            runOfShow = listOf(
+                com.chadgeist.frontieractivities.model.RunOfShowBlock("r1", "8:30 AM", "Trailhead Check-In"),
+                com.chadgeist.frontieractivities.model.RunOfShowBlock("r2", "9:30 AM", "Period 1 Rotations"),
+            ),
+        )
+        val initial = com.chadgeist.frontieractivities.model.ActivitiesHubState(
+            selectedCycleYear = 2027,
+            activities = listOf(act),
+            publicEventBoard = com.chadgeist.frontieractivities.util.PublicEventBoardState(
+                boardCode = "CAMP2027A",
+                isLive = true,
+                focusedActivityId = act.id,
+            ),
+        )
+
+        // 1. Incoming ?eventBoard=<CODE> LNT_CHECKOUT unit submission merges into lntCheckouts
+        val sub = com.chadgeist.frontieractivities.util.UnitBoardSubmission(
+            id = "sub-lnt-1",
+            submissionType = com.chadgeist.frontieractivities.util.UnitBoardSubmissionType.LNT_CHECKOUT,
+            unitLabel = "Troop 415",
+            youthCount = 14,
+            adultCount = 3,
+            dietarySummary = "Campsite 4 Ridge",
+            ratingStars = 0,
+            aarKeep = "Trash packed out & fire ring cold",
+            updatedAt = "2027-04-25T10:30:00Z",
+        )
+        val afterSub = com.chadgeist.frontieractivities.util.V700CommandSuite
+            .applyUnitBoardSubmissionToState(initial, act.id, sub)
+        assertEquals(1, afterSub.lntCheckouts.size)
+        val entry = afterSub.lntCheckouts.first()
+        assertEquals("Troop 415", entry.unitLabel)
+        assertEquals("Campsite 4 Ridge", entry.siteOrTableZone)
+        assertEquals(17, entry.patchCountRequested)
+        assertEquals(com.chadgeist.frontieractivities.util.LntCheckoutStatus.REQUESTED, entry.status)
+
+        // 2. HQ advances REQUESTED -> LNT_VERIFIED -> PATCHES_RELEASED
+        val verified = com.chadgeist.frontieractivities.util.V1600CommandSuite
+            .advanceLntCheckoutStatus(afterSub, entry.id, verifierName = "Chad D. Geist", clockLabel = "10:42 AM")
+        assertEquals(com.chadgeist.frontieractivities.util.LntCheckoutStatus.LNT_VERIFIED, verified.lntCheckouts.first().status)
+        val released = com.chadgeist.frontieractivities.util.V1600CommandSuite
+            .advanceLntCheckoutStatus(verified, entry.id, verifierName = "Chad D. Geist", clockLabel = "10:45 AM")
+        assertEquals(com.chadgeist.frontieractivities.util.LntCheckoutStatus.PATCHES_RELEASED, released.lntCheckouts.first().status)
+
+        // 3. Wrist CYCLE_PARKING_STATUS command & full JSON codec round-trip
+        val parkOut = com.chadgeist.frontieractivities.wearsync.PhoneWearSyncManager.applyWatchCommandToState(
+            released,
+            """{"action":"CYCLE_PARKING_STATUS"}""",
+        )
+        assertTrue(parkOut.stateChanged)
+        assertEquals(
+            com.chadgeist.frontieractivities.util.ParkingTrafficStatus.OVERFLOW_FIELD_ACTIVE,
+            parkOut.updatedState.parkingTraffic.status,
+        )
+
+        val encoded = com.chadgeist.frontieractivities.data.ActivitiesSeedAndCodec.encodeToJson(parkOut.updatedState)
+        val decoded = com.chadgeist.frontieractivities.data.ActivitiesSeedAndCodec.decodeFromJson(encoded)
+        assertEquals(1, decoded.lntCheckouts.size)
+        assertEquals(
+            com.chadgeist.frontieractivities.util.LntCheckoutStatus.PATCHES_RELEASED,
+            decoded.lntCheckouts.first().status,
+        )
+        assertEquals(
+            com.chadgeist.frontieractivities.util.ParkingTrafficStatus.OVERFLOW_FIELD_ACTIVE,
+            decoded.parkingTraffic.status,
+        )
+
+        // 4. 8-Up Pocket Trail-Pass content & PublicEventBoard payload
+        val pocket = com.chadgeist.frontieractivities.util.V1600CommandSuite.buildPocketTrailPassContent(decoded, act)
+        assertTrue(pocket.eventTitle.contains("Spring Camporee"))
+        assertTrue(pocket.qrUrl.contains("CAMP2027A"))
+        val boardJson = com.chadgeist.frontieractivities.util.V500CommandSuite.buildPublicEventBoardJson(decoded, act.id)
+        assertTrue(boardJson.contains("OVERFLOW_FIELD_ACTIVE"))
+        assertTrue(boardJson.contains("PATCHES_RELEASED"))
+    }
 }
+
 
 
 

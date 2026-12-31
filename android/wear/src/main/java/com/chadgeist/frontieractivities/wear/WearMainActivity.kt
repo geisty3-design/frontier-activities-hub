@@ -74,13 +74,34 @@ private val FrontierWearColors = Colors(
     onError = Color(0xFF280505),
 )
 
+private val WatchRedNightPrimary = Color(0xFFFF3B30)
+private val WatchRedNightSurface = Color(0xFF140303)
+private val WatchRedNightSurfaceHigh = Color(0xFF240606)
+private val WatchRedNightMuted = Color(0xFFD94A42)
+
+private val WatchRedNightColors = Colors(
+    primary = WatchRedNightPrimary,
+    primaryVariant = Color(0xFFB91C1C),
+    secondary = WatchRedNightPrimary,
+    secondaryVariant = Color(0xFFE03126),
+    background = Color.Black,
+    surface = WatchRedNightSurface,
+    error = WatchRedNightPrimary,
+    onPrimary = Color.Black,
+    onSecondary = Color.Black,
+    onBackground = Color(0xFFFF6B61),
+    onSurface = Color(0xFFFF6B61),
+    onSurfaceVariant = WatchRedNightMuted,
+    onError = Color.Black,
+)
+
+private val LocalWatchRedNight = compositionLocalOf { false }
+
 class WearMainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme(colors = FrontierWearColors) {
-                FrontierPixelWatch4App()
-            }
+            FrontierPixelWatch4App()
         }
     }
 }
@@ -152,6 +173,7 @@ fun FrontierPixelWatch4App() {
 
     var fiveMinRosHapticEnabled by remember { mutableStateOf(initialClockPrefs.fiveMinRosHapticEnabled) }
     var camporeeAodEnabled by remember { mutableStateOf(initialClockPrefs.camporeeAodEnabled) }
+    var redNightVisionEnabled by remember { mutableStateOf(initialClockPrefs.redNightVisionEnabled) }
     var alertedRosBlockIds by remember { mutableStateOf(setOf<String>()) }
     var nwsRefreshing by remember { mutableStateOf(false) }
 
@@ -167,6 +189,7 @@ fun FrontierPixelWatch4App() {
                 klAccumulatedSec = klAccumSec,
                 fiveMinRosHapticEnabled = fiveMinRosHapticEnabled,
                 camporeeAodEnabled = camporeeAodEnabled,
+                redNightVisionEnabled = redNightVisionEnabled,
             ),
         )
     }
@@ -729,23 +752,29 @@ fun FrontierPixelWatch4App() {
                 .background(Color.Black)
                 .padding(horizontal = (12 + shiftStep).dp, vertical = (10 - shiftStep).dp),
         ) {
+            val aodAccent = if (redNightVisionEnabled) WatchRedNightPrimary else WatchEmerald
+            val aodWarm = if (redNightVisionEnabled) WatchRedNightPrimary else WatchAmber
+            val aodBright = if (redNightVisionEnabled) Color(0xFFFF6B61) else Color(0xFFD7EFE5)
+            val aodMuted = if (redNightVisionEnabled) WatchRedNightMuted else WatchTextMuted
+            val aodChipBg = if (redNightVisionEnabled) WatchRedNightSurface else Color(0xFF0A1B16)
+
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(5.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
-                    text = "$currentClockLabel • 🔋$batteryPct%",
+                    text = "$currentClockLabel • 🔋$batteryPct%${if (redNightVisionEnabled) " • 🔴" else ""}",
                     fontSize = 11.sp,
                     fontFamily = FontFamily.Monospace,
-                    color = WatchEmerald.copy(alpha = 0.85f),
+                    color = aodAccent.copy(alpha = 0.85f),
                     textAlign = TextAlign.Center,
                 )
                 Text(
                     text = wxAodLine,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
-                    color = if (activeWeatherHold != null || wx.recommendHold) WatchCoral else WatchAmber.copy(alpha = 0.9f),
+                    color = if (activeWeatherHold != null || wx.recommendHold) WatchCoral else aodWarm.copy(alpha = 0.9f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
@@ -755,7 +784,7 @@ fun FrontierPixelWatch4App() {
                     fontSize = 13.sp,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.ExtraBold,
-                    color = Color(0xFFD7EFE5),
+                    color = aodBright,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
@@ -765,7 +794,7 @@ fun FrontierPixelWatch4App() {
                     Text(
                         text = "${nextBlk.block.timeLabel} • ${nextBlk.block.title.take(18)}",
                         fontSize = 10.sp,
-                        color = if (nextBlk.isWithinFiveMinWindow) WatchAmber else WatchTextMuted,
+                        color = if (nextBlk.isWithinFiveMinWindow) aodWarm else aodMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.Center,
@@ -802,10 +831,10 @@ fun FrontierPixelWatch4App() {
                                 }
                             },
                             label = { Text("✓ Block Done", fontSize = 9.sp) },
-                            colors = ChipDefaults.secondaryChipColors(backgroundColor = Color(0xFF0A1B16)),
+                            colors = ChipDefaults.secondaryChipColors(backgroundColor = aodChipBg),
                             modifier = Modifier
                                 .weight(1f)
-                                .border(1.dp, WatchEmerald.copy(alpha = 0.6f), RoundedCornerShape(16.dp)),
+                                .border(1.dp, aodAccent.copy(alpha = 0.6f), RoundedCornerShape(16.dp)),
                         )
                         CompactChip(
                             onClick = {
@@ -814,10 +843,10 @@ fun FrontierPixelWatch4App() {
                                 persistClockPrefs()
                             },
                             label = { Text("Exit AOD", fontSize = 9.sp) },
-                            colors = ChipDefaults.secondaryChipColors(backgroundColor = Color(0xFF14181B)),
+                            colors = ChipDefaults.secondaryChipColors(backgroundColor = aodChipBg),
                             modifier = Modifier
                                 .weight(0.85f)
-                                .border(1.dp, WatchAmber.copy(alpha = 0.55f), RoundedCornerShape(16.dp)),
+                                .border(1.dp, aodWarm.copy(alpha = 0.55f), RoundedCornerShape(16.dp)),
                         )
                     }
                 } else {
@@ -825,7 +854,7 @@ fun FrontierPixelWatch4App() {
                         Text(
                             text = "Gate: ${focusedAct.checkedInYouth}Y / ${focusedAct.checkedInAdults}A",
                             fontSize = 10.sp,
-                            color = WatchTextMuted,
+                            color = aodMuted,
                             textAlign = TextAlign.Center,
                         )
                     }
@@ -836,8 +865,8 @@ fun FrontierPixelWatch4App() {
                             persistClockPrefs()
                         },
                         label = { Text("✕ Exit 14h Camporee AOD", fontSize = 10.sp) },
-                        colors = ChipDefaults.secondaryChipColors(backgroundColor = Color(0xFF11181C)),
-                        modifier = Modifier.border(1.dp, WatchEmerald.copy(alpha = 0.6f), RoundedCornerShape(16.dp)),
+                        colors = ChipDefaults.secondaryChipColors(backgroundColor = aodChipBg),
+                        modifier = Modifier.border(1.dp, aodAccent.copy(alpha = 0.6f), RoundedCornerShape(16.dp)),
                     )
                 }
             }
@@ -845,6 +874,12 @@ fun FrontierPixelWatch4App() {
         return
     }
 
+    val activeChipBg = if (redNightVisionEnabled) WatchRedNightSurfaceHigh else WatchSurfaceHigh
+    val activeAccent = if (redNightVisionEnabled) WatchRedNightPrimary else WatchEmerald
+    val activeHeaderColor = if (redNightVisionEnabled) WatchRedNightPrimary else WatchAmber
+
+    CompositionLocalProvider(LocalWatchRedNight provides redNightVisionEnabled) {
+    MaterialTheme(colors = if (redNightVisionEnabled) WatchRedNightColors else FrontierWearColors) {
     Scaffold(
         timeText = { TimeText() },
         vignette = { Vignette(vignettePosition = VignettePosition.TopAndBottom) },
@@ -857,7 +892,7 @@ fun FrontierPixelWatch4App() {
             contentPadding = PaddingValues(top = 28.dp, bottom = 36.dp, start = 8.dp, end = 8.dp),
             modifier = Modifier
                 .fillMaxSize()
-                .background(WatchRidgeBlack)
+                .background(if (redNightVisionEnabled) Color.Black else WatchRidgeBlack)
                 .onRotaryScrollEvent { event ->
                     scope.launch {
                         listState.scrollBy(event.verticalScrollPixels)
@@ -871,12 +906,12 @@ fun FrontierPixelWatch4App() {
             item {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
                         text = "FRONTIER WATCH HQ • v${BuildConfig.VERSION_NAME}",
-                        color = WatchAmber,
+                        color = activeHeaderColor,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.ExtraBold,
                         textAlign = TextAlign.Center,
@@ -890,7 +925,7 @@ fun FrontierPixelWatch4App() {
                         } else {
                             "Standalone Offline • ${snapshot.selectedCycleYear}"
                         },
-                        color = if (wristToast.isNotBlank()) WatchEmerald else WatchTextMuted,
+                        color = if (wristToast.isNotBlank()) activeAccent else if (redNightVisionEnabled) WatchRedNightMuted else WatchTextMuted,
                         fontSize = 11.sp,
                         textAlign = TextAlign.Center,
                         maxLines = 2,
@@ -914,7 +949,7 @@ fun FrontierPixelWatch4App() {
                                 }
                             },
                             label = { Text("↻ Sync", fontSize = 10.sp) },
-                            colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                            colors = ChipDefaults.secondaryChipColors(backgroundColor = activeChipBg),
                             modifier = Modifier.weight(1f),
                         )
                         CompactChip(
@@ -925,10 +960,63 @@ fun FrontierPixelWatch4App() {
                             },
                             label = { Text("🔋 14h AOD", fontSize = 10.sp) },
                             colors = ChipDefaults.secondaryChipColors(
-                                backgroundColor = WatchSurfaceHigh,
-                                contentColor = WatchEmerald,
+                                backgroundColor = activeChipBg,
+                                contentColor = activeAccent,
                             ),
                             modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        CompactChip(
+                            onClick = {
+                                WatchHaptics.tick(context)
+                                redNightVisionEnabled = !redNightVisionEnabled
+                                persistClockPrefs()
+                                showWristFeedback(if (redNightVisionEnabled) "🔴 Red Night Vision ON" else "Night Vision OFF")
+                            },
+                            label = {
+                                Text(
+                                    if (redNightVisionEnabled) "🔴 Night ON" else "🔴 Night",
+                                    fontSize = 9.5.sp,
+                                )
+                            },
+                            colors = ChipDefaults.secondaryChipColors(
+                                backgroundColor = if (redNightVisionEnabled) Color(0xFF3A0808) else activeChipBg,
+                                contentColor = if (redNightVisionEnabled) WatchRedNightPrimary else WatchCoral,
+                            ),
+                            modifier = Modifier.weight(0.95f),
+                        )
+                        CompactChip(
+                            onClick = {
+                                WatchHaptics.tick(context)
+                                val nextStatus = WatchStoreAndSync.nextParkingStatus(snapshot.parkingStatus)
+                                snapshot = WatchStoreAndSync.saveSnapshotObject(
+                                    context,
+                                    snapshot.copy(parkingStatus = nextStatus),
+                                )
+                                scope.launch {
+                                    WatchStoreAndSync.sendCommandToPhone(
+                                        context,
+                                        JSONObject()
+                                            .put("action", "CYCLE_PARKING_STATUS")
+                                            .put("status", nextStatus),
+                                    )
+                                }
+                                showWristFeedback("🚗 ${WatchStoreAndSync.formatParkingShortBadge(nextStatus)}")
+                            },
+                            label = {
+                                Text(
+                                    "🚗 ${WatchStoreAndSync.formatParkingShortBadge(snapshot.parkingStatus)}",
+                                    fontSize = 9.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                            colors = ChipDefaults.secondaryChipColors(backgroundColor = activeChipBg),
+                            modifier = Modifier.weight(1.25f),
                         )
                     }
                 }
@@ -3302,6 +3390,8 @@ fun FrontierPixelWatch4App() {
             }
         }
     }
+    }
+    }
 }
 
 @Composable
@@ -3310,16 +3400,17 @@ private fun WatchDeckCard(
     accent: Color,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val redNight = LocalWatchRedNight.current
     Column(
         verticalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .background(WatchSurface, RoundedCornerShape(18.dp))
+            .background(if (redNight) WatchRedNightSurface else WatchSurface, RoundedCornerShape(18.dp))
             .padding(horizontal = 10.dp, vertical = 10.dp),
     ) {
         Text(
             text = eyebrow,
-            color = accent,
+            color = if (redNight) WatchRedNightPrimary else accent,
             fontSize = 9.sp,
             fontWeight = FontWeight.ExtraBold,
             textAlign = TextAlign.Center,

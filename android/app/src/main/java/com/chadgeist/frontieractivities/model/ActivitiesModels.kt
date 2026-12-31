@@ -442,6 +442,11 @@ data class ActivitiesHubState(
     val vehicleLoadManifest: List<com.chadgeist.frontieractivities.util.VehicleLoadManifestItem> = emptyList(),
     val carryoverCredits: List<com.chadgeist.frontieractivities.util.CarryoverInventoryCreditItem> = emptyList(),
     val mileageLogs: List<com.chadgeist.frontieractivities.util.MileageTripEntry> = emptyList(),
+    val lntCheckouts: List<com.chadgeist.frontieractivities.util.LntCheckoutEntry> = emptyList(),
+    val parkingTraffic: com.chadgeist.frontieractivities.util.ParkingTrafficConfig =
+        com.chadgeist.frontieractivities.util.ParkingTrafficConfig(),
+    val gymTvSignage: com.chadgeist.frontieractivities.util.GymTvSignageConfig =
+        com.chadgeist.frontieractivities.util.GymTvSignageConfig(),
     val dayCampSupport: List<DayCampSupportItem> = emptyList(),
     val meetingNotes: List<MeetingNote> = emptyList(),
     val actionItems: List<CommitteeActionItem> = emptyList(),

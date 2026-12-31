@@ -482,6 +482,40 @@ details.org-drawer[open] > summary {
   gap: 8px;
 }
 
+/* True Red-Light Night-Vision Camporee Theme (Zero-Blue / Zero-Green OLED #000000 + Crimson Red) */
+body.red-night-vision {
+  --bg: #000000;
+  --surface: #120202;
+  --surface-high: #220505;
+  --border: #5c1414;
+  --text: #ff6b61;
+  --muted: #d94a42;
+  --copper: #ff3b30;
+  --copper-strong: #e03126;
+  --emerald: #ff453a;
+  --coral: #ff3b30;
+  background: #000000 !important;
+  color: #ff6b61;
+}
+body.red-night-vision .topbar,
+body.red-night-vision details.org-drawer,
+body.red-night-vision details.org-drawer[open] > summary,
+body.red-night-vision .card,
+body.red-night-vision .subtile,
+body.red-night-vision .meta-box,
+body.red-night-vision .tv-board,
+body.red-night-vision .tv-row {
+  background: #0c0202 !important;
+  border-color: #5c1414 !important;
+  color: #ff6b61 !important;
+}
+body.red-night-vision button.primary,
+body.red-night-vision button.emerald {
+  background: #3a0808 !important;
+  color: #ff8a80 !important;
+  border-color: #ff3b30 !important;
+}
+
 @media print {
   body { background: #fff; color: #111; }
   .topbar, .nav-dock, .lifecycle-bar, .no-print { display: none !important; }

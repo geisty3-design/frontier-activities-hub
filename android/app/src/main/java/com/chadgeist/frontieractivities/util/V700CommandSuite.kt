@@ -139,6 +139,7 @@ data class CubSpringDerbyState(
 object UnitBoardSubmissionType {
     const val GATE_CHECKIN = "GATE_CHECKIN"
     const val UNIT_AAR = "UNIT_AAR"
+    const val LNT_CHECKOUT = "LNT_CHECKOUT"
 }
 
 data class UnitBoardSubmission(
@@ -619,6 +620,8 @@ object V700CommandSuite {
                     unitParticipation = act.unitParticipation + (unitId to UnitParticipationStage.CHECKED_IN),
                     promoNotes = nextNotes,
                 )
+            } else if (sub.submissionType == UnitBoardSubmissionType.LNT_CHECKOUT) {
+                act
             } else {
                 // UNIT_AAR Survey
                 val stars = "★".repeat(sub.ratingStars.coerceIn(1, 5))
@@ -640,12 +643,25 @@ object V700CommandSuite {
         val markedSub = sub.copy(appliedToActivity = true)
         val updatedSubs = state.unitBoardSubmissions.filterNot { it.id == sub.id } + markedSub
 
-        return state.copy(
+        val baseState = state.copy(
             frontierUnits = updatedUnits,
             activities = updatedActivities,
             derbyAndCheckIn = updatedDerby,
             unitBoardSubmissions = updatedSubs,
         )
+        return if (sub.submissionType == UnitBoardSubmissionType.LNT_CHECKOUT) {
+            V1600CommandSuite.upsertLntCheckoutRequest(
+                state = baseState,
+                activityId = targetActivityId,
+                unitLabel = normalizedUnit,
+                siteOrTableZone = sub.dietarySummary.ifBlank { "Campsite / Pit Table" },
+                patchCountRequested = (sub.youthCount.coerceAtLeast(0) + sub.adultCount.coerceAtLeast(0)),
+                notes = sub.aarKeep,
+                clockLabel = sub.updatedAt.takeLast(8).ifBlank { V1600CommandSuite.nowClockLabel() },
+            )
+        } else {
+            baseState
+        }
     }
 
     // =========================================================================

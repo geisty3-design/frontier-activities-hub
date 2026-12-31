@@ -311,7 +311,7 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         onCycleThemeMode = {
-                            val order = listOf("ridge", "campfire", "daylight")
+                            val order = listOf("ridge", "campfire", "rednight", "daylight")
                             val next = order[(order.indexOf(themeMode) + 1) % order.size]
                             themeMode = next
                             uiPrefs.edit().putString("theme_mode", next).apply()

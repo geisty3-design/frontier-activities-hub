@@ -201,6 +201,31 @@ private val ActivitiesShapes = Shapes(
     extraLarge = RoundedCornerShape(34.dp),
 )
 
+// True Red-Light Night-Vision Camporee scheme (zero-blue/zero-green #000000 OLED black + crimson red)
+private val RedNightVisionColors = darkColorScheme(
+    primary = Color(0xFFFF3B30),
+    onPrimary = Color(0xFF000000),
+    primaryContainer = Color(0xFF3A0808),
+    onPrimaryContainer = Color(0xFFFFB4AB),
+    secondary = Color(0xFFE03126),
+    onSecondary = Color(0xFF000000),
+    secondaryContainer = Color(0xFF2B0606),
+    onSecondaryContainer = Color(0xFFFF9E94),
+    background = Color(0xFF000000),
+    onBackground = Color(0xFFFF6B61),
+    surface = Color(0xFF000000),
+    onSurface = Color(0xFFFF6B61),
+    surfaceVariant = Color(0xFF1F0505),
+    onSurfaceVariant = Color(0xFFD94A42),
+    surfaceContainerLowest = Color(0xFF000000),
+    surfaceContainerLow = Color(0xFF0E0202),
+    surfaceContainer = Color(0xFF160404),
+    surfaceContainerHigh = Color(0xFF210606),
+    surfaceContainerHighest = Color(0xFF2C0909),
+    outline = Color(0xFF5C1414),
+    outlineVariant = Color(0xFF5C1414).copy(alpha = 0.6f),
+)
+
 @Composable
 fun FrontierActivitiesTheme(
     themeMode: String = "ridge",
@@ -210,6 +235,7 @@ fun FrontierActivitiesTheme(
     val context = LocalContext.current
     val isLight = themeMode == "daylight"
     val colorScheme = when {
+        themeMode == "rednight" -> RedNightVisionColors
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             if (isLight) dynamicLightColorScheme(context) else dynamicDarkColorScheme(context)
         }
