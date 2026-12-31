@@ -6920,7 +6920,7 @@ export function computeWebLiveYearImpactRollup(appState = {}, cycleYear = Number
   const totalVolunteerHours = (appState.teamMembers || []).reduce((s, m) => s + Math.max(0, Number(m.serviceHours) || 0), 0);
 
   const honors = [];
-  const klStandings = computeKlondikeStandings(appState.klondikeDerby || {});
+  const klStandings = computeKlondikeStandings(appState.klondikeDerby?.patrolRuns || []);
   if (klStandings.length) {
     honors.push(`Klondike Derby Honor Sled: ${klStandings[0].unitLabel} — ${klStandings[0].patrolName} (${klStandings[0].totalPoints} pts)`);
   }

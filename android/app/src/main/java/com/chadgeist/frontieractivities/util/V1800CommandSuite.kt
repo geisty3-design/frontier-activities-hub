@@ -220,7 +220,7 @@ object V1800CommandSuite {
         ActivitiesDomainLogic.computeMultiStationStandings(state.firstAidMeet).firstOrNull()?.let { topFa ->
             honorRoll += "First Aid Meet Top Patrol: ${topFa.unitLabel} — ${topFa.patrolName} (${topFa.cumulativePoints} pts)"
         }
-        V700CommandSuite.computeKlondikeStandings(state.klondikeDerby).firstOrNull()?.let { topKl ->
+        V700CommandSuite.computeKlondikeStandings(state.klondikeDerby.patrolRuns).firstOrNull()?.let { topKl ->
             honorRoll += "Klondike Derby Honor Sled: ${topKl.unitLabel} — ${topKl.patrolName} (${topKl.totalPoints} pts)"
         }
         V400CommandSuite.computePerfectNDerbyStandings(
