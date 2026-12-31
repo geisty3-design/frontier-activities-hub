@@ -338,9 +338,9 @@ object V1600CommandSuite {
         val activeSlot = slots.firstOrNull { it.periodNumber == state.rotationConfig.activePeriodNumber } ?: slots.firstOrNull()
         val rotLines = if (activeSlot != null && activeSlot.assignments.isNotEmpty()) {
             listOf("P${activeSlot.periodNumber} (${activeSlot.startClock}–${activeSlot.endClock}) • ${state.rotationConfig.blockMinutes}m blocks") +
-                activeSlot.assignments.take(3).map { (grp, stn) -> "$grp → $stn".take(36) }
+                activeSlot.assignments.entries.take(3).map { (grp, stn) -> "$grp → $stn".take(36) }
         } else {
-            listOf("${state.rotationConfig.totalPeriods} Periods • ${state.rotationConfig.blockMinutes}m blocks (${state.rotationConfig.startClock})")
+            listOf("${slots.size.coerceAtLeast(1)} Periods • ${state.rotationConfig.blockMinutes}m blocks (${state.rotationConfig.startClock})")
         }
 
         val pins = state.venueMapPins

@@ -229,7 +229,7 @@ fun V1600ParkingBellAndNightVisionCard(
                         )
                         onUpdateState(nextState)
                         scope.launch {
-                            runCatching { PhoneWearSyncManager.pushSnapshotToWatches(context, nextState) }
+                            runCatching { PhoneWearSyncManager.pushSnapshotToWear(context, nextState) }
                         }
                         onShowToast("Parking Ticker: ${ParkingTrafficStatus.shortBadge(code)}")
                     },
@@ -304,10 +304,10 @@ fun V1600ParkingBellAndNightVisionCard(
                     }
                     Button(
                         onClick = {
-                            val totalP = state.rotationConfig.totalPeriods.coerceAtLeast(1)
+                            val totalP = slots.size.coerceAtLeast(1)
                             val nextP = (state.rotationConfig.activePeriodNumber % totalP) + 1
                             val nextSlot = slots.firstOrNull { it.periodNumber == nextP }
-                            val assignSummary = nextSlot?.assignments?.take(4)?.joinToString(", ") { "${it.first} to ${it.second}" }.orEmpty()
+                            val assignSummary = nextSlot?.assignments?.entries?.take(4)?.joinToString(", ") { "${it.key} to ${it.value}" }.orEmpty()
                             val nextState = state.copy(
                                 rotationConfig = state.rotationConfig.copy(activePeriodNumber = nextP)
                             )
@@ -500,7 +500,7 @@ fun V1600LeaveNoTraceCheckoutCard(
                 zoneDraft = ""
                 patchesDraft = ""
                 scope.launch {
-                    runCatching { PhoneWearSyncManager.pushSnapshotToWatches(context, nextState) }
+                    runCatching { PhoneWearSyncManager.pushSnapshotToWear(context, nextState) }
                 }
                 onShowToast("Logged LNT Check-Out for $u ✓")
             },
@@ -553,7 +553,7 @@ fun V1600LeaveNoTraceCheckoutCard(
                                         )
                                         onUpdateState(nextState)
                                         scope.launch {
-                                            runCatching { PhoneWearSyncManager.pushSnapshotToWatches(context, nextState) }
+                                            runCatching { PhoneWearSyncManager.pushSnapshotToWear(context, nextState) }
                                         }
                                     },
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
