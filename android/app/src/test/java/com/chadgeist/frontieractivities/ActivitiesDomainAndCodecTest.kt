@@ -2039,7 +2039,86 @@ class ActivitiesDomainAndCodecTest {
         assertTrue(boardJson.contains("OVERFLOW_FIELD_ACTIVE"))
         assertTrue(boardJson.contains("PATCHES_RELEASED"))
     }
+
+    @Test
+    fun v1700CoPilotNlCommandAarAndMatcherTest() {
+        val base = com.chadgeist.frontieractivities.model.ActivitiesHubState(
+            selectedCycleYear = 2027,
+            teamMembers = listOf(
+                com.chadgeist.frontieractivities.model.SupportTeamMember(
+                    id = "tm-1",
+                    name = "Sarah Medic",
+                    focusTrack = com.chadgeist.frontieractivities.model.ActivityTrack.CUB_SCOUTS,
+                    roleTitle = "Event Health Officer",
+                    stage = com.chadgeist.frontieractivities.model.TeamMemberStage.CONFIRMED,
+                    credentialTags = listOf("YPT", "EMT_WFA", "HAZ_WX"),
+                    yptExpirationDate = "2028-06-01",
+                )
+            ),
+        )
+
+        // 1. Natural-Language Quick-Command Bar: Add Event + Sign Out Gear Loan + Log Receipt
+        val r1 = com.chadgeist.frontieractivities.util.V1700CommandSuite.executeNaturalLanguageCommand(
+            state = base,
+            rawInput = "Add Cub Fall Fest Oct 16 at HMSR",
+            today = java.time.LocalDate.of(2027, 1, 15),
+        )
+        assertTrue(r1.recognized)
+        assertEquals("ADD_EVENT", r1.intentKind)
+        assertEquals(1, r1.updatedState.activities.size)
+        assertEquals("2027-10-16", r1.updatedState.activities.first().targetDate)
+        assertEquals("HMSR", r1.updatedState.activities.first().venue)
+
+        val r2 = com.chadgeist.frontieractivities.util.V1700CommandSuite.executeNaturalLanguageCommand(
+            state = r1.updatedState,
+            rawInput = "Sign out 5oz scale to Pack 412 due March 20",
+            today = java.time.LocalDate.of(2027, 1, 15),
+        )
+        assertTrue(r2.recognized)
+        assertEquals("GEAR_LOAN", r2.intentKind)
+        assertEquals("Pack 412", r2.updatedState.gearLoans.first().borrowerUnit)
+        assertEquals("2027-03-20", r2.updatedState.gearLoans.first().dueBackDate)
+
+        // 2. Smart Date-Conflict Detector: 2nd-Wed Frontier Roundtable & 18-Month Window
+        val rtConflicts = com.chadgeist.frontieractivities.util.V1700CommandSuite.analyzeDateConflictsForProposedDate(
+            state = r2.updatedState,
+            proposedDateStr = "2027-02-10", // 2nd Wednesday of Feb 2027
+            proposedTitle = "Test Event",
+            today = java.time.LocalDate.of(2027, 1, 15),
+        )
+        assertTrue(rtConflicts.any { it.conflictKind == "ROUNDTABLE" })
+
+        // 3. Multi-Year AAR Pattern Analyzer
+        val withAar = r2.updatedState.copy(
+            activities = r2.updatedState.activities.map {
+                it.copy(aarFix = "Need second water igloo near parking lot and faster check-in line")
+            }
+        )
+        val aar = com.chadgeist.frontieractivities.util.V1700CommandSuite.analyzeMultiYearAarPatterns(withAar)
+        assertTrue(aar.topThemes.isNotEmpty())
+
+        // 4. Credential-to-Station Matcher, Monthly Committee Brief & Vanity URL Codec Round-Trip
+        val matches = com.chadgeist.frontieractivities.util.V1700CommandSuite.matchCredentialsToOpenStations(
+            state = withAar,
+            activity = withAar.activities.first(),
+            today = java.time.LocalDate.of(2027, 1, 15),
+        )
+        assertTrue(matches.any { it.requiredTag == "EMT_WFA" && it.isCovered })
+
+        val stateWithVanity = withAar.copy(vanityBaseUrl = "https://frontier-activities-hub.cloud.run")
+        val brief = com.chadgeist.frontieractivities.util.V1700CommandSuite.buildMonthlyDistrictCommitteeBrief(
+            state = stateWithVanity,
+            today = java.time.LocalDate.of(2027, 1, 15),
+        )
+        assertTrue(brief.contains("Randy Michael Harders"))
+        assertTrue(brief.contains("Mandy Diana Hinkel"))
+
+        val encoded = com.chadgeist.frontieractivities.data.ActivitiesSeedAndCodec.encodeToJson(stateWithVanity)
+        val decoded = com.chadgeist.frontieractivities.data.ActivitiesSeedAndCodec.decodeFromJson(encoded)
+        assertEquals("https://frontier-activities-hub.cloud.run", decoded.vanityBaseUrl)
+    }
 }
+
 
 
 

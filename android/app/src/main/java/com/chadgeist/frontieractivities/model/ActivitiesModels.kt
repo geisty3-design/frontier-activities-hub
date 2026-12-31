@@ -447,6 +447,7 @@ data class ActivitiesHubState(
         com.chadgeist.frontieractivities.util.ParkingTrafficConfig(),
     val gymTvSignage: com.chadgeist.frontieractivities.util.GymTvSignageConfig =
         com.chadgeist.frontieractivities.util.GymTvSignageConfig(),
+    val vanityBaseUrl: String = "",
     val dayCampSupport: List<DayCampSupportItem> = emptyList(),
     val meetingNotes: List<MeetingNote> = emptyList(),
     val actionItems: List<CommitteeActionItem> = emptyList(),

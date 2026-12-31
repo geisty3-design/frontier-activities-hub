@@ -352,11 +352,12 @@ object V1600CommandSuite {
             listOf("⛈️ Shelter & First Aid at HQ Canopy")
         }
 
+        val baseOrigin = V1700CommandSuite.normalizeVanityBaseUrl(state.vanityBaseUrl)
         val boardCode = state.publicEventBoard.boardCode.trim()
         val qrUrl = if (boardCode.isNotBlank()) {
-            "$CLOUD_RUN_PUBLIC_ORIGIN/?eventBoard=$boardCode"
+            "$baseOrigin/?eventBoard=$boardCode"
         } else {
-            act?.registrationUrl?.takeIf { it.startsWith("http") } ?: CLOUD_RUN_PUBLIC_ORIGIN
+            act?.registrationUrl?.takeIf { it.startsWith("http") } ?: baseOrigin
         }
 
         return PocketPassCardContent(

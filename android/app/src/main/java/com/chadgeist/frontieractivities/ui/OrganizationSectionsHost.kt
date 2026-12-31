@@ -1396,6 +1396,51 @@ fun OrganizationSectionsHost(
                 when (activeStage) {
                     EventLifecycleStage.PLAN -> {
                         LifecycleAccordionCard(
+                            cardId = "dist-nl-command",
+                            title = "⚡ Offline Natural-Language Quick-Command Bar",
+                            subtitle = "Type or speak commands to add events, sign out gear scales, add tasks, log receipts, or post #LF-XX items",
+                            badge = "0ms Local",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1700NaturalLanguageCommandBarCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        val coPilotAlertCount = remember(state.activities) {
+                            com.chadgeist.frontieractivities.util.V1700CommandSuite.scanAllWorkspaceDateConflicts(state).size
+                        }
+                        LifecycleAccordionCard(
+                            cardId = "dist-copilot-dates-aar",
+                            title = "🧠 Smart Date-Conflict Detector & Multi-Year AAR Co-Pilot",
+                            subtitle = "Checks 2nd-Wed Roundtable, holidays, ±6d overlaps & 18m locks + adopts recurring AAR fixes",
+                            badge = if (coPilotAlertCount == 0) "0 Conflicts ✓" else "$coPilotAlertCount Alerts",
+                            isHighlighted = coPilotAlertCount > 0,
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1700DateConflictAndAarCoPilotCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
+                            cardId = "dist-monthly-chair-brief",
+                            title = "📋 Monthly District Committee Chair Brief (Harders & Hinkel)",
+                            subtitle = "1-tap 30-day progress summary, email draft & 1-page PDF for Randy Harders, Mandy Hinkel & Abby Wertman",
+                            badge = "1-Tap Brief",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1700MonthlyDistrictCommitteeBriefCard(
+                                state = state,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
                             cardId = "dist-committee",
                             title = "👥 Frontier Key 3, Committee Chairs & Roundtable",
                             subtitle = "District contacts, monthly committee action items & 2nd-Wed RT packet",
@@ -1533,6 +1578,16 @@ fun OrganizationSectionsHost(
                     }
 
                     EventLifecycleStage.SAFETY -> {
+                        LifecycleAccordionCard(
+                            cardId = "dist-cred-matcher",
+                            title = "🎯 Smart Credential-to-Station Volunteer Matcher",
+                            subtitle = "Matches your Support Team's valid YPT, BALOO, IOLS, Rangemaster, EMT/WFA & 5-Yr STCA tags to open stations",
+                            badge = "Auto-Match",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1700CredentialToStationMatcherCard(state = state)
+                        }
                         LifecycleAccordionCard(
                             cardId = "dist-load-plan",
                             title = "🚚 Vehicle & Track-Trailer Load-Plan Manifest",
@@ -1745,6 +1800,20 @@ fun OrganizationSectionsHost(
                             onToggle = ::toggleCard,
                         ) {
                             V1600LeaveNoTraceCheckoutCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
+                            cardId = "dist-vanity-tote-qr",
+                            title = "🏷️ Short .cloud.run URL & Permanent Tote QR Sticker Sheet",
+                            subtitle = "Set your short .cloud.run QR domain & print 10-up weatherproof 2\"×4\" tote & clipboard QR/NFC labels",
+                            badge = "10-Up PDF",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1700VanityDomainAndToteQrStickersCard(
                                 state = state,
                                 onUpdateState = onUpdateState,
                                 onShowToast = onShowToast,

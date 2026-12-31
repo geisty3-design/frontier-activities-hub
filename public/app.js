@@ -522,6 +522,7 @@ function buildDefaultState() {
     lntCheckouts: [],
     parkingTraffic: { status: 'MAIN_LOT_OPEN', note: '', updatedAtLabel: '' },
     gymTvSignage: { autoCycleEnabled: false, intervalSec: 20, bellChimeEnabled: true, spokenAnnouncerEnabled: true },
+    vanityBaseUrl: '',
   };
 }
 
@@ -1279,6 +1280,7 @@ async function initFirebase() {
                 lntCheckouts: Array.isArray(parsed.lntCheckouts) ? parsed.lntCheckouts : [],
                 parkingTraffic: { ...def.parkingTraffic, ...(parsed.parkingTraffic || {}) },
                 gymTvSignage: { ...def.gymTvSignage, ...(parsed.gymTvSignage || {}) },
+                vanityBaseUrl: typeof parsed.vanityBaseUrl === 'string' ? parsed.vanityBaseUrl : '',
                 klondikeDerby: { ...def.klondikeDerby, ...(parsed.klondikeDerby || {}) },
                 cubSpringDerby: { ...def.cubSpringDerby, ...(parsed.cubSpringDerby || {}) },
                 unitBoardSubmissions: Array.isArray(parsed.unitBoardSubmissions) ? parsed.unitBoardSubmissions : [],
@@ -4945,6 +4947,168 @@ function render() {
     );
   };
 
+  // --- v17.0.0 Wave 9: Offline Natural-Language Quick-Command Bar, Co-Pilot, Monthly Chair Brief, Credential Matcher & Tote QR Stickers ---
+  const renderNlCommandBarDrawerHtml = (drawerId) => {
+    const lastFeedback = window.__fahV17NlFeedback || '';
+    const draft = window.__fahV17NlDraft || '';
+    const body = `
+      <div class="muted">Type or dictate commands to add events, sign out gear totes/scales, add playbook tasks, log receipts, post <code>#LF-XX</code> items, or update lot parking — parsed 100% locally in 0ms.</div>
+      <form id="v17NlCommandForm" class="inline-form" style="align-items:stretch;">
+        <input id="v17NlCommandInput" type="search" aria-label="Natural-language chair command" value="${escapeHtml(draft)}" placeholder='e.g. "Add Cub Fall Fest Oct 16 at HMSR" or "Sign out 5oz scale to Pack 412 due March 20"' style="flex:1;min-width:260px;" />
+        <button type="button" id="v17NlVoiceBtn" aria-label="Dictate command by voice">🎙️ Speak</button>
+        <button type="submit" class="primary">⚡ Run Command</button>
+      </form>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button type="button" data-v17-nl-tpl="Add Cub Fall Fest Oct 16 at HMSR">+ Event</button>
+        <button type="button" data-v17-nl-tpl="Sign out 5oz scale to Pack 412 due March 20">+ Gear Loan</button>
+        <button type="button" data-v17-nl-tpl="Add task Order 150 closing patches">+ Playbook Task</button>
+        <button type="button" data-v17-nl-tpl="Log receipt $48.50 at Scout Shop for ribbons">+ Receipt</button>
+        <button type="button" data-v17-nl-tpl="Lost blue fleece jacket at Dining Hall">+ Lost &amp; Found</button>
+      </div>
+      ${lastFeedback ? `<div role="status" aria-live="polite" style="padding:8px 10px;border-radius:10px;background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.35);font-size:12.5px;font-weight:700;">${escapeHtml(lastFeedback)}</div>` : ''}
+    `;
+    return drawerHtml(drawerId, '⚡ Offline Natural-Language Quick-Command Bar', '<span class="pill good">0ms Local</span>', body);
+  };
+
+  const renderDateConflictAndAarCoPilotDrawerHtml = (drawerId, scopedActs = []) => {
+    const conflicts = V700.scanAllWebDateConflicts(appState);
+    const testDate = window.__fahV17TestDate || '';
+    const testTitle = window.__fahV17TestTitle || 'Proposed Frontier Activity';
+    const simConflicts = /^\d{4}-\d{2}-\d{2}$/.test(testDate)
+      ? V700.analyzeWebDateConflicts(appState, testDate, testTitle)
+      : [];
+    const aar = V700.analyzeWebMultiYearAarPatterns(appState);
+    const pool = scopedActs.length ? scopedActs : (appState.activities || []);
+    const targetAct = pool.find((a) => a.id === appState.publicEventBoard?.focusedActivityId) || pool[0] || null;
+    const body = `
+      <div class="muted">Checks proposed and scheduled dates against <strong>2nd-Wednesday Frontier Roundtable</strong>, major holidays, same-day / <code>±6d</code> district overlaps, and Council's <strong>18-month date-lock window</strong> — plus mines recurring AAR fix patterns.</div>
+      <div class="inline-form">
+        <label class="muted" style="display:flex;align-items:center;gap:6px;">Test Date:
+          <input id="v17CoPilotDateInput" type="date" value="${escapeHtml(testDate)}" />
+        </label>
+        <input id="v17CoPilotTitleInput" aria-label="Draft event title" value="${escapeHtml(testTitle)}" placeholder="Draft Event Title" style="flex:1;min-width:180px;" />
+        <button type="button" class="primary" id="v17TestDateBtn">🗓️ Check Proposed Date</button>
+      </div>
+      ${/^\d{4}-\d{2}-\d{2}$/.test(testDate) ? (
+        simConflicts.length === 0
+          ? `<div class="pill good" style="display:inline-block;">✓ ${escapeHtml(testDate)} is clear of 2nd-Wed Roundtable, holidays, and existing Frontier District events!</div>`
+          : `<div style="display:grid;gap:6px;">${simConflicts.map((f) => `<div style="padding:8px 10px;border-radius:10px;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.4);font-size:12.5px;"><strong>⚠️ ${escapeHtml(f.headline)}</strong> — ${escapeHtml(f.recommendation)}</div>`).join('')}</div>`
+      ) : ''}
+      ${conflicts.length > 0 ? `
+        <div style="margin-top:6px;">
+          <div style="font-weight:800;font-size:12.5px;margin-bottom:6px;">Active Schedule &amp; 18-Month Horizon Alerts (${conflicts.length})</div>
+          <div style="display:grid;gap:6px;">
+            ${conflicts.slice(0, 6).map((c) => `
+              <div style="padding:8px 10px;border-radius:10px;background:var(--bg-elev, rgba(15,23,42,0.5));border:1px solid var(--border);font-size:12.5px;">
+                <strong>${escapeHtml(c.activityTitle)} (${escapeHtml(c.targetDate)}) • ${escapeHtml(c.headline)}</strong>
+                <div class="muted">${escapeHtml(c.recommendation)}</div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      ` : ''}
+      <div style="margin-top:8px;border-top:1px solid var(--border);padding-top:8px;">
+        <div style="font-weight:800;font-size:12.5px;margin-bottom:6px;">📊 Multi-Year AAR Pattern &amp; Improvement Analyzer${aar.averageStarRating > 0 ? ` • ${aar.averageStarRating.toFixed(1)}★ Avg (${aar.totalSurveyCount} surveys)` : ''}</div>
+        ${aar.topThemes.length === 0
+          ? '<div class="empty-hint">No recurring AAR fix themes yet. As you record post-event AAR notes or receive 1–5★ unit surveys on <code>?eventBoard=&lt;CODE&gt;</code>, top trends appear here automatically.</div>'
+          : `<div style="display:grid;gap:8px;">${aar.topThemes.slice(0, 4).map((t) => `
+              <div style="padding:10px;border-radius:10px;border:1px solid var(--border);">
+                <div class="row-between" style="flex-wrap:wrap;gap:6px;">
+                  <strong>${escapeHtml(t.themeLabel)} (${t.mentionCount}×)</strong>
+                  ${targetAct ? `<button type="button" class="emerald" data-v17-adopt-aar="${escapeHtml(t.suggestedChecklistTask)}" data-act-id="${escapeHtml(targetAct.id)}">+ Adopt into ${escapeHtml(targetAct.title.slice(0, 22))} Playbook</button>` : ''}
+                </div>
+                ${t.sampleFixes.map((s) => `<div class="muted" style="font-size:12px;">• ${escapeHtml(s)}</div>`).join('')}
+              </div>
+            `).join('')}</div>`
+        }
+      </div>
+    `;
+    return drawerHtml(
+      drawerId,
+      '🧠 Smart Date-Conflict Detector &amp; Multi-Year AAR Co-Pilot',
+      `<span class="pill ${conflicts.length ? 'warn' : 'good'}">${conflicts.length ? `${conflicts.length} Alerts` : '0 Conflicts ✓'}</span>`,
+      body
+    );
+  };
+
+  const renderMonthlyChairBriefDrawerHtml = (drawerId) => {
+    const brief = V700.buildWebMonthlyDistrictCommitteeBrief(appState);
+    const recipients = (appState.leadershipContacts || [])
+      .filter((c) => /Harders|Hinkel|Wertman/i.test(c.personName || c.name || ''))
+      .map((c) => c.email)
+      .filter((e) => e && e.includes('@'))
+      .join(',');
+    const mailHref = `mailto:${encodeURIComponent(recipients)}?subject=${encodeURIComponent(`Frontier District Activities Committee Monthly Progress Brief (${new Date().toISOString().slice(0, 10)})`)}&body=${encodeURIComponent(brief)}`;
+    const body = `
+      <div class="muted">Auto-compiles your 30-day &amp; cycle progress for District Chair <strong>Randy Michael Harders</strong>, Vice-Chair <strong>Mandy Diana Hinkel</strong>, and Frontier DE <strong>Abby Rose Wertman (ext. 1233)</strong>.</div>
+      <pre style="white-space:pre-wrap;font-size:12px;line-height:1.45;padding:10px;border-radius:10px;border:1px solid var(--border);max-height:220px;overflow:auto;">${escapeHtml(brief)}</pre>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" id="v17CopyMonthlyBriefBtn">📋 Copy Committee Brief</button>
+        <a class="btn-link" href="${escapeHtml(mailHref)}">✉️ Email Chair &amp; Vice-Chair</a>
+        <button type="button" class="primary" id="v17PrintMonthlyBriefBtn">🖨️ Print / Save 1-Page Brief PDF</button>
+      </div>
+    `;
+    return drawerHtml(drawerId, '📋 Monthly District Committee Chair Progress Brief (Harders &amp; Hinkel)', '<span class="pill good">1-Tap Brief</span>', body);
+  };
+
+  const renderCredentialMatcherDrawerHtml = (drawerId, scopedActs = []) => {
+    const pool = scopedActs.length ? scopedActs : (appState.activities || []);
+    const act = pool.find((a) => a.id === window.__fahV17CredActId) ||
+      pool.find((a) => a.id === appState.publicEventBoard?.focusedActivityId) ||
+      pool[0] || null;
+    const matches = V700.matchWebCredentialsToStations(appState, act);
+    const covered = matches.filter((m) => m.isCovered).length;
+    const body = `
+      <div class="row-between" style="flex-wrap:wrap;gap:8px;">
+        <div class="muted">Recommends Support Team adults holding valid <code>YPT</code>, <code>BALOO</code>, <code>IOLS</code>, <code>RANGEMASTER</code>, <code>EMT_WFA</code>, <code>HAZ_WX</code> &amp; <code>STCA_5YR</code> as of event date.</div>
+        ${pool.length > 1 ? `
+          <select id="v17CredActSel" aria-label="Select event for credential matching">
+            ${pool.map((a) => `<option value="${escapeHtml(a.id)}" ${a.id === act?.id ? 'selected' : ''}>${escapeHtml(a.title)}</option>`).join('')}
+          </select>
+        ` : ''}
+      </div>
+      <div style="display:grid;gap:8px;">
+        ${matches.map((m) => `
+          <div style="padding:10px;border-radius:10px;border:1px solid var(--border);">
+            <div class="row-between" style="gap:8px;flex-wrap:wrap;">
+              <strong>${escapeHtml(m.stationOrRoleLabel)}</strong>
+              <span class="pill ${m.isCovered ? 'good' : 'warn'}">${escapeHtml(m.isCovered ? `${m.requiredTag} ✓` : `Needs ${m.requiredTag}`)}</span>
+            </div>
+            <div class="muted" style="font-size:12px;margin-top:4px;">${escapeHtml(m.recommendation)}</div>
+          </div>
+        `).join('')}
+      </div>
+    `;
+    return drawerHtml(
+      drawerId,
+      '🎯 Smart Credential-to-Station Volunteer Matcher',
+      `<span class="pill ${covered === matches.length ? 'good' : 'warn'}">${covered}/${matches.length} Covered</span>`,
+      body
+    );
+  };
+
+  const renderVanityAndToteQrDrawerHtml = (drawerId) => {
+    const curVanity = appState.vanityBaseUrl || 'https://frontier-activities-hub.cloud.run';
+    const cmd = V700.buildWebCloudRunDomainMappingCommand(curVanity);
+    const labelCount = Math.min(10, Math.max(1, (appState.gearTotes || []).length + (appState.publicEventBoard?.boardCode ? 1 : 0) + (appState.volunteerShiftBoard?.boardCode ? 1 : 0)));
+    const body = `
+      <div class="muted">Configure your short <code>.cloud.run</code> QR base domain for printed placards, pocket passes, and weatherproof 10-up (<code>2"×4"</code> Avery 5163/8163) equipment tote &amp; clipboard QR/NFC labels.</div>
+      <div class="inline-form">
+        <input id="v17VanityUrlInput" aria-label="Short .cloud.run QR domain" value="${escapeHtml(curVanity)}" placeholder="https://frontier-activities-hub.cloud.run" style="flex:1;min-width:240px;" />
+        <button type="button" id="v17SaveVanityUrlBtn">💾 Save QR Domain</button>
+        <button type="button" id="v17CopyDomainCmdBtn">📋 Copy gcloud Map Cmd</button>
+        <button type="button" class="primary" id="v17PrintToteQrSheetBtn">🏷️ Print 10-Up Tote QR Sheet</button>
+      </div>
+      <div class="muted" style="font-size:11.5px;">Cloud Run mapping command: <code>${escapeHtml(cmd)}</code></div>
+    `;
+    return drawerHtml(
+      drawerId,
+      '🏷️ Short .cloud.run URL &amp; Permanent Tote QR Sticker Sheet',
+      `<span class="pill good">${labelCount} Labels</span>`,
+      body
+    );
+  };
+
 
   // =========================================================================
   // 1. CUB SCOUTS (PACKS) WORKSPACE
@@ -5849,7 +6013,10 @@ function render() {
     let stageHtml = '';
     if (curStage === 'PLAN') {
       stageHtml = `
-        <div class="org-section-label">1. Plan &amp; Schedule — Committee Directory, Roundtable, Slides, Co-Lead Portal &amp; Outreach</div>
+        <div class="org-section-label">1. Plan &amp; Schedule — Quick-Command Bar, Smart Co-Pilot, Monthly Committee Brief, Roundtable &amp; Outreach</div>
+        ${renderNlCommandBarDrawerHtml('dist-nl-cmd')}
+        ${renderDateConflictAndAarCoPilotDrawerHtml('dist-copilot-aar', yrActs)}
+        ${renderMonthlyChairBriefDrawerHtml('dist-monthly-brief')}
         ${drawerHtml('dist-plan-committee', '🧭 Frontier District Key 3, Committee Chairs &amp; 2nd-Wednesday Roundtable', `<span class="pill good">${frontierCommitteeContacts.length} Chairs • RT ${rt.daysUntil === 0 ? 'TONIGHT' : `in ${rt.daysUntil}d`}</span>`, committeeAndRtBody)}
         ${renderUnitOutreachDrawerHtml('dist-v13-outreach')}
         ${renderSlidesDeckDrawerHtml('dist-v13-slides')}
@@ -5861,7 +6028,8 @@ function render() {
       `;
     } else if (curStage === 'SAFETY') {
       stageHtml = `
-        <div class="org-section-label">2. Safety &amp; Setup — Trailer Load-Plan, Venues, SAFE &amp; Range Ratios, EAP &amp; Station QR Placards</div>
+        <div class="org-section-label">2. Safety &amp; Setup — Credential Matcher, Trailer Load-Plan, Venues, SAFE &amp; Range Ratios, EAP &amp; QR Placards</div>
+        ${renderCredentialMatcherDrawerHtml('dist-cred-matcher', yrActs)}
         ${renderVehicleLoadManifestDrawerHtml('dist-load-plan')}
         ${renderNwsWeatherDrawerHtml('FRONTIER_DISTRICT', 'dist-nws-wx', yrActs)}
         ${drawerHtml('dist-venues', '🛰 Frontier District Venues, Tactical Grid, WGS84 GPS &amp; ER Routes', `<span class="pill">${venues.length} Venues</span>`, venuesBody)}
@@ -5882,8 +6050,9 @@ function render() {
       `;
     } else {
       stageHtml = `
-        <div class="org-section-label">4. Closeout &amp; Restock — Leave-No-Trace Check-Out &amp; Patches, Volunteer Thank-Yous, Gear Loans, Burn &amp; Lost/Found</div>
+        <div class="org-section-label">4. Closeout &amp; Restock — Leave-No-Trace Check-Out &amp; Patches, Tote QR Sticker Sheet, Thank-Yous, Gear Loans &amp; Lost/Found</div>
         ${renderLntCheckoutDrawerHtml('dist-lnt-checkout', yrActs)}
+        ${renderVanityAndToteQrDrawerHtml('dist-vanity-tote-qr')}
         ${renderVolunteerThankYouDrawerHtml('dist-v13-thanks', yrActs)}
         ${drawerHtml('dist-loans', '🧰 District Track &amp; Gear Loan Sign-Out Tracker (Track, Timer, Scale &amp; Totes)', `<span class="pill ${activeLoansCount ? 'warn' : 'good'}">${activeLoansCount} Out on Loan</span>`, gearLoansBody)}
         ${renderGearToteCalibrationDrawerHtml('dist-w3-totes')}
@@ -6588,7 +6757,7 @@ function render() {
     const dlFahBtn = document.getElementById('downloadFahBackupBtn');
     if (dlFahBtn) {
       dlFahBtn.onclick = () => {
-        const json = V700.encodeWebFahBackupBundle(appState, '16.0.0');
+        const json = V700.encodeWebFahBackupBundle(appState, '17.0.0');
         const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
@@ -6611,7 +6780,7 @@ function render() {
           onConfirm: async () => {
             setSheetsBackupNotice('Uploading .fahbackup snapshot to Google Drive...');
             try {
-              const bundle = V700.encodeWebFahBackupBundle(appState, '16.0.0');
+              const bundle = V700.encodeWebFahBackupBundle(appState, '17.0.0');
               const uploaded = await V700.uploadFahBackupToGoogleDrive(mapsServerConfig?.googleClientId || '', fileName, bundle);
               setSheetsBackupNotice(
                 uploaded?.webViewLink
@@ -10335,6 +10504,164 @@ function render() {
         st.lntCheckouts = (st.lntCheckouts || []).filter((x) => x.id !== entryId);
       });
     };
+  });
+
+  // --- v17.0.0 Wave 9: Natural-Language Command Bar, Co-Pilot, Monthly Chair Brief, Credential Matcher & Tote QR Stickers ---
+  const runNlCommandText = (rawText) => {
+    const trimmed = String(rawText || '').trim();
+    openDrawers.clear();
+    openDrawers.add('dist-nl-cmd');
+    if (!trimmed) {
+      window.__fahV17NlFeedback = 'Type or speak a command first.';
+      render();
+      return;
+    }
+    const probeClone = typeof structuredClone === 'function' ? structuredClone(appState) : JSON.parse(JSON.stringify(appState));
+    const probe = V700.executeWebNaturalLanguageCommand(probeClone, trimmed);
+    window.__fahV17NlFeedback = probe.summaryMessage;
+    if (probe.recognized) {
+      window.__fahV17NlDraft = '';
+      ensureSignedInAndSave((st) => {
+        V700.executeWebNaturalLanguageCommand(st, trimmed);
+      });
+      showBanner(probe.summaryMessage);
+    } else {
+      window.__fahV17NlDraft = trimmed;
+      render();
+      showBanner(probe.summaryMessage);
+    }
+  };
+
+  const nlForm = document.getElementById('v17NlCommandForm');
+  if (nlForm) {
+    nlForm.onsubmit = (ev) => {
+      ev.preventDefault();
+      runNlCommandText(document.getElementById('v17NlCommandInput')?.value || '');
+    };
+  }
+
+  canvas.querySelectorAll('[data-v17-nl-tpl]').forEach((btn) => {
+    btn.onclick = () => {
+      window.__fahV17NlDraft = btn.dataset.v17NlTpl || '';
+      openDrawers.clear();
+      openDrawers.add('dist-nl-cmd');
+      render();
+      document.getElementById('v17NlCommandInput')?.focus();
+    };
+  });
+
+  onId('v17NlVoiceBtn', () => {
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      showBanner('Browser speech recognition unavailable — type your command directly into the bar.');
+      return;
+    }
+    try {
+      const rec = new SpeechRec();
+      rec.lang = 'en-US';
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+      showBanner('🎙️ Listening for Chair command...');
+      rec.onresult = (e) => {
+        const transcript = e.results?.[0]?.[0]?.transcript || '';
+        if (transcript) runNlCommandText(transcript);
+      };
+      rec.onerror = () => showBanner('Voice capture canceled or unavailable — type command in the bar.');
+      rec.start();
+    } catch (_) {
+      showBanner('Voice capture unavailable — type command in the bar.');
+    }
+  });
+
+  onId('v17TestDateBtn', () => {
+    window.__fahV17TestDate = document.getElementById('v17CoPilotDateInput')?.value.trim() || '';
+    window.__fahV17TestTitle = document.getElementById('v17CoPilotTitleInput')?.value.trim() || 'Proposed Frontier Activity';
+    openDrawers.clear();
+    openDrawers.add('dist-copilot-aar');
+    render();
+  });
+
+  canvas.querySelectorAll('[data-v17-adopt-aar]').forEach((btn) => {
+    btn.onclick = () => {
+      const taskTitle = btn.dataset.v17AdoptAar || '';
+      const actId = btn.dataset.actId || '';
+      if (!taskTitle || !actId) return;
+      openDrawers.clear();
+      openDrawers.add('dist-copilot-aar');
+      ensureSignedInAndSave((st) => {
+        const target = (st.activities || []).find((a) => a.id === actId);
+        if (target) {
+          target.checklist = [...(target.checklist || []), { id: `aar-${Date.now()}`, title: taskTitle, done: false }];
+        }
+      });
+      showBanner('✓ Adopted AAR improvement into event playbook checklist');
+    };
+  });
+
+  onId('v17CopyMonthlyBriefBtn', () => {
+    const brief = V700.buildWebMonthlyDistrictCommitteeBrief(appState);
+    navigator.clipboard?.writeText(brief).catch(() => {});
+    showBanner('📋 Copied Monthly District Committee Brief for Randy Harders & Mandy Hinkel ✓');
+  });
+
+  onId('v17PrintMonthlyBriefBtn', () => {
+    openDrawers.clear();
+    openDrawers.add('dist-monthly-brief');
+    const html = V700.buildWebMonthlyCommitteeBriefPrintHtml(appState);
+    const win = window.open('', '_blank');
+    if (!win) {
+      showBanner('Allow popups to print or save the 1-Page Monthly Committee Brief PDF.');
+      return;
+    }
+    win.document.open();
+    win.document.write(html);
+    win.document.close();
+    win.focus();
+    setTimeout(() => { try { win.print(); } catch (_) {} }, 350);
+  });
+
+  const credSel = document.getElementById('v17CredActSel');
+  if (credSel) {
+    credSel.onchange = () => {
+      window.__fahV17CredActId = credSel.value;
+      openDrawers.clear();
+      openDrawers.add('dist-cred-matcher');
+      render();
+    };
+  }
+
+  onId('v17SaveVanityUrlBtn', () => {
+    const raw = document.getElementById('v17VanityUrlInput')?.value.trim() || '';
+    const normalized = V700.normalizeWebVanityBaseUrl(raw, window.location.origin);
+    openDrawers.clear();
+    openDrawers.add('dist-vanity-tote-qr');
+    ensureSignedInAndSave((st) => {
+      st.vanityBaseUrl = normalized;
+    });
+    showBanner(`🏷️ Saved short QR base domain: ${normalized} ✓`);
+  });
+
+  onId('v17CopyDomainCmdBtn', () => {
+    const raw = document.getElementById('v17VanityUrlInput')?.value.trim() || appState.vanityBaseUrl || '';
+    const cmd = V700.buildWebCloudRunDomainMappingCommand(raw);
+    navigator.clipboard?.writeText(cmd).catch(() => {});
+    showBanner('📋 Copied Cloud Run .cloud.run domain-mapping command ✓');
+  });
+
+  onId('v17PrintToteQrSheetBtn', () => {
+    openDrawers.clear();
+    openDrawers.add('dist-vanity-tote-qr');
+    const html = V700.buildWebPermanentToteQrStickerSheetPrintHtml(appState, window.location.origin);
+    const win = window.open('', '_blank');
+    if (!win) {
+      showBanner('Allow popups to print the 10-Up Weatherproof Tote QR Sticker Sheet.');
+      return;
+    }
+    win.document.open();
+    win.document.write(html);
+    win.document.close();
+    win.focus();
+    setTimeout(() => { try { win.print(); } catch (_) {} }, 350);
   });
 }
 

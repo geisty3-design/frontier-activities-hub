@@ -5982,7 +5982,7 @@ export function buildWebEightUpPocketTrailPassPrintHtml(appState = {}, activity 
   const shelterLine = matchedVenue?.rainShelter ? `⛈️ Shelter: ${matchedVenue.rainShelter}` : '⛈️ Shelter: HQ Pavilion';
   const siteLines = [shelterLine, ...pins].slice(0, 4);
 
-  const baseOrigin = originUrl || 'https://frontier-activities-hub-160011858577.us-east1.run.app';
+  const baseOrigin = normalizeWebVanityBaseUrl(appState.vanityBaseUrl, originUrl || 'https://frontier-activities-hub-160011858577.us-east1.run.app');
   const boardCode = String(appState.publicEventBoard?.boardCode || '').trim();
   const qrUrl = boardCode
     ? `${baseOrigin}/?eventBoard=${encodeURIComponent(boardCode)}`
@@ -6039,5 +6039,839 @@ export function buildWebEightUpPocketTrailPassPrintHtml(appState = {}, activity 
     .pass-ftr { font-size: 8px; font-weight: 700; color: #b45309; background: #fffbeb; border-top: 1px solid #fde68a; padding: 3px 8px; }
   </style></head><body><div class="sheet">${cardsHtml}</div></body></html>`;
 }
+
+// =========================================================================
+// v17.0.0 — SMART LOCAL CHAIR CO-PILOT & NATURAL-LANGUAGE COMMAND SUITE (WEB)
+// 1. Smart Date-Conflict & 18-Month Lead-Time Detector
+// 2. Multi-Year AAR Pattern & Improvement Analyzer
+// 3. Offline Natural-Language Quick-Command Bar (Events, Gear Loans, Tasks, Receipts, #LF)
+// 4. Smart Credential-to-Station Volunteer Matcher
+// 5. 1-Tap Monthly District Committee Chair Progress Brief (Randy Harders & Mandy Hinkel)
+// 6. Custom .cloud.run Short Vanity URL Configurator & 10-Up Permanent Tote QR Sticker Sheet
+// =========================================================================
+
+export const DEFAULT_CLOUD_RUN_ORIGIN = 'https://frontier-activities-hub-160011858577.us-east1.run.app';
+
+export function normalizeWebVanityBaseUrl(rawUrl = '', fallbackOrigin = DEFAULT_CLOUD_RUN_ORIGIN) {
+  const trimmed = String(rawUrl || '').trim().replace(/\/+$/, '');
+  if (!trimmed) return String(fallbackOrigin || DEFAULT_CLOUD_RUN_ORIGIN).replace(/\/+$/, '');
+  const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  return withScheme.replace(/\/+$/, '');
+}
+
+export function buildWebCloudRunDomainMappingCommand(subdomainOrDomain = '') {
+  const clean = String(subdomainOrDomain || '')
+    .trim()
+    .replace(/^https?:\/\//i, '')
+    .replace(/\/.*$/, '')
+    .toLowerCase();
+  const fqdn = clean.endsWith('.cloud.run')
+    ? clean
+    : `${clean || 'frontier-activities-hub'}.cloud.run`;
+  return `gcloud alpha run domain-mappings create --service=frontier-activities-hub --domain=${fqdn} --project=single-complex-h3x0l --region=us-east1 --quiet`;
+}
+
+function parseIsoUtcDate(iso = '') {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || '').trim());
+  if (!m) return null;
+  const y = Number(m[1]);
+  const mo = Number(m[2]) - 1;
+  const d = Number(m[3]);
+  const dt = new Date(Date.UTC(y, mo, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo || dt.getUTCDate() !== d) return null;
+  return dt;
+}
+
+function nthWeekdayOfMonthUtc(year, monthIdx, weekday, nth) {
+  const first = new Date(Date.UTC(year, monthIdx, 1));
+  const offset = (weekday - first.getUTCDay() + 7) % 7;
+  return new Date(Date.UTC(year, monthIdx, 1 + offset + (nth - 1) * 7));
+}
+
+function lastMondayOfMayUtc(year) {
+  const may31 = new Date(Date.UTC(year, 4, 31));
+  const back = (may31.getUTCDay() - 1 + 7) % 7;
+  return new Date(Date.UTC(year, 4, 31 - back));
+}
+
+function daysBetweenUtc(a, b) {
+  return Math.round((b.getTime() - a.getTime()) / 86400000);
+}
+
+function fmtUtcIso(dt) {
+  return dt.toISOString().slice(0, 10);
+}
+
+export function isWebSecondWednesdayRoundtable(dateIso = '') {
+  const dt = parseIsoUtcDate(dateIso);
+  if (!dt) return false;
+  const secondWed = nthWeekdayOfMonthUtc(dt.getUTCFullYear(), dt.getUTCMonth(), 3, 2);
+  return dt.getTime() === secondWed.getTime();
+}
+
+export function detectWebHolidayWindow(dateIso = '') {
+  const dt = parseIsoUtcDate(dateIso);
+  if (!dt) return null;
+  const y = dt.getUTCFullYear();
+  const m = dt.getUTCMonth();
+  const d = dt.getUTCDate();
+  const memorial = lastMondayOfMayUtc(y);
+  const labor = nthWeekdayOfMonthUtc(y, 8, 1, 1);
+  const thanksgiving = nthWeekdayOfMonthUtc(y, 10, 4, 4);
+  const mothers = nthWeekdayOfMonthUtc(y, 4, 0, 2);
+  const fathers = nthWeekdayOfMonthUtc(y, 5, 0, 3);
+
+  if (m === 0 && (d === 1 || d === 2)) return "New Year's Holiday Window";
+  if (daysBetweenUtc(memorial, dt) >= -2 && daysBetweenUtc(memorial, dt) <= 0) return `Memorial Day Weekend (${fmtUtcIso(memorial)})`;
+  if (m === 6 && d >= 3 && d <= 5) return 'Independence Day (July 4th) Window';
+  if (daysBetweenUtc(labor, dt) >= -2 && daysBetweenUtc(labor, dt) <= 0) return `Labor Day Weekend (${fmtUtcIso(labor)})`;
+  if (daysBetweenUtc(thanksgiving, dt) >= -1 && daysBetweenUtc(thanksgiving, dt) <= 3) return `Thanksgiving Family Travel Window (${fmtUtcIso(thanksgiving)})`;
+  if (m === 11 && d >= 23) return 'Winter Holiday / Christmas Week';
+  if (dt.getTime() === mothers.getTime()) return `Mother's Day Sunday (${fmtUtcIso(mothers)})`;
+  if (dt.getTime() === fathers.getTime()) return `Father's Day Sunday (${fmtUtcIso(fathers)})`;
+  return null;
+}
+
+export function analyzeWebDateConflicts(
+  appState = {},
+  proposedDateStr = '',
+  proposedTitle = 'Proposed Activity',
+  opts = {}
+) {
+  const dt = parseIsoUtcDate(proposedDateStr);
+  if (!dt) return [];
+  const todayDt = parseIsoUtcDate(opts.todayIso) || parseIsoUtcDate(new Date().toISOString().slice(0, 10));
+  const excludeId = opts.excludeActivityId || '';
+  const isDayCamp = Boolean(opts.isDayCampTrack);
+  const lockStatus = opts.dateLockStatus || 'NEEDS_DATE';
+  const findings = [];
+
+  if (isWebSecondWednesdayRoundtable(proposedDateStr)) {
+    findings.push({
+      activityId: excludeId,
+      activityTitle: proposedTitle,
+      targetDate: proposedDateStr,
+      severity: 'bad',
+      conflictKind: 'ROUNDTABLE',
+      headline: `Collides with 2nd-Wednesday Frontier Roundtable (${proposedDateStr})`,
+      recommendation: 'Keep 2nd Wednesdays clear for District Roundtable; shift activity to Saturday/Sunday.',
+    });
+  }
+
+  const holiday = detectWebHolidayWindow(proposedDateStr);
+  if (holiday) {
+    findings.push({
+      activityId: excludeId,
+      activityTitle: proposedTitle,
+      targetDate: proposedDateStr,
+      severity: 'warn',
+      conflictKind: 'HOLIDAY',
+      headline: `Falls on ${holiday}`,
+      recommendation: 'Expect lower Pack/Troop turnout; consider shifting ±1 week before submitting to Council.',
+    });
+  }
+
+  (appState.activities || [])
+    .filter((a) => a && a.id !== excludeId && a.targetDate)
+    .forEach((other) => {
+      const oDt = parseIsoUtcDate(other.targetDate);
+      if (!oDt) return;
+      const gap = Math.abs(daysBetweenUtc(dt, oDt));
+      if (gap === 0) {
+        findings.push({
+          activityId: excludeId,
+          activityTitle: proposedTitle,
+          targetDate: proposedDateStr,
+          severity: 'bad',
+          conflictKind: 'EVENT_COLLISION',
+          headline: `Exact same date as "${other.title}" (${other.targetDate})`,
+          recommendation: 'Separate district events by at least 2 weeks so Support Team volunteers & trailers are not split.',
+        });
+      } else if (gap <= 6) {
+        findings.push({
+          activityId: excludeId,
+          activityTitle: proposedTitle,
+          targetDate: proposedDateStr,
+          severity: 'warn',
+          conflictKind: 'EVENT_COLLISION',
+          headline: `Only ${gap}d apart from "${other.title}" (${other.targetDate})`,
+          recommendation: 'Back-to-back district weekends strain Support Team volunteers and equipment totes.',
+        });
+      }
+    });
+
+  const daysOut = daysBetweenUtc(todayDt, dt);
+  if (!isDayCamp && lockStatus !== 'COUNCIL_LOCKED' && daysOut >= 0 && daysOut < 540) {
+    const monthsOut = Math.floor(daysOut / 30);
+    findings.push({
+      activityId: excludeId,
+      activityTitle: proposedTitle,
+      targetDate: proposedDateStr,
+      severity: lockStatus === 'PROPOSED_TO_COUNCIL' ? 'warn' : 'bad',
+      conflictKind: 'INSIDE_18M_UNLOCKED',
+      headline: `Inside Council 18-Month Window (${monthsOut}m / ${daysOut}d out • ${lockStatus})`,
+      recommendation: 'Submit immediately to DE Abby Rose Wertman (ext. 1233) & Council Activities Committee for date lock.',
+    });
+  }
+  return findings;
+}
+
+export function scanAllWebDateConflicts(appState = {}, todayIso = '') {
+  const seenPairs = new Set();
+  return [...(appState.activities || [])]
+    .filter((a) => a && a.targetDate)
+    .sort((a, b) => String(a.targetDate).localeCompare(String(b.targetDate)))
+    .flatMap((act) =>
+      analyzeWebDateConflicts(appState, act.targetDate, act.title, {
+        excludeActivityId: act.id,
+        isDayCampTrack: act.track === 'DAY_CAMP',
+        dateLockStatus: act.dateLockStatus || 'NEEDS_DATE',
+        todayIso,
+      }).filter((f) => {
+        if (f.conflictKind === 'EVENT_COLLISION') {
+          const k = [act.title, f.headline].sort().join('|');
+          if (seenPairs.has(k)) return false;
+          seenPairs.add(k);
+        }
+        return true;
+      })
+    );
+}
+
+const WEB_AAR_BUCKETS = [
+  {
+    key: 'HYDRATION_FOOD',
+    label: '💧 Water, Hydration & Hospitality',
+    keywords: ['water', 'igloo', 'hydration', 'coffee', 'food', 'lunch', 'snack', 'allergy', 'cup'],
+    suggestedChecklistTask: 'Stage extra 5-gal potable water igloos & verify allergy-safe hospitality count (-7d)',
+  },
+  {
+    key: 'PARKING_TRAFFIC',
+    label: '🚗 Parking, Trailers & Drop-Off Flow',
+    keywords: ['park', 'parking', 'traffic', 'lot', 'trailer', 'drop-off', 'dropoff', 'cones', 'overflow'],
+    suggestedChecklistTask: 'Assign 2 OA/adult parking marshals in high-vis vests & post overflow trailer signage (-7d)',
+  },
+  {
+    key: 'CHECKIN_GATE',
+    label: '⛺ Gate Check-In, Scale & Queue Speed',
+    keywords: ['check-in', 'checkin', 'line', 'queue', 'wait', 'scale', 'weigh', 'registration', 'walk-in'],
+    suggestedChecklistTask: 'Open express pre-registered unit lane + dedicated 5.00 oz inspection/re-weigh pit table',
+  },
+  {
+    key: 'TIMING_ROTATIONS',
+    label: '🔔 Station Rotation Timing & Bottlenecks',
+    keywords: ['time', 'timing', 'late', 'long', 'short', 'rotation', 'period', 'bottleneck', 'rush', 'delay'],
+    suggestedChecklistTask: 'Add 5-minute travel buffer between station rotation blocks & enable 2-min period warning bell',
+  },
+  {
+    key: 'RESTROOMS_FACILITY',
+    label: '🚻 Restrooms, Shelter & Venue Signage',
+    keywords: ['restroom', 'latrine', 'porta', 'bathroom', 'sign', 'signage', 'map', 'trash', 'shade', 'cold'],
+    suggestedChecklistTask: 'Verify restroom/latrine capacity & post weatherproof directional QR placards at trail forks',
+  },
+  {
+    key: 'COMMS_AUDIO',
+    label: '📻 PA Sound, Radio Comms & Scoring',
+    keywords: ['radio', 'channel', 'hear', 'speaker', 'pa', 'bullhorn', 'score', 'rubric', 'judge'],
+    suggestedChecklistTask: 'Run 7:45 AM FRS radio check (Ch 1–4) & test Bluetooth PA speaker volume before Opening Flags',
+  },
+  {
+    key: 'PATCHES_AWARDS',
+    label: '🎖️ Patches, Ribbons & Closing Ceremony',
+    keywords: ['patch', 'patches', 'ribbon', 'trophy', 'award', 'closing', 'certificate', 'streamer'],
+    suggestedChecklistTask: 'Pre-bag unit closing patches by registered headcount for instant LNT check-out handoff',
+  },
+];
+
+export function analyzeWebMultiYearAarPatterns(appState = {}, trackFilter = '') {
+  const acts = (appState.activities || []).filter((a) => !trackFilter || a.track === trackFilter);
+  const fixLines = [];
+  const keepLines = [];
+  let analyzedEventCount = 0;
+
+  acts.forEach((act) => {
+    const fixes = String(act.aarFix || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+    const keeps = String(act.aarKeep || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+    if (fixes.length || keeps.length) analyzedEventCount += 1;
+    fixes.forEach((ln) => fixLines.push(`${act.title} (${act.cycleYear}): ${ln}`));
+    keeps.forEach((ln) => keepLines.push(`${act.title} (${act.cycleYear}): ${ln}`));
+  });
+
+  const unitAars = (appState.unitBoardSubmissions || []).filter((s) => s.submissionType === 'UNIT_AAR');
+  unitAars.forEach((sub) => {
+    const f = String(sub.aarFix || '').trim();
+    if (f && !fixLines.some((x) => x.toLowerCase().includes(f.toLowerCase()))) {
+      fixLines.push(`${sub.unitLabel}: ${f}`);
+    }
+    const k = String(sub.aarKeep || '').trim();
+    if (k && !keepLines.some((x) => x.toLowerCase().includes(k.toLowerCase()))) {
+      keepLines.push(`${sub.unitLabel} (${sub.ratingStars || 5}★): ${k}`);
+    }
+  });
+
+  const avgStars = unitAars.length
+    ? unitAars.reduce((acc, s) => acc + Math.min(5, Math.max(1, Number(s.ratingStars) || 5)), 0) / unitAars.length
+    : 0;
+
+  let topThemes = WEB_AAR_BUCKETS.map((b) => {
+    const matched = fixLines.filter((ln) => {
+      const low = ln.toLowerCase();
+      return b.keywords.some((kw) => low.includes(kw));
+    });
+    if (!matched.length) return null;
+    return {
+      themeKey: b.key,
+      themeLabel: b.label,
+      mentionCount: matched.length,
+      sampleFixes: matched.slice(0, 3),
+      suggestedChecklistTask: b.suggestedChecklistTask,
+    };
+  }).filter(Boolean).sort((a, b) => b.mentionCount - a.mentionCount);
+
+  if (!topThemes.length && fixLines.length) {
+    topThemes = [{
+      themeKey: 'GENERAL_FIX',
+      themeLabel: '🛠️ Recorded Event-Day Improvement Notes',
+      mentionCount: fixLines.length,
+      sampleFixes: fixLines.slice(0, 4),
+      suggestedChecklistTask: `Review prior AAR notes: ${fixLines[0].slice(0, 72)}`,
+    }];
+  }
+
+  return {
+    analyzedEventCount,
+    totalSurveyCount: unitAars.length,
+    averageStarRating: avgStars,
+    topThemes,
+    recentKeepHighlights: keepLines.slice(0, 4),
+  };
+}
+
+const WEB_MONTH_MAP = {
+  jan: 1, january: 1,
+  feb: 2, february: 2,
+  mar: 3, march: 3,
+  apr: 4, april: 4,
+  may: 5,
+  jun: 6, june: 6,
+  jul: 7, july: 7,
+  aug: 8, august: 8,
+  sep: 9, sept: 9, september: 9,
+  oct: 10, october: 10,
+  nov: 11, november: 11,
+  dec: 12, december: 12,
+};
+
+export function parseWebNaturalDate(text = '', defaultYear = 2027, todayIso = '') {
+  const isoMatch = /\b(20\d{2})-(\d{2})-(\d{2})\b/.exec(text);
+  if (isoMatch) return isoMatch[0];
+  const monthNames = Object.keys(WEB_MONTH_MAP).sort((a, b) => b.length - a.length).join('|');
+  const rx = new RegExp(`\\b(${monthNames})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s+(20\\d{2}))?\\b`, 'i');
+  const m = rx.exec(text);
+  if (!m) return '';
+  const monthNum = WEB_MONTH_MAP[m[1].toLowerCase()];
+  const dayNum = Number(m[2]);
+  if (!monthNum || !dayNum || dayNum > 31) return '';
+  const todayDt = parseIsoUtcDate(todayIso) || parseIsoUtcDate(new Date().toISOString().slice(0, 10));
+  let yr = m[3] ? Number(m[3]) : Number(defaultYear) || todayDt.getUTCFullYear();
+  if (!m[3]) {
+    const cand = new Date(Date.UTC(yr, monthNum - 1, dayNum));
+    if (daysBetweenUtc(todayDt, cand) < -30) yr += 1;
+  }
+  const mm = String(monthNum).padStart(2, '0');
+  const dd = String(dayNum).padStart(2, '0');
+  const fullIso = `${yr}-${mm}-${dd}`;
+  return parseIsoUtcDate(fullIso) ? fullIso : '';
+}
+
+export function executeWebNaturalLanguageCommand(
+  st = {},
+  rawInput = '',
+  todayIso = new Date().toISOString().slice(0, 10)
+) {
+  const text = String(rawInput || '').trim();
+  if (!text) {
+    return { recognized: false, intentKind: 'EMPTY', summaryMessage: 'Type or speak a command first.' };
+  }
+  const lower = text.toLowerCase();
+  const nowMs = Date.now();
+  const defYr = Number(st.selectedCycleYear) || Number(todayIso.slice(0, 4)) || 2027;
+
+  // A. Parking Status
+  if (/^(parking|set parking|lot)\s+/i.test(text)) {
+    const nextCode = lower.includes('overflow')
+      ? 'OVERFLOW_FIELD_ACTIVE'
+      : (lower.includes('15') || lower.includes('drop') || lower.includes('full'))
+        ? 'DROP_OFF_15M_ONLY'
+        : 'MAIN_LOT_OPEN';
+    st.parkingTraffic = {
+      ...(st.parkingTraffic || {}),
+      status: nextCode,
+      updatedAtLabel: new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
+    };
+    return {
+      recognized: true,
+      intentKind: 'PARKING_STATUS',
+      summaryMessage: `🚗 Parking Ticker → ${formatWebParkingShortBadge(nextCode)}`,
+    };
+  }
+
+  // B. Gear Loan Sign-Out
+  const loanMatch = /^(?:sign\s*out|loan|checkout|check\s*out|lend)\s+(.+?)\s+to\s+((?:pack|troop|crew)\s*#?\s*\d+[A-Za-z0-9\s-]*?)(?:\s+(?:due|until|by)\s+(.+))?$/i.exec(text);
+  if (loanMatch) {
+    const gearName = loanMatch[1].trim();
+    const borrowerUnit = loanMatch[2].trim().replace(/\s+/g, ' ');
+    const dueRaw = (loanMatch[3] || '').trim();
+    const fallbackDueDt = parseIsoUtcDate(todayIso) || new Date();
+    const fallbackDue = new Date(fallbackDueDt.getTime() + 14 * 86400000).toISOString().slice(0, 10);
+    const dueBackDate = parseWebNaturalDate(dueRaw, defYr, todayIso) || fallbackDue;
+    st.gearLoans = [
+      {
+        id: `loan-${nowMs}`,
+        gearName,
+        borrowerUnit,
+        checkoutDate: todayIso,
+        dueBackDate,
+        returnedDate: '',
+        conditionNotes: 'Logged via Chair Quick-Command Bar',
+      },
+      ...(st.gearLoans || []),
+    ];
+    return {
+      recognized: true,
+      intentKind: 'GEAR_LOAN',
+      summaryMessage: `🧰 Signed out "${gearName}" to ${borrowerUnit} (Due ${dueBackDate}) ✓`,
+    };
+  }
+
+  // C. Expense / Receipt
+  const expMatch = /^(?:log|add|record)\s+(?:receipt|expense|spend|purchase)\s+\$?(\d+(?:\.\d{1,2})?)\s+(?:at|from|to)?\s*([^\n]+?)(?:\s+for\s+(.+))?$/i.exec(text);
+  if (expMatch) {
+    const amount = Number(expMatch[1]) || 0;
+    const payee = (expMatch[2] || '').trim() || 'Beaver Scout Shop';
+    const description = (expMatch[3] || '').trim() || 'Event Supplies';
+    const actId = st.publicEventBoard?.focusedActivityId || (st.activities || []).find((a) => a.cycleYear === defYr)?.id || '';
+    st.expenseLedger = [
+      {
+        id: `exp-${nowMs}`,
+        activityId: actId,
+        date: todayIso,
+        category: 'Program Supplies',
+        description,
+        payee,
+        amount,
+      },
+      ...(st.expenseLedger || []),
+    ];
+    return {
+      recognized: true,
+      intentKind: 'EXPENSE_RECEIPT',
+      summaryMessage: `🧾 Logged receipt $${amount.toFixed(2)} at ${payee} (${description}) ✓`,
+    };
+  }
+
+  // D. Lost & Found
+  if (/^(lost|found)\s+/i.test(text)) {
+    const item = postWebVoiceLostAndFound(st, text, '', 'HQ Check-In Canopy');
+    if (item) {
+      return {
+        recognized: true,
+        intentKind: 'LOST_AND_FOUND',
+        summaryMessage: `🎒 Posted #${item.itemCode}: ${item.description} (${item.foundAtZone}) ✓`,
+      };
+    }
+  }
+
+  // E. Checklist / Committee Task
+  const taskMatch = /^(?:add|create|new)\s+(?:task|todo|checklist)\s+(.+?)(?:\s+(?:to|for|on)\s+(.+))?$/i.exec(text);
+  if (taskMatch) {
+    const taskTitle = taskMatch[1].trim();
+    const evHint = (taskMatch[2] || '').trim().toLowerCase();
+    const acts = Array.isArray(st.activities) ? st.activities : [];
+    const targetAct = evHint
+      ? acts.find((a) => String(a.title || '').toLowerCase().includes(evHint))
+      : (acts.find((a) => a.id === st.publicEventBoard?.focusedActivityId) || acts.find((a) => a.cycleYear === defYr));
+    if (targetAct) {
+      targetAct.checklist = [...(targetAct.checklist || []), { id: `task-${nowMs}`, title: taskTitle, done: false }];
+      return {
+        recognized: true,
+        intentKind: 'PLAYBOOK_TASK',
+        summaryMessage: `✓ Added task "${taskTitle}" to ${targetAct.title}`,
+      };
+    }
+    st.actionItems = [
+      {
+        id: `act-item-${nowMs}`,
+        title: taskTitle,
+        ownerLabel: st.profile?.name || 'Activities Chair',
+        dueDate: todayIso,
+        done: false,
+      },
+      ...(st.actionItems || []),
+    ];
+    return {
+      recognized: true,
+      intentKind: 'COMMITTEE_TASK',
+      summaryMessage: `✓ Added committee action item "${taskTitle}"`,
+    };
+  }
+
+  // F. Add Event ("Add Cub Fall Fest Oct 16 at HMSR")
+  const addEvMatch = /^(?:add|create|schedule|plan|new)\s+(?:event\s+)?(.+)$/i.exec(text);
+  if (addEvMatch) {
+    let body = addEvMatch[1].trim();
+    const isoDate = parseWebNaturalDate(body, defYr, todayIso);
+    let venue = '';
+    const vMatch = /\s+(?:at|@)\s+([A-Za-z0-9'&\-\s.]{2,50})$/i.exec(body);
+    if (vMatch) {
+      venue = vMatch[1].trim();
+      body = body.slice(0, vMatch.index).trim();
+    }
+    const monthNames = Object.keys(WEB_MONTH_MAP).sort((a, b) => b.length - a.length).join('|');
+    const cleanTitle = body
+      .replace(/\b20\d{2}-\d{2}-\d{2}\b/g, '')
+      .replace(new RegExp(`\\b(?:on\\s+)?(?:${monthNames})\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?(?:,?\\s+20\\d{2})?\\b`, 'ig'), '')
+      .replace(/\s+on\s*$/i, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (cleanTitle.length >= 3) {
+      const tl = cleanTitle.toLowerCase();
+      const track = (tl.includes('day camp') || tl.includes('twilight'))
+        ? 'DAY_CAMP'
+        : (tl.includes('bsa') || tl.includes('troop') || tl.includes('klondike') || tl.includes('first aid') || tl.includes('camporee'))
+          ? 'SCOUTS_BSA'
+          : 'CUB_SCOUTS';
+      const cycleYear = Number(isoDate.slice(0, 4)) || defYr;
+      const monthNum = Number(isoDate.slice(5, 7)) || 10;
+      const seasonLabel = [12, 1, 2].includes(monthNum)
+        ? 'Winter'
+        : monthNum <= 5
+          ? 'Spring'
+          : monthNum <= 8
+            ? 'Summer'
+            : 'Fall';
+      const created = {
+        id: `act-nl-${nowMs}`,
+        title: cleanTitle,
+        track,
+        categoryKey: tl.includes('derby') ? 'PINEWOOD_DERBY' : tl.includes('first aid') ? 'FIRST_AID_MEET' : 'CUSTOM',
+        cycleYear,
+        seasonLabel,
+        targetDate: isoDate,
+        venue,
+        dateLockStatus: track === 'DAY_CAMP' ? 'DAY_CAMP_COUNCIL' : 'NEEDS_DATE',
+        isOvernightEvent: tl.includes('camporee') || tl.includes('overnight') || tl.includes('klondike'),
+        checklist: [],
+        runOfShow: [],
+        unitParticipation: {},
+      };
+      st.selectedCycleYear = cycleYear;
+      st.activities = [...(st.activities || []), created];
+      return {
+        recognized: true,
+        intentKind: 'ADD_EVENT',
+        summaryMessage: `📅 Added "${created.title}" (${track}${isoDate ? ` • ${isoDate}` : ''}${venue ? ` @ ${venue}` : ''}) ✓`,
+      };
+    }
+  }
+
+  return {
+    recognized: false,
+    intentKind: 'UNRECOGNIZED',
+    summaryMessage: 'Try: "Add Cub Fall Fest Oct 16 at HMSR", "Sign out 5oz scale to Pack 412 due March 20", "Add task Order patches", or "Log receipt $48.50 at Scout Shop for ribbons".',
+  };
+}
+
+const WEB_CRED_TAG_LABELS = {
+  YPT: 'YPT Current',
+  HAZ_WX: 'Hazardous Weather',
+  BALOO: 'BALOO (Cub Outdoor)',
+  IOLS: 'IOLS (Scouts BSA Outdoor)',
+  EMT_WFA: 'EMT / RN / WFA Health Officer',
+  RANGEMASTER: 'Certified Rangemaster',
+  STCA_5YR: '5-Yr Short-Term Camp Admin (STCA)',
+};
+
+export function matchWebCredentialsToStations(
+  appState = {},
+  activity = null,
+  todayIso = new Date().toISOString().slice(0, 10)
+) {
+  const refIso = (activity?.targetDate && parseIsoUtcDate(activity.targetDate))
+    ? activity.targetDate
+    : todayIso;
+
+  const findMatchingAdults = (tag) => {
+    const valid = [];
+    const expiring = [];
+    (appState.teamMembers || []).forEach((m) => {
+      const tags = Array.isArray(m.credentialTags) ? m.credentialTags : [];
+      const hasTag = tags.includes(tag) || (tag === 'YPT' && Boolean(m.yptExpirationDate));
+      if (!hasTag) return;
+      const yptExp = m.yptExpirationDate && m.yptExpirationDate < refIso;
+      const specExp = tag !== 'YPT' && m.specialtyCertExpirationDate && m.specialtyCertExpirationDate < refIso;
+      if (yptExp || specExp) {
+        expiring.push(`${m.name} (renew before ${refIso})`);
+      } else {
+        valid.push(`${m.name}${m.roleTitle ? ` • ${m.roleTitle}` : ''}`);
+      }
+    });
+    return { valid, expiring };
+  };
+
+  const reqs = [
+    ['Two-Deep Registered Adult Supervision (All Stations)', 'YPT'],
+    ['Event Health Officer & First-Aid HQ (Ch 3 Medical)', 'EMT_WFA'],
+    ['Outdoor Weather & GTSS Safety Officer', 'HAZ_WX'],
+  ];
+  const tl = `${activity?.title || ''} ${activity?.categoryKey || ''}`.toLowerCase();
+  const hasRangeShift = (appState.volunteerShiftBoard?.shifts || []).some((sh) => {
+    const s = `${sh.roleTitle || ''} ${sh.stationLabel || ''}`.toLowerCase();
+    return (s.includes('range') || s.includes('archery') || s.includes('bb') || s.includes('sling')) &&
+      (Number(sh.filledCount) || 0) < (Number(sh.neededCount) || 1);
+  });
+  if (hasRangeShift || activity?.track === 'DAY_CAMP' || tl.includes('range') || tl.includes('fall')) {
+    reqs.push(['Archery / BB / Slingshot Range Safety', 'RANGEMASTER']);
+  }
+  if (activity?.track === 'CUB_SCOUTS' && (activity.isOvernightEvent || tl.includes('camp') || tl.includes('outdoor') || tl.includes('fall'))) {
+    reqs.push(['Cub Scout Outdoor / Overnight Program Lead', 'BALOO']);
+  }
+  if (activity?.track === 'SCOUTS_BSA') {
+    reqs.push(['Scouts BSA Outdoor Trail / Field Skills Lead', 'IOLS']);
+  }
+  if (activity?.isOvernightEvent || tl.includes('camporee') || tl.includes('klondike')) {
+    reqs.push(['Overnight Short-Term Camp Administrator (NCAP)', 'STCA_5YR']);
+  }
+
+  return reqs.map(([stationOrRoleLabel, requiredTag]) => {
+    const { valid, expiring } = findMatchingAdults(requiredTag);
+    const isCovered = valid.length > 0;
+    let recommendation = '';
+    if (isCovered) {
+      recommendation = `Recommended: ${valid.slice(0, 3).join(', ')}`;
+    } else if (expiring.length) {
+      recommendation = `Renewal needed before ${refIso}: ${expiring.join(', ')}`;
+    } else if (requiredTag === 'STCA_5YR') {
+      recommendation = 'Coordinate 5-Yr STCA coverage with Camping Chair Rudolph Clay Mayrhofer or Cole Mitchell (ext. 1218).';
+    } else if (requiredTag === 'RANGEMASTER') {
+      recommendation = 'Request certified Rangemaster via Training Chair Andrew Clifford Heizmann or Outdoor Program (ext. 1225).';
+    } else if (requiredTag === 'EMT_WFA') {
+      recommendation = 'Recruit EMT / RN / WFA Health Officer via Volunteer Shift QR Board before -7d SAFE gate.';
+    } else {
+      recommendation = `Tag qualified Support Team adults with ${WEB_CRED_TAG_LABELS[requiredTag] || requiredTag} in your Team roster.`;
+    }
+    return {
+      stationOrRoleLabel,
+      requiredTag,
+      requiredTagLabel: WEB_CRED_TAG_LABELS[requiredTag] || requiredTag,
+      isCovered,
+      matchedVolunteers: valid,
+      expiringWarningVolunteers: expiring,
+      recommendation,
+    };
+  });
+}
+
+export function buildWebMonthlyDistrictCommitteeBrief(
+  appState = {},
+  todayIso = new Date().toISOString().slice(0, 10)
+) {
+  const yr = Number(appState.selectedCycleYear) || 2027;
+  const yrActs = [...(appState.activities || [])]
+    .filter((a) => Number(a.cycleYear) === yr)
+    .sort((a, b) => String(a.targetDate || '9999').localeCompare(String(b.targetDate || '9999')));
+  const districtActs = yrActs.filter((a) => a.track !== 'DAY_CAMP');
+  const lockedCount = districtActs.filter((a) => a.dateLockStatus === 'COUNCIL_LOCKED').length;
+  const proposedCount = districtActs.filter((a) => a.dateLockStatus === 'PROPOSED_TO_COUNCIL').length;
+
+  const units = appState.frontierUnits || [];
+  const totalRegUnits = units.filter((u) =>
+    yrActs.some((a) => ['REGISTERED', 'CHECKED_IN'].includes((a.unitParticipation || {})[u.id]))
+  ).length;
+  const totalYouth = yrActs.reduce((acc, a) => acc + (Number(a.checkedInYouth) || 0), 0);
+  const totalAdults = yrActs.reduce((acc, a) => acc + (Number(a.checkedInAdults) || 0), 0);
+
+  const team = appState.teamMembers || [];
+  const confirmedVols = team.filter((m) => m.stage === 'CONFIRMED' || m.stage === 'APPOINTED').length;
+  const totalVolHours = team.reduce((acc, m) => acc + (Number(m.serviceHours) || 0), 0);
+  const needsAppoint = team.filter((m) => m.stage === 'CONFIRMED').length;
+
+  const todayDt = parseIsoUtcDate(todayIso) || new Date();
+  const cutoff30d = new Date(todayDt.getTime() - 30 * 86400000).toISOString().slice(0, 10);
+  const recentOutreach = (appState.unitOutreachLogs || []).filter((x) => String(x.loggedDate || '') >= cutoff30d).length;
+  const expenses = appState.expenseLedger || [];
+  const recentExpenses = expenses.filter((x) => String(x.date || '') >= cutoff30d).length;
+  const totalExpenses = expenses.reduce((acc, x) => acc + (Number(x.amount) || 0), 0);
+  const totalDeposits = (appState.gateDeposits || []).reduce((acc, d) => {
+    const checksSum = (d.checks || []).reduce((s, c) => s + (Number(c.amount) || 0), 0);
+    return acc + (Number(d.prepaidBlackPugAmount) || 0) +
+      (Number(d.cashBills20) || 0) * 20 +
+      (Number(d.cashBills10) || 0) * 10 +
+      (Number(d.cashBills5) || 0) * 5 +
+      (Number(d.cashBills1) || 0) +
+      (Number(d.cashCoinsTotal) || 0) +
+      checksSum;
+  }, 0);
+  const activeLoans = (appState.gearLoans || []).filter((l) => !l.returnedDate).length;
+  const conflicts = scanAllWebDateConflicts(appState, todayIso);
+
+  const lines = [
+    'FRONTIER DISTRICT COMMITTEE • MONTHLY ACTIVITIES PROGRESS BRIEF',
+    'Hawk Mountain Council • Beaver Family Service Center (610) 926-3406',
+    'To: Randy Michael Harders (District Chair) & Mandy Diana Hinkel (District Vice-Chair)',
+    'CC: Abby Rose Wertman (Frontier DE, ext. 1233) • Andrew Rimby (District Commissioner)',
+    `From: ${appState.profile?.name || 'Chad D. Geist'} (${appState.profile?.roleTitle || 'Frontier District Activities Chair'}) • Date: ${todayIso}`,
+    '────────────────────────────────────────────────────────',
+    '',
+    `1. 18-MONTH CALENDAR & DATE-LOCK PULSE (${yr} Cycle)`,
+    `• Council-Locked District Dates: ${lockedCount}/${districtActs.length} locked (${proposedCount} awaiting Council vote)`,
+  ];
+  if (!yrActs.length) {
+    lines.push(`• No ${yr} events entered yet — ready to sync from Google Calendar.`);
+  } else {
+    yrActs.forEach((act) => {
+      const regU = Object.values(act.unitParticipation || {}).filter((st) => st === 'REGISTERED' || st === 'CHECKED_IN').length;
+      const chk = act.checklist || [];
+      const done = chk.filter((t) => t.done).length;
+      lines.push(`• ${act.title} (${act.targetDate || 'Date TBD'} @ ${act.venue || 'Venue TBD'}): ${act.dateLockStatus || 'NEEDS_DATE'} • ${regU} unit(s) • ${done}/${chk.length} tasks`);
+    });
+  }
+  if (conflicts.length) {
+    lines.push(`• Co-Pilot Calendar Alerts (${conflicts.length}): ${conflicts.slice(0, 2).map((c) => `${c.activityTitle}: ${c.headline}`).join(' | ')}`);
+  }
+
+  lines.push(
+    '',
+    '2. UNIT ENGAGEMENT, OUTREACH & TURNOUT (LAST 30 DAYS)',
+    `• Active Frontier Units Registered/Attended (${yr}): ${totalRegUnits}/${units.length} unit(s)`,
+    `• Recorded Gate Attendance (${yr} YTD): ${totalYouth} Youth + ${totalAdults} Adult Leaders`,
+    `• Personal Unit Outreach Touchpoints (Last 30d): ${recentOutreach} touchpoint(s) logged`,
+    '',
+    '3. AD-HOC ACTIVITIES SUPPORT TEAM & CREDENTIAL READINESS',
+    `• Confirmed / Appointed Support Team Adults: ${confirmedVols} (${team.length} total in roster • ${totalVolHours}h service logged)`
+  );
+  if (needsAppoint > 0) {
+    lines.push(`• Nominating Committee Item: ${needsAppoint} confirmed Support Team adult(s) ready for annual appointment`);
+  }
+  lines.push(
+    '',
+    '4. NO-DEFICIT FISCAL & EQUIPMENT STEWARDSHIP',
+    `• Logged Revenue / Gate Deposits: $${totalDeposits.toFixed(2)} • Logged Receipts: $${totalExpenses.toFixed(2)} (${recentExpenses} receipt(s) in last 30d)`,
+    `• District Equipment Totes: ${(appState.gearTotes || []).length} tote(s) tracked • ${activeLoans} active unit gear loan(s)`
+  );
+  return lines.join('\n');
+}
+
+export function buildWebMonthlyCommitteeBriefPrintHtml(
+  appState = {},
+  todayIso = new Date().toISOString().slice(0, 10)
+) {
+  const brief = buildWebMonthlyDistrictCommitteeBrief(appState, todayIso);
+  return `<!doctype html><html><head><meta charset="utf-8"/><title>Frontier District Monthly Committee Brief — ${escapeWave2Html(todayIso)}</title>
+  <style>
+    @page { size: letter portrait; margin: 0.45in; }
+    body { font-family: system-ui, -apple-system, sans-serif; color: #0f172a; margin: 0; background: #fff; }
+    .hdr { background: #0c222a; color: #fff; padding: 16px 20px; border-radius: 10px; border-bottom: 4px solid #d97706; margin-bottom: 16px; }
+    .hdr h1 { font-size: 16px; margin: 0 0 4px; }
+    .hdr p { font-size: 11px; margin: 2px 0; color: #bfe8da; }
+    pre { white-space: pre-wrap; font-family: ui-sans-serif, system-ui, sans-serif; font-size: 12px; line-height: 1.5; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 16px; }
+  </style></head><body>
+    <div class="hdr">
+      <h1>FRONTIER DISTRICT COMMITTEE • MONTHLY ACTIVITIES PROGRESS BRIEF</h1>
+      <p>To: Randy Michael Harders (District Chair) &amp; Mandy Diana Hinkel (District Vice-Chair) • CC: DE Abby Rose Wertman (ext. 1233)</p>
+      <p>Prepared by ${escapeWave2Html(appState.profile?.name || 'Chad D. Geist')} • ${escapeWave2Html(todayIso)}</p>
+    </div>
+    <pre>${escapeWave2Html(brief)}</pre>
+  </body></html>`;
+}
+
+export function buildWebPermanentToteQrStickerSheetPrintHtml(
+  appState = {},
+  fallbackOrigin = DEFAULT_CLOUD_RUN_ORIGIN
+) {
+  const baseUrl = normalizeWebVanityBaseUrl(appState.vanityBaseUrl, fallbackOrigin);
+  const stickers = [];
+
+  const boardCode = String(appState.publicEventBoard?.boardCode || '').trim();
+  if (boardCode) {
+    stickers.push({
+      codeLabel: `BOARD • ${boardCode}`,
+      title: 'Unit Leader Live Event Board',
+      subtitle: 'Standings, Rotations, Parking & LNT',
+      qrPayload: `${baseUrl}/?eventBoard=${encodeURIComponent(boardCode)}`,
+      nfcPayload: `frontieractivities://board/${boardCode}`,
+    });
+  }
+  const vCode = String(appState.volunteerShiftBoard?.boardCode || '').trim();
+  if (vCode) {
+    stickers.push({
+      codeLabel: `SHIFTS • ${vCode}`,
+      title: '2-Hr Volunteer Shift Clipboard',
+      subtitle: 'Scan to Claim Event-Day Station Shift',
+      qrPayload: `${baseUrl}/?volunteerBoard=${encodeURIComponent(vCode)}`,
+      nfcPayload: `${baseUrl}/?volunteerBoard=${encodeURIComponent(vCode)}`,
+    });
+  }
+  (appState.gearTotes || []).forEach((tote, idx) => {
+    const toteCode = `TOTE-${String(idx + 1).padStart(2, '0')}`;
+    stickers.push({
+      codeLabel: `${toteCode} • ${String(tote.category || 'GEAR').toUpperCase()}`,
+      title: tote.label || tote.title || toteCode,
+      subtitle: `Loc: ${tote.holderOrLocation || 'District Trailer'} • ${tote.status || 'Ready'}`,
+      qrPayload: `${baseUrl}/?tote=${encodeURIComponent(tote.id || toteCode)}`,
+      nfcPayload: `frontieractivities://tote/${tote.id || toteCode}`,
+    });
+  });
+  if (!stickers.length) {
+    stickers.push({
+      codeLabel: 'FRONTIER HQ',
+      title: 'Frontier District Activities Hub',
+      subtitle: 'Beaver Service Center • (610) 926-3406',
+      qrPayload: baseUrl,
+      nfcPayload: baseUrl,
+    });
+  }
+
+  const labelsHtml = stickers.slice(0, 10).map((s) => `
+    <div class="lbl">
+      <div class="lbl-bar">FRONTIER DISTRICT • ${escapeWave2Html(s.codeLabel.slice(0, 28))}</div>
+      <div class="lbl-body">
+        <div class="lbl-txt">
+          <div class="lbl-title">${escapeWave2Html(s.title.slice(0, 30))}</div>
+          <div class="lbl-sub">${escapeWave2Html(s.subtitle.slice(0, 38))}</div>
+          <div class="lbl-sub">Return: Beaver Ctr (610) 926-3406</div>
+          <div class="lbl-nfc">NFC: ${escapeWave2Html(s.nfcPayload.slice(0, 36))}</div>
+          <div class="lbl-url">${escapeWave2Html(s.qrPayload.replace(/^https?:\/\//, '').slice(0, 42))}</div>
+        </div>
+        <div class="lbl-qr">${renderWebQrSvg(s.qrPayload, 78)}</div>
+      </div>
+    </div>
+  `).join('');
+
+  return `<!doctype html><html><head><meta charset="utf-8"/><title>Frontier 10-Up Weatherproof Tote &amp; Clipboard QR Sticker Sheet</title>
+  <style>
+    @page { size: letter portrait; margin: 0.35in 0.25in; }
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: #fff; color: #0f172a; }
+    .hdr { font-size: 11px; font-weight: 800; color: #0c222a; margin-bottom: 6px; display: flex; justify-content: space-between; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(5, 1.92in); gap: 0.1in; }
+    .lbl { border: 1.2px dashed #94a3b8; border-radius: 8px; overflow: hidden; display: flex; flex-direction: column; break-inside: avoid; }
+    .lbl-bar { background: #0c222a; color: #fff; font-size: 9px; font-weight: 800; padding: 5px 8px; border-bottom: 3px solid #d97706; }
+    .lbl-body { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; gap: 8px; flex: 1; }
+    .lbl-txt { flex: 1; min-width: 0; }
+    .lbl-title { font-size: 12px; font-weight: 800; color: #0f172a; margin-bottom: 3px; }
+    .lbl-sub { font-size: 9.5px; color: #475569; line-height: 1.3; }
+    .lbl-nfc { font-size: 8.5px; font-family: ui-monospace, monospace; font-weight: 700; color: #b45309; margin-top: 4px; }
+    .lbl-url { font-size: 8px; color: #64748b; margin-top: 3px; }
+    .lbl-qr svg { width: 78px; height: 78px; display: block; }
+  </style></head><body>
+    <div class="hdr">
+      <span>FRONTIER DISTRICT • 10-UP WEATHERPROOF TOTE &amp; CLIPBOARD QR / NFC STICKERS (2"×4" AVERY 5163/8163)</span>
+      <span>${escapeWave2Html(baseUrl)}</span>
+    </div>
+    <div class="grid">${labelsHtml}</div>
+  </body></html>`;
+}
+
 
 

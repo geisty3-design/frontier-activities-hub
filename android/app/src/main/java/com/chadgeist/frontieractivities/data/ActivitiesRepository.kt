@@ -1368,6 +1368,7 @@ object ActivitiesSeedAndCodec {
         root.put("lntCheckouts", com.chadgeist.frontieractivities.util.V1600CommandSuite.encodeLntCheckoutsArray(state.lntCheckouts))
         root.put("parkingTraffic", com.chadgeist.frontieractivities.util.V1600CommandSuite.encodeParkingTrafficJson(state.parkingTraffic))
         root.put("gymTvSignage", com.chadgeist.frontieractivities.util.V1600CommandSuite.encodeGymTvSignageJson(state.gymTvSignage))
+        root.put("vanityBaseUrl", state.vanityBaseUrl)
 
         return root.toString(2)
     }
@@ -2772,6 +2773,7 @@ object ActivitiesSeedAndCodec {
             lntCheckouts = lntCheckouts,
             parkingTraffic = parkingTraffic,
             gymTvSignage = gymTvSignage,
+            vanityBaseUrl = root.optString("vanityBaseUrl", ""),
             dayCampSupport = dayCampSupport,
             meetingNotes = meetingNotes,
             actionItems = actionItems,
