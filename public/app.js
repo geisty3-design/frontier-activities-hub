@@ -4460,6 +4460,126 @@ function render() {
     );
   };
 
+  // --- Pixel Watch 4 Pro Field Suite & Voice Lost/Found Companion Drawer ---
+  const renderFieldWatchAndQuickLfDrawerHtml = (drawerId, scopedActs = []) => {
+    const pool = scopedActs.length ? scopedActs : (appState.activities || []);
+    const act = pool.find((a) => a.id === window.__fahV15ActId) ||
+      pool.find((a) => a.id === appState.publicEventBoard?.focusedActivityId) ||
+      pool[0] || null;
+    const actId = act?.id || '';
+    const nextRos = act ? V700.evaluateWebNextRunOfShowCountdown(act.runOfShow || []) : null;
+    const gateRows = V700.buildWebGateUnitsSummary(appState, act);
+    const arrivedCount = gateRows.filter((g) => g.participationStage === 'CHECKED_IN').length;
+    const shelterCount = gateRows.filter((g) => g.shelterAccountedFor).length;
+    const openLf = (appState.lostAndFoundItems || []).filter((x) => !x.isClaimed);
+
+    const pillHtml = nextRos && nextRos.isWithinFiveMinWindow
+      ? `<span class="pill warn">⏰ T-${nextRos.minutesUntil}m Next Block</span>`
+      : `<span class="pill ${arrivedCount > 0 ? 'good' : ''}">${arrivedCount}/${gateRows.length} Units • ${openLf.length} #LF</span>`;
+
+    const body = `
+      <div style="font-size:12.5px;color:#475569;margin-bottom:10px;">
+        Companion HQ console synced with your <strong>Pixel Watch 4 Pro Field Suite</strong> (Rotary Crown Gate Check-In &amp; Shelter Roll-Call, Live NWS Complication &amp; Tile, Simultaneous Multi-Clock Tactile Engine, <code>T-5m</code> Run-of-Show Haptic Tap, 14-Hour Camporee OLED AOD, and Voice <code>#LF-XX</code> Poster). Strictly zero youth PII.
+      </div>
+      ${pool.length > 1 ? `
+        <div class="inline-form" style="margin-bottom:10px;">
+          <label for="v15WatchActSel" style="font-size:12px;font-weight:700;">Active Field Event:</label>
+          <select id="v15WatchActSel" aria-label="Active Field Event">
+            ${pool.map((a) => `<option value="${escapeHtml(a.id)}" ${a.id === actId ? 'selected' : ''}>${escapeHtml(a.title)} (${escapeHtml(a.monthLabel || '')} ${a.cycleYear || ''})</option>`).join('')}
+          </select>
+        </div>
+      ` : ''}
+      ${nextRos ? `
+        <div class="meta-box" style="margin-bottom:12px;border-left:4px solid ${nextRos.isWithinFiveMinWindow ? '#d97706' : '#0f766e'};display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+          <div>
+            <div style="font-weight:800;font-size:13px;color:${nextRos.isWithinFiveMinWindow ? '#b45309' : '#0f172a'};">
+              ⏰ ${nextRos.minutesUntil >= 0 ? `Next Block in ${nextRos.minutesUntil}m` : `In-Window (${Math.abs(nextRos.minutesUntil)}m ago)`}: ${escapeHtml(nextRos.timeLabel)} • ${escapeHtml(nextRos.title)}
+            </div>
+            <div style="font-size:11.5px;color:#64748b;">
+              ${nextRos.ownerRole ? `Lead: ${escapeHtml(nextRos.ownerRole)} • ` : ''}Pixel Watch 4 delivers a gentle 5-minute wrist tap when entering the T-5m window.
+            </div>
+          </div>
+          <button type="button" class="primary" data-v15-ros-done="${escapeHtml(nextRos.blockId)}" data-act-id="${escapeHtml(actId)}">✓ Mark Block Done</button>
+        </div>
+      ` : `
+        <div class="meta-box" style="margin-bottom:12px;font-size:12px;color:#64748b;">
+          📋 Add timed Run-of-Show blocks (e.g., <code>8:30 AM</code>, <code>1:15 PM</code>) on your event to arm automatic Pixel Watch 4 <code>T-5m</code> wrist nudges.
+        </div>
+      `}
+
+      <div class="meta-box" style="margin-bottom:12px;">
+        <div style="font-weight:700;font-size:12.5px;margin-bottom:6px;">🎙️ Instant Voice / Phrase Lost &amp; Found Poster (<code>#LF-XX</code> → Watch 4 &amp; Live Unit Board)</div>
+        <div class="inline-form">
+          <input id="v15LfPhraseInput" aria-label="Lost and found item phrase" placeholder="Say or type e.g. 'Lost green water bottle at Station 2' (Zero Youth PII)" style="flex:2;min-width:220px;" />
+          <button type="button" id="v15VoiceLfBtn" data-act-id="${escapeHtml(actId)}">🎙️ Dictate Item</button>
+          <button type="button" class="primary" id="v15PostLfBtn" data-act-id="${escapeHtml(actId)}">+ Post #LF-XX</button>
+        </div>
+        <div id="v15VoiceLfNotice" style="font-size:11.5px;color:#0f766e;margin-top:4px;"></div>
+        ${openLf.length > 0 ? `
+          <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;">
+            ${openLf.slice(0, 8).map((item) => `
+              <span class="pill warn" style="display:inline-flex;align-items:center;gap:6px;">
+                <strong>#${escapeHtml(item.itemCode)}</strong> ${escapeHtml(item.description)} <em>(${escapeHtml(item.foundAtZone || 'Field')})</em>
+                <button type="button" data-v15-claim-lf="${escapeHtml(item.id)}" style="padding:1px 6px;font-size:11px;border-radius:999px;">✓ Claimed</button>
+              </span>
+            `).join('')}
+          </div>
+        ` : ''}
+      </div>
+
+      <div style="font-weight:700;font-size:12.5px;margin-bottom:6px;">
+        ⌚ Rotary-Synced Unit Gate Check-In &amp; Rain-Shelter Roll-Call (${arrivedCount} On-Site • ${shelterCount} Shelter Safe)
+      </div>
+      ${gateRows.length === 0 ? `
+        <div class="empty-hint">Add your Frontier Packs or Troops in your unit roster to enable 1-tap wrist &amp; HQ gate check-in.</div>
+      ` : `
+        <div style="overflow-x:auto;">
+          <table style="width:100%;border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums;">
+            <thead>
+              <tr style="border-bottom:1.5px solid #cbd5e1;text-align:left;">
+                <th scope="col" style="padding:6px 4px;">Unit</th>
+                <th scope="col" style="padding:6px 4px;">Gate Status</th>
+                <th scope="col" style="padding:6px 4px;">Headcount</th>
+                <th scope="col" style="padding:6px 4px;">Gate Check-In</th>
+                <th scope="col" style="padding:6px 4px;">Shelter Roll-Call</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${gateRows.map((g) => {
+                const isArrived = g.participationStage === 'CHECKED_IN';
+                return `
+                  <tr style="border-bottom:1px solid #e2e8f0;">
+                    <th scope="row" style="padding:6px 4px;font-weight:700;">${escapeHtml(g.unitLabel)}</th>
+                    <td style="padding:6px 4px;"><span class="pill ${isArrived ? 'good' : ''}">${isArrived ? 'On-Site ✓' : escapeHtml(g.participationStage)}</span></td>
+                    <td style="padding:6px 4px;">${g.youthCount}Y / ${g.adultCount}A</td>
+                    <td style="padding:6px 4px;">
+                      <div style="display:flex;gap:4px;flex-wrap:wrap;">
+                        <button type="button" class="${isArrived ? '' : 'primary'}" data-v15-gate-unit="${escapeHtml(g.unitId)}" data-unit-label="${escapeHtml(g.unitLabel)}" data-arrived="${isArrived ? '1' : '0'}" data-act-id="${escapeHtml(actId)}" style="padding:3px 8px;font-size:11.5px;">${isArrived ? 'Reset' : '✓ Arrived'}</button>
+                        <button type="button" data-v15-gate-y="${escapeHtml(g.unitId)}" data-unit-label="${escapeHtml(g.unitLabel)}" data-act-id="${escapeHtml(actId)}" style="padding:3px 7px;font-size:11.5px;">+1Y</button>
+                        <button type="button" data-v15-gate-a="${escapeHtml(g.unitId)}" data-unit-label="${escapeHtml(g.unitLabel)}" data-act-id="${escapeHtml(actId)}" style="padding:3px 7px;font-size:11.5px;">+1A</button>
+                      </div>
+                    </td>
+                    <td style="padding:6px 4px;">
+                      <button type="button" class="pill ${g.shelterAccountedFor ? 'good' : 'warn'}" data-v15-shelter-unit="${escapeHtml(g.unitLabel)}" data-act-id="${escapeHtml(actId)}">${g.shelterAccountedFor ? '⛈️ Safe ✓' : '⛈️ Mark Safe'}</button>
+                    </td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      `}
+    `;
+
+    return drawerHtml(
+      drawerId,
+      '⌚ Pixel Watch 4 Field Command, Gate Check-In &amp; Voice Lost/Found',
+      pillHtml,
+      body
+    );
+  };
+
+
   // =========================================================================
   // 1. CUB SCOUTS (PACKS) WORKSPACE
   // =========================================================================
@@ -5384,8 +5504,9 @@ function render() {
       `;
     } else if (curStage === 'LIVE') {
       stageHtml = `
-        <div class="org-section-label">3. Live Ops &amp; Scoring — Unit Live Board, Offline Mesh Sync, Comms Blast &amp; Shelter Roll-Call</div>
+        <div class="org-section-label">3. Live Ops &amp; Scoring — Unit Live Board, Pixel Watch 4 Field Command, Offline Mesh Sync, Comms Blast &amp; Shelter Roll-Call</div>
         ${drawerHtml('dist-live', '📻 Two-Way Unit Leader Live Board, 30m Weather Hold &amp; Radio Dispatch', `<span class="pill ${board.isLive ? 'good' : ''}">${board.isLive && board.boardCode ? `LIVE • ${escapeHtml(board.boardCode)}` : `${activeDispatches.length} Dispatches`}</span>`, liveOpsBody)}
+        ${renderFieldWatchAndQuickLfDrawerHtml('dist-watch-field', yrActs)}
         ${renderMeshSyncDrawerHtml('dist-w4-mesh', yrActs)}
         ${commsBlastDrawerHtml}
         ${renderChiefJudgeAuditDrawerHtml('FIRST_AID_MEET', 'dist-w4-audit')}
@@ -6098,7 +6219,7 @@ function render() {
     const dlFahBtn = document.getElementById('downloadFahBackupBtn');
     if (dlFahBtn) {
       dlFahBtn.onclick = () => {
-        const json = V700.encodeWebFahBackupBundle(appState, '14.0.0');
+        const json = V700.encodeWebFahBackupBundle(appState, '15.0.0');
         const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
@@ -6121,7 +6242,7 @@ function render() {
           onConfirm: async () => {
             setSheetsBackupNotice('Uploading .fahbackup snapshot to Google Drive...');
             try {
-              const bundle = V700.encodeWebFahBackupBundle(appState, '14.0.0');
+              const bundle = V700.encodeWebFahBackupBundle(appState, '15.0.0');
               const uploaded = await V700.uploadFahBackupToGoogleDrive(mapsServerConfig?.googleClientId || '', fileName, bundle);
               setSheetsBackupNotice(
                 uploaded?.webViewLink
@@ -9512,6 +9633,187 @@ function render() {
       (st.expenseLedger || []).forEach((e) => { e.reimbursed = true; });
     });
     showBanner('Marked all open mileage legs & out-of-pocket receipts Paid ✓');
+  });
+
+  // --- v15.0.0 Pixel Watch 4 Field Command, Voice #LF-XX & Rotary Gate Check-In ---
+  const watchActSel = document.getElementById('v15WatchActSel');
+  if (watchActSel) {
+    watchActSel.onchange = () => {
+      window.__fahV15ActId = watchActSel.value;
+      openDrawers.clear();
+      openDrawers.add('dist-watch-field');
+      render();
+    };
+  }
+
+  canvas.querySelectorAll('[data-v15-ros-done]').forEach((btn) => {
+    btn.onclick = () => {
+      const blkId = btn.dataset.v15RosDone;
+      const actId = btn.dataset.actId || '';
+      openDrawers.clear();
+      openDrawers.add('dist-watch-field');
+      ensureSignedInAndSave((st) => {
+        const act = (st.activities || []).find((a) => a.id === actId);
+        if (act && Array.isArray(act.runOfShow)) {
+          act.runOfShow = act.runOfShow.map((b) => (b.id === blkId ? { ...b, done: true } : b));
+        }
+      });
+      showBanner('Marked Run-of-Show block Done ✓ (synced with Pixel Watch 4)');
+    };
+  });
+
+  onId('v15PostLfBtn', (btn) => {
+    const phrase = document.getElementById('v15LfPhraseInput')?.value.trim() || '';
+    const actId = btn.dataset.actId || '';
+    if (!phrase) {
+      showBanner('Enter or dictate an item phrase (e.g., "Lost green water bottle at Station 2").');
+      return;
+    }
+    openDrawers.clear();
+    openDrawers.add('dist-watch-field');
+    let created = null;
+    ensureSignedInAndSave((st) => {
+      created = V700.postWebVoiceLostAndFound(st, phrase, actId, 'HQ Check-In Canopy');
+    });
+    if (created) {
+      showBanner(`Posted #${created.itemCode}: ${created.description} (${created.foundAtZone}) ✓`);
+    }
+  });
+
+  onId('v15VoiceLfBtn', (btn) => {
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const noticeEl = document.getElementById('v15VoiceLfNotice');
+    const actId = btn.dataset.actId || '';
+    if (!SpeechRec) {
+      if (noticeEl) {
+        noticeEl.textContent = 'Browser voice dictation unavailable here — type phrase above or dictate directly on Pixel Watch 4.';
+      }
+      document.getElementById('v15LfPhraseInput')?.focus();
+      return;
+    }
+    try {
+      const rec = new SpeechRec();
+      rec.lang = 'en-US';
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+      if (noticeEl) noticeEl.textContent = '🎙️ Listening... Say e.g. "Lost green water bottle at Station 2"';
+      rec.onresult = (ev) => {
+        const spoken = String(ev?.results?.[0]?.[0]?.transcript || '').trim();
+        const inp = document.getElementById('v15LfPhraseInput');
+        if (inp) inp.value = spoken;
+        if (!spoken) return;
+        openDrawers.clear();
+        openDrawers.add('dist-watch-field');
+        let created = null;
+        ensureSignedInAndSave((st) => {
+          created = V700.postWebVoiceLostAndFound(st, spoken, actId, 'HQ Check-In Canopy');
+        });
+        if (created) {
+          showBanner(`Voice posted #${created.itemCode}: ${created.description} (${created.foundAtZone}) ✓`);
+        }
+      };
+      rec.onerror = () => {
+        if (noticeEl) noticeEl.textContent = 'Voice capture stopped — type phrase above or tap Dictate Item again.';
+      };
+      rec.start();
+    } catch (_err) {
+      if (noticeEl) noticeEl.textContent = 'Voice capture unavailable — type phrase above or dictate on Pixel Watch 4.';
+    }
+  });
+
+  canvas.querySelectorAll('[data-v15-claim-lf]').forEach((btn) => {
+    btn.onclick = () => {
+      const lfId = btn.dataset.v15ClaimLf;
+      openDrawers.clear();
+      openDrawers.add('dist-watch-field');
+      ensureSignedInAndSave((st) => {
+        st.lostAndFoundItems = (st.lostAndFoundItems || []).map((item) =>
+          item.id === lfId ? { ...item, isClaimed: true } : item
+        );
+      });
+      showBanner('Marked Lost & Found item Claimed ✓');
+    };
+  });
+
+  canvas.querySelectorAll('[data-v15-gate-unit]').forEach((btn) => {
+    btn.onclick = () => {
+      const unitId = btn.dataset.v15GateUnit;
+      const unitLabel = btn.dataset.unitLabel || '';
+      const arrived = btn.dataset.arrived !== '1';
+      const actId = btn.dataset.actId || '';
+      openDrawers.clear();
+      openDrawers.add('dist-watch-field');
+      let msg = '';
+      ensureSignedInAndSave((st) => {
+        msg = V700.applyWebUnitGateCheckIn(st, actId, unitId, unitLabel, arrived, 0, 0);
+      });
+      if (msg) showBanner(msg);
+    };
+  });
+
+  canvas.querySelectorAll('[data-v15-gate-y]').forEach((btn) => {
+    btn.onclick = () => {
+      const unitId = btn.dataset.v15GateY;
+      const unitLabel = btn.dataset.unitLabel || '';
+      const actId = btn.dataset.actId || '';
+      openDrawers.clear();
+      openDrawers.add('dist-watch-field');
+      ensureSignedInAndSave((st) => {
+        V700.applyWebUnitGateCheckIn(st, actId, unitId, unitLabel, true, 1, 0);
+      });
+    };
+  });
+
+  canvas.querySelectorAll('[data-v15-gate-a]').forEach((btn) => {
+    btn.onclick = () => {
+      const unitId = btn.dataset.v15GateA;
+      const unitLabel = btn.dataset.unitLabel || '';
+      const actId = btn.dataset.actId || '';
+      openDrawers.clear();
+      openDrawers.add('dist-watch-field');
+      ensureSignedInAndSave((st) => {
+        V700.applyWebUnitGateCheckIn(st, actId, unitId, unitLabel, true, 0, 1);
+      });
+    };
+  });
+
+  canvas.querySelectorAll('[data-v15-shelter-unit]').forEach((btn) => {
+    btn.onclick = () => {
+      const unitLabel = (btn.dataset.v15ShelterUnit || '').trim();
+      const actId = btn.dataset.actId || '';
+      if (!unitLabel) return;
+      openDrawers.clear();
+      openDrawers.add('dist-watch-field');
+      ensureSignedInAndSave((st) => {
+        st.shelterRollCalls = Array.isArray(st.shelterRollCalls) ? st.shelterRollCalls : [];
+        const idx = st.shelterRollCalls.findIndex(
+          (rc) => (!actId || !rc.activityId || rc.activityId === actId) &&
+            String(rc.unitLabel || '').trim().toLowerCase() === unitLabel.toLowerCase()
+        );
+        const ts = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+        if (idx >= 0) {
+          const cur = st.shelterRollCalls[idx];
+          const next = !cur.accountedFor;
+          st.shelterRollCalls[idx] = {
+            ...cur,
+            accountedFor: next,
+            checkedAtLabel: next ? ts : '',
+          };
+        } else {
+          st.shelterRollCalls.push({
+            id: `shrc-${Date.now()}`,
+            activityId: actId,
+            unitLabel,
+            youthCount: 0,
+            adultCount: 0,
+            shelterZone: 'Main Shelter',
+            accountedFor: true,
+            checkedAtLabel: ts,
+            notes: '',
+          });
+        }
+      });
+    };
   });
 }
 

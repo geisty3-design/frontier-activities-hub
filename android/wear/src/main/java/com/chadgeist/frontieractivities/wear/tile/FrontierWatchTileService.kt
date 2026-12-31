@@ -69,13 +69,30 @@ class FrontierWatchTileService : TileService() {
             )
             .build()
 
-        val primaryHeadline = if (wxHold != null) "⚡ WEATHER HOLD" else "FRONTIER HQ • $headlineBadge"
-        val primaryColor = if (wxHold != null) 0xFFF87171.toInt() else 0xFFFBBF24.toInt()
-        val middleLine = wxHold ?: headlineSub
-        val opsLine = if (snapshot.derby.onTrackHeatNumber > 0) {
-            "Derby H#${snapshot.derby.onTrackHeatNumber} • Rot P${snapshot.rotation.activePeriodNumber}"
+        val wx = snapshot.venueWeather
+        val primaryHeadline = when {
+            wxHold != null -> "⚡ WEATHER HOLD"
+            wx.hasData && (wx.activeAlert.isNotBlank() || wx.recommendHold) -> "⚠️ ${wx.activeAlert.ifBlank { "STORM ALERT" }.take(18).uppercase()}"
+            else -> "FRONTIER HQ • $headlineBadge"
+        }
+        val primaryColor = if (wxHold != null || wx.recommendHold || wx.activeAlert.isNotBlank()) {
+            0xFFF87171.toInt()
         } else {
-            "Period ${snapshot.rotation.activePeriodNumber}/${snapshot.rotation.totalPeriods} • ${snapshot.firstAid.stationName}"
+            0xFFFBBF24.toInt()
+        }
+        val middleLine = wxHold ?: headlineSub
+        val wxBadge = if (wx.hasData) {
+            val feels = when {
+                wx.feelsLikeKind == "WIND_CHILL" && wx.windChillF < wx.tempF -> " (WC ${wx.windChillF}°)"
+                wx.feelsLikeKind == "HEAT_INDEX" && wx.heatIndexF > wx.tempF -> " (HI ${wx.heatIndexF}°)"
+                else -> ""
+            }
+            "${wx.tempF}°F$feels • "
+        } else ""
+        val opsLine = if (snapshot.derby.onTrackHeatNumber > 0) {
+            "${wxBadge}H#${snapshot.derby.onTrackHeatNumber} • P${snapshot.rotation.activePeriodNumber}"
+        } else {
+            "${wxBadge}P${snapshot.rotation.activePeriodNumber}/${snapshot.rotation.totalPeriods} • ${snapshot.firstAid.stationName}"
         }
 
         val innerColumn = LayoutElementBuilders.Column.Builder()

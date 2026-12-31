@@ -1889,6 +1889,69 @@ class ActivitiesDomainAndCodecTest {
         assertEquals("PASSED_INSPECTION", w2.updatedState.derbyPitQueue.first().status)
         assertTrue(w2.updatedState.derbyAndCheckIn.derbyCars.any { it.carNumber == "77" && it.passedInspection })
     }
+
+    @Test
+    fun v1500WatchVoiceLostFoundAndGateCheckInTest() {
+        val act = com.chadgeist.frontieractivities.model.DistrictActivity(
+            id = "act-2027-kl",
+            title = "2027 Frontier Klondike",
+            track = com.chadgeist.frontieractivities.model.ActivityTrack.SCOUTS_BSA,
+            categoryKey = "KLONDIKE",
+            cycleYear = 2027,
+            seasonLabel = "Winter",
+            targetDate = "2027-01-23",
+            venue = "HMSR Camp",
+            runOfShow = listOf(
+                com.chadgeist.frontieractivities.model.RunOfShowBlock("ros-1", "9:15 AM", "Yukon Trail Launch"),
+            ),
+        )
+        val unit = com.chadgeist.frontieractivities.model.DistrictUnitEntry(
+            id = "u-troop-415",
+            unitLabel = "Troop 415",
+            unitType = "TROOP",
+        )
+        val state0 = com.chadgeist.frontieractivities.model.ActivitiesHubState(
+            selectedCycleYear = 2027,
+            activities = listOf(act),
+            frontierUnits = listOf(unit),
+        )
+
+        val lfCmd = com.chadgeist.frontieractivities.wearsync.PhoneWearSyncManager.applyWatchCommandToState(
+            state0,
+            """{"action":"POST_VOICE_LOST_AND_FOUND","transcript":"Lost green water bottle at Station 2 test@example.com 610-555-1234"}""",
+            nowEpochMs = 4_000_000L,
+        )
+        assertTrue(lfCmd.stateChanged)
+        assertEquals(1, lfCmd.updatedState.lostAndFoundItems.size)
+        val lf = lfCmd.updatedState.lostAndFoundItems.first()
+        assertEquals("LF-01", lf.itemCode)
+        assertEquals("Green water bottle", lf.description)
+        assertEquals("Station 2", lf.foundAtZone)
+
+        val gateCmd = com.chadgeist.frontieractivities.wearsync.PhoneWearSyncManager.applyWatchCommandToState(
+            lfCmd.updatedState,
+            """{"action":"UNIT_GATE_CHECKIN","activityId":"act-2027-kl","unitId":"u-troop-415","unitLabel":"Troop 415","arrived":true,"youthDelta":12,"adultDelta":3}""",
+            nowEpochMs = 4_100_000L,
+        )
+        assertTrue(gateCmd.stateChanged)
+        val updatedAct = gateCmd.updatedState.activities.first()
+        assertEquals("CHECKED_IN", updatedAct.unitParticipation["u-troop-415"])
+        assertEquals(12, updatedAct.checkedInYouth)
+        assertEquals(3, updatedAct.checkedInAdults)
+
+        val snapJson = com.chadgeist.frontieractivities.wearsync.PhoneWearSyncManager.buildWatchSnapshotJson(gateCmd.updatedState)
+        assertTrue(snapJson.contains("gateUnits"))
+        assertTrue(snapJson.contains("LF-01"))
+        assertTrue(snapJson.contains("venueWeather"))
+
+        val rosNext = V1500CommandSuite.evaluateNextRunOfShowCountdown(
+            act.runOfShow,
+            java.time.LocalTime.of(9, 11),
+        )
+        assertNotNull(rosNext)
+        assertEquals(4, rosNext?.minutesUntil)
+        assertTrue(rosNext?.isWithinFiveMinAlertWindow == true)
+    }
 }
 
 

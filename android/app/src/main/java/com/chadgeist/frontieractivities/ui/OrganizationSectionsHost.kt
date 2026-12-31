@@ -1675,6 +1675,20 @@ fun OrganizationSectionsHost(
                             )
                         }
                         LifecycleAccordionCard(
+                            cardId = "dist-watch4-field",
+                            title = "⌚ Pixel Watch 4 Field Console & Voice Lost-and-Found",
+                            subtitle = "Push venue NWS complication, rotary unit gate check-in & instant #LF-XX voice posts",
+                            badge = "${state.lostAndFoundItems.count { !it.isClaimed }} Open #LF",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1500PixelWatch4FieldConsoleCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
                             cardId = "dist-marshal",
                             title = "📣 Field Marshal Night-Strobe, Whistle & Timer",
                             subtitle = "Flashlight strobe, dual-tone whistle & rapid event floor timer",

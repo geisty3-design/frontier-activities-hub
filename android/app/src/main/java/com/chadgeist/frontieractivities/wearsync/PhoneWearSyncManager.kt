@@ -34,6 +34,7 @@ data class WatchCommandOutcome(
     val paAnnouncementToSpeak: String? = null,
     val phoneToDial: String? = null,
     val requestBluetoothWatchOta: Boolean = false,
+    val requestLiveVenueWeatherFetch: Boolean = false,
     val summaryLabel: String = "",
 )
 
@@ -48,13 +49,15 @@ object PhoneWearSyncManager {
     const val ACTION_WATCH_STATE_UPDATED = "com.chadgeist.frontieractivities.ACTION_WATCH_STATE_UPDATED"
 
     /**
-     * Builds a compact, strictly zero-youth-PII wrist snapshot JSON (< 24 KB) for Pixel Watch 4
-     * covering Weather Hold, First Aid Meet clock & standings, Pinewood Derby On-Track/On-Deck heats,
-     * Station Rotation Bell period, Trailhead Gate Headcount Clicker, 2nd-Wed Roundtable, and Speed-Dial.
+     * Builds a compact, strictly zero-youth-PII wrist snapshot JSON (< 28 KB) for Pixel Watch 4
+     * covering Weather Hold, Venue NWS Weather, First Aid Meet clock & standings, Pinewood Derby
+     * On-Track/On-Deck heats, Station Rotation Bell period, Unit Gate Check-In & Shelter Roll-Call,
+     * Lost & Found (#LF-XX), 2nd-Wed Roundtable, and Speed-Dial.
      */
     fun buildWatchSnapshotJson(
         state: ActivitiesHubState,
         today: LocalDate = LocalDate.now(),
+        context: Context? = null,
     ): String {
         val yearActs = state.activities.filter { it.cycleYear == state.selectedCycleYear }
         val rt = V500CommandSuite.computeRoundtableSchedule(today)
@@ -361,6 +364,45 @@ object PhoneWearSyncManager {
                     put("itemName", lm.itemName)
                     put("vehicleZone", lm.vehicleZone)
                     put("loadStage", lm.loadStage)
+                })
+            }
+        })
+
+        // v15.0.0 Venue NWS Weather (for Watch Face Complication, Tile & Camporee AOD),
+        // Rotary-Crown Unit Gate Check-In Roster, and Zero-PII Lost & Found (#LF-XX)
+        root.put(
+            "venueWeather",
+            com.chadgeist.frontieractivities.util.V1500CommandSuite.buildWatchVenueWeatherJson(
+                context = context,
+                state = state,
+                today = today,
+            ),
+        )
+        val gateUnits = com.chadgeist.frontieractivities.util.V1500CommandSuite.buildWatchGateUnits(state)
+        root.put("gateUnits", JSONArray().apply {
+            gateUnits.take(40).forEach { gu ->
+                put(JSONObject().apply {
+                    put("unitId", gu.unitId)
+                    put("activityId", gu.activityId)
+                    put("unitLabel", gu.unitLabel)
+                    put("unitType", gu.unitType)
+                    put("participationStage", gu.participationStage)
+                    put("youthCount", gu.youthCount)
+                    put("adultCount", gu.adultCount)
+                    put("shelterAccountedFor", gu.shelterAccountedFor)
+                })
+            }
+        })
+        root.put("lostAndFoundItems", JSONArray().apply {
+            state.lostAndFoundItems.take(16).forEach { lf ->
+                put(JSONObject().apply {
+                    put("id", lf.id)
+                    put("itemCode", lf.itemCode)
+                    put("activityId", lf.activityId)
+                    put("description", lf.description)
+                    put("foundAtZone", lf.foundAtZone)
+                    put("pickupLocation", lf.pickupLocation)
+                    put("isClaimed", lf.isClaimed)
                 })
             }
         })
@@ -889,6 +931,77 @@ object PhoneWearSyncManager {
                 )
             }
 
+            "UNIT_GATE_CHECKIN" -> {
+                val actId = obj.optString("activityId", "").trim()
+                val unitId = obj.optString("unitId", "").trim()
+                val unitLabel = obj.optString("unitLabel", "").trim()
+                val arrived = obj.optBoolean("arrived", true)
+                val youthDelta = obj.optInt("youthDelta", 0)
+                val adultDelta = obj.optInt("adultDelta", 0)
+                val (nextState, msg) = com.chadgeist.frontieractivities.util.V1500CommandSuite
+                    .applyWristUnitGateCheckIn(
+                        state = state,
+                        activityId = actId,
+                        unitId = unitId,
+                        unitLabel = unitLabel,
+                        arrived = arrived,
+                        youthDelta = youthDelta,
+                        adultDelta = adultDelta,
+                        nowEpochMs = nowEpochMs,
+                    )
+                WatchCommandOutcome(
+                    updatedState = nextState,
+                    stateChanged = nextState != state,
+                    summaryLabel = if (msg.isNotBlank()) "$msg (Watch 4)" else "",
+                )
+            }
+
+            "POST_VOICE_LOST_AND_FOUND" -> {
+                val transcript = obj.optString("transcript", "").trim()
+                val actId = obj.optString("activityId", "").trim()
+                val pickup = obj.optString("pickupLocation", "HQ Check-In Canopy").trim()
+                val speakPa = obj.optBoolean("speakPa", false)
+                val posted = com.chadgeist.frontieractivities.util.V1500CommandSuite
+                    .postVoiceLostAndFoundIntoState(
+                        state = state,
+                        rawTranscript = transcript,
+                        activityId = actId,
+                        pickupLocation = pickup,
+                        nowEpochMs = nowEpochMs,
+                    ) ?: return WatchCommandOutcome(state, stateChanged = false)
+                val (nextState, item) = posted
+                val pa = if (speakPa) {
+                    "Attention Frontier District! Lost and Found item ${item.itemCode}: ${item.description}, found near ${item.foundAtZone}. Pick up at ${item.pickupLocation}."
+                } else null
+                WatchCommandOutcome(
+                    updatedState = nextState,
+                    stateChanged = true,
+                    paAnnouncementToSpeak = pa,
+                    summaryLabel = "Posted #${item.itemCode} (${item.description}) from Watch 4 🎒",
+                )
+            }
+
+            "TOGGLE_LOST_AND_FOUND_CLAIMED" -> {
+                val itemId = obj.optString("itemId", "").trim()
+                val claimedByUnit = obj.optString("claimedByUnit", "").trim()
+                val toggled = com.chadgeist.frontieractivities.util.V1500CommandSuite
+                    .toggleLostAndFoundClaimedInState(state, itemId, claimedByUnit)
+                    ?: return WatchCommandOutcome(state, stateChanged = false)
+                val (nextState, item) = toggled
+                WatchCommandOutcome(
+                    updatedState = nextState,
+                    stateChanged = true,
+                    summaryLabel = "#${item.itemCode} → ${if (item.isClaimed) "Claimed ✓" else "Unclaimed"} (Watch 4)",
+                )
+            }
+
+            "REQUEST_LIVE_NWS_WEATHER" -> WatchCommandOutcome(
+                updatedState = state,
+                stateChanged = false,
+                requestLiveVenueWeatherFetch = true,
+                summaryLabel = "Refreshing live NWS venue weather for Pixel Watch 4...",
+            )
+
             "REQUEST_BLUETOOTH_OTA" -> WatchCommandOutcome(
                 updatedState = state,
                 stateChanged = false,
@@ -913,10 +1026,23 @@ object PhoneWearSyncManager {
         }.getOrDefault(emptyList())
     }
 
-    suspend fun pushSnapshotToWear(context: Context, state: ActivitiesHubState): Int = withContext(Dispatchers.IO) {
+    suspend fun pushSnapshotToWear(
+        context: Context,
+        state: ActivitiesHubState,
+        forceLiveWeatherFetch: Boolean = false,
+    ): Int = withContext(Dispatchers.IO) {
         runCatching {
             val appCtx = context.applicationContext
-            val json = buildWatchSnapshotJson(state)
+            if (forceLiveWeatherFetch) {
+                runCatching {
+                    com.chadgeist.frontieractivities.util.V1500CommandSuite.buildWatchVenueWeatherJson(
+                        context = appCtx,
+                        state = state,
+                        forceLiveFetch = true,
+                    )
+                }
+            }
+            val json = buildWatchSnapshotJson(state, context = appCtx)
             val bytes = json.toByteArray(Charsets.UTF_8)
 
             // 1. Persist latest snapshot into Wearable DataClient so watch receives it even if asleep

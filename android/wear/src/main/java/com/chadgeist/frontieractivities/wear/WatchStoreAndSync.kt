@@ -20,14 +20,19 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
+import kotlin.math.pow
+import kotlin.math.roundToInt
 
 data class WatchRunOfShowStub(
     val id: String,
@@ -160,6 +165,63 @@ data class WatchLoadItemStub(
     val loadStage: String = "STAGED",
 )
 
+data class WatchVenueWeatherStub(
+    val hasData: Boolean = false,
+    val venueLabel: String = "Frontier Venue",
+    val lat: Double = 40.3621,
+    val lon: Double = -75.7457,
+    val tempF: Int = 0,
+    val windChillF: Int = 0,
+    val heatIndexF: Int = 0,
+    val feelsLikeF: Int = 0,
+    val feelsLikeKind: String = "ACTUAL",
+    val windSpeedMph: Int = 0,
+    val windLabel: String = "",
+    val shortForecast: String = "",
+    val activeAlert: String = "",
+    val severity: String = "ALL_CLEAR",
+    val recommendHold: Boolean = false,
+    val sunsetLabel: String = "",
+)
+
+data class WatchGateUnitStub(
+    val unitId: String,
+    val activityId: String = "",
+    val unitLabel: String,
+    val unitType: String = "PACK",
+    val participationStage: String = "NONE",
+    val youthCount: Int = 0,
+    val adultCount: Int = 0,
+    val shelterAccountedFor: Boolean = false,
+)
+
+data class WatchLostAndFoundStub(
+    val id: String,
+    val itemCode: String,
+    val activityId: String = "",
+    val description: String,
+    val foundAtZone: String = "Field / Station Area",
+    val pickupLocation: String = "HQ Check-In Canopy",
+    val isClaimed: Boolean = false,
+)
+
+data class WatchMultiClockPrefs(
+    val faEndEpochMs: Long = 0L,
+    val faPausedRemainingSec: Int = 0,
+    val rotEndEpochMs: Long = 0L,
+    val rotPausedRemainingSec: Int = 0,
+    val klStartEpochMs: Long = 0L,
+    val klAccumulatedSec: Int = 0,
+    val fiveMinRosHapticEnabled: Boolean = true,
+    val camporeeAodEnabled: Boolean = false,
+)
+
+data class WatchRosNextCountdown(
+    val block: WatchRunOfShowStub,
+    val minutesUntil: Int,
+    val isWithinFiveMinWindow: Boolean,
+)
+
 data class WatchSnapshot(
     val updatedAtEpochMs: Long,
     val selectedCycleYear: Int,
@@ -190,6 +252,9 @@ data class WatchSnapshot(
     val pendingCoLeadCount: Int = 0,
     val roundtableUnits: List<WatchOutreachUnitStub> = emptyList(),
     val loadManifest: List<WatchLoadItemStub> = emptyList(),
+    val venueWeather: WatchVenueWeatherStub = WatchVenueWeatherStub(),
+    val gateUnits: List<WatchGateUnitStub> = emptyList(),
+    val lostAndFoundItems: List<WatchLostAndFoundStub> = emptyList(),
 )
 
 object WatchStoreAndSync {
@@ -496,6 +561,73 @@ object WatchStoreAndSync {
             }
         }
 
+        val wxObj = root.optJSONObject("venueWeather")
+        val venueWeatherStub = if (wxObj != null) {
+            WatchVenueWeatherStub(
+                hasData = wxObj.optBoolean("hasData", false),
+                venueLabel = wxObj.optString("venueLabel", "Frontier Venue"),
+                lat = wxObj.optDouble("lat", 40.3621),
+                lon = wxObj.optDouble("lon", -75.7457),
+                tempF = wxObj.optInt("tempF", 0),
+                windChillF = wxObj.optInt("windChillF", 0),
+                heatIndexF = wxObj.optInt("heatIndexF", 0),
+                feelsLikeF = wxObj.optInt("feelsLikeF", 0),
+                feelsLikeKind = wxObj.optString("feelsLikeKind", "ACTUAL"),
+                windSpeedMph = wxObj.optInt("windSpeedMph", 0),
+                windLabel = wxObj.optString("windLabel", ""),
+                shortForecast = wxObj.optString("shortForecast", ""),
+                activeAlert = wxObj.optString("activeAlert", ""),
+                severity = wxObj.optString("severity", "ALL_CLEAR"),
+                recommendHold = wxObj.optBoolean("recommendHold", false),
+                sunsetLabel = wxObj.optString("sunsetLabel", ""),
+            )
+        } else def.venueWeather
+
+        val gateUnitsList = buildList {
+            val arr = root.optJSONArray("gateUnits")
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val uLab = o.optString("unitLabel", "").trim()
+                    if (uLab.isBlank()) continue
+                    add(
+                        WatchGateUnitStub(
+                            unitId = o.optString("unitId", "unit-$i"),
+                            activityId = o.optString("activityId", ""),
+                            unitLabel = uLab,
+                            unitType = o.optString("unitType", if (uLab.startsWith("Troop", ignoreCase = true)) "TROOP" else "PACK"),
+                            participationStage = o.optString("participationStage", "NONE"),
+                            youthCount = o.optInt("youthCount", 0),
+                            adultCount = o.optInt("adultCount", 0),
+                            shelterAccountedFor = o.optBoolean("shelterAccountedFor", false),
+                        )
+                    )
+                }
+            }
+        }
+
+        val lostFoundList = buildList {
+            val arr = root.optJSONArray("lostAndFoundItems")
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val desc = o.optString("description", "").trim()
+                    if (desc.isBlank()) continue
+                    add(
+                        WatchLostAndFoundStub(
+                            id = o.optString("id", "lf-$i"),
+                            itemCode = o.optString("itemCode", "LF-%02d".format(Locale.US, i + 1)),
+                            activityId = o.optString("activityId", ""),
+                            description = desc,
+                            foundAtZone = o.optString("foundAtZone", "Field / Station Area"),
+                            pickupLocation = o.optString("pickupLocation", "HQ Check-In Canopy"),
+                            isClaimed = o.optBoolean("isClaimed", false),
+                        )
+                    )
+                }
+            }
+        }
+
         return WatchSnapshot(
             updatedAtEpochMs = root.optLong("updatedAtEpochMs", def.updatedAtEpochMs),
             selectedCycleYear = root.optInt("selectedCycleYear", def.selectedCycleYear),
@@ -555,6 +687,9 @@ object WatchStoreAndSync {
             pendingCoLeadCount = root.optInt("pendingCoLeadCount", 0),
             roundtableUnits = rtUnitsList,
             loadManifest = loadManifestList,
+            venueWeather = venueWeatherStub,
+            gateUnits = gateUnitsList,
+            lostAndFoundItems = lostFoundList,
         )
     }
 
@@ -728,7 +863,282 @@ object WatchStoreAndSync {
                 })
             }
         })
+        put("venueWeather", JSONObject().apply {
+            put("hasData", s.venueWeather.hasData)
+            put("venueLabel", s.venueWeather.venueLabel)
+            put("lat", s.venueWeather.lat)
+            put("lon", s.venueWeather.lon)
+            put("tempF", s.venueWeather.tempF)
+            put("windChillF", s.venueWeather.windChillF)
+            put("heatIndexF", s.venueWeather.heatIndexF)
+            put("feelsLikeF", s.venueWeather.feelsLikeF)
+            put("feelsLikeKind", s.venueWeather.feelsLikeKind)
+            put("windSpeedMph", s.venueWeather.windSpeedMph)
+            put("windLabel", s.venueWeather.windLabel)
+            put("shortForecast", s.venueWeather.shortForecast)
+            put("activeAlert", s.venueWeather.activeAlert)
+            put("severity", s.venueWeather.severity)
+            put("recommendHold", s.venueWeather.recommendHold)
+            put("sunsetLabel", s.venueWeather.sunsetLabel)
+        })
+        put("gateUnits", JSONArray().apply {
+            s.gateUnits.forEach { gu ->
+                put(JSONObject().apply {
+                    put("unitId", gu.unitId)
+                    put("activityId", gu.activityId)
+                    put("unitLabel", gu.unitLabel)
+                    put("unitType", gu.unitType)
+                    put("participationStage", gu.participationStage)
+                    put("youthCount", gu.youthCount)
+                    put("adultCount", gu.adultCount)
+                    put("shelterAccountedFor", gu.shelterAccountedFor)
+                })
+            }
+        })
+        put("lostAndFoundItems", JSONArray().apply {
+            s.lostAndFoundItems.forEach { lf ->
+                put(JSONObject().apply {
+                    put("id", lf.id)
+                    put("itemCode", lf.itemCode)
+                    put("activityId", lf.activityId)
+                    put("description", lf.description)
+                    put("foundAtZone", lf.foundAtZone)
+                    put("pickupLocation", lf.pickupLocation)
+                    put("isClaimed", lf.isClaimed)
+                })
+            }
+        })
     }.toString()
+
+    fun loadMultiClockPrefs(context: Context): WatchMultiClockPrefs {
+        val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return WatchMultiClockPrefs(
+            faEndEpochMs = sp.getLong("mc_fa_end_ms", 0L),
+            faPausedRemainingSec = sp.getInt("mc_fa_paused_sec", 0),
+            rotEndEpochMs = sp.getLong("mc_rot_end_ms", 0L),
+            rotPausedRemainingSec = sp.getInt("mc_rot_paused_sec", 0),
+            klStartEpochMs = sp.getLong("mc_kl_start_ms", 0L),
+            klAccumulatedSec = sp.getInt("mc_kl_accum_sec", 0),
+            fiveMinRosHapticEnabled = sp.getBoolean("mc_5min_ros_haptic", true),
+            camporeeAodEnabled = sp.getBoolean("mc_camporee_aod", false),
+        )
+    }
+
+    fun saveMultiClockPrefs(context: Context, prefs: WatchMultiClockPrefs) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putLong("mc_fa_end_ms", prefs.faEndEpochMs)
+            .putInt("mc_fa_paused_sec", prefs.faPausedRemainingSec)
+            .putLong("mc_rot_end_ms", prefs.rotEndEpochMs)
+            .putInt("mc_rot_paused_sec", prefs.rotPausedRemainingSec)
+            .putLong("mc_kl_start_ms", prefs.klStartEpochMs)
+            .putInt("mc_kl_accum_sec", prefs.klAccumulatedSec)
+            .putBoolean("mc_5min_ros_haptic", prefs.fiveMinRosHapticEnabled)
+            .putBoolean("mc_camporee_aod", prefs.camporeeAodEnabled)
+            .apply()
+    }
+
+    fun parseClockMinutesOfDay(timeLabel: String): Int? {
+        val m = Regex("""^\s*(\d{1,2})(?::(\d{2}))?\s*([AaPp][Mm])?\s*$""")
+            .matchEntire(timeLabel.trim()) ?: return null
+        val rawHour = m.groupValues[1].toIntOrNull() ?: return null
+        val minute = m.groupValues[2].takeIf { it.isNotBlank() }?.toIntOrNull() ?: 0
+        if (minute !in 0..59) return null
+        val mer = m.groupValues[3].uppercase(Locale.US)
+        val hour24 = when {
+            mer == "AM" -> if (rawHour == 12) 0 else if (rawHour in 1..11) rawHour else return null
+            mer == "PM" -> if (rawHour == 12) 12 else if (rawHour in 1..11) rawHour + 12 else return null
+            else -> if (rawHour in 0..23) rawHour else return null
+        }
+        return hour24 * 60 + minute
+    }
+
+    fun evaluateNextRunOfShowBlock(
+        runOfShow: List<WatchRunOfShowStub>,
+        nowTime: LocalTime = LocalTime.now(),
+    ): WatchRosNextCountdown? {
+        val nowMins = nowTime.hour * 60 + nowTime.minute
+        val nextPair = runOfShow
+            .filter { !it.done }
+            .mapNotNull { blk ->
+                val mins = parseClockMinutesOfDay(blk.timeLabel) ?: return@mapNotNull null
+                blk to (mins - nowMins)
+            }
+            .filter { it.second >= -15 }
+            .minByOrNull { it.second } ?: return null
+        return WatchRosNextCountdown(
+            block = nextPair.first,
+            minutesUntil = nextPair.second,
+            isWithinFiveMinWindow = nextPair.second in 0..5,
+        )
+    }
+
+    fun parseWristLostAndFoundSpeech(rawTranscript: String): Pair<String, String>? {
+        var cleaned = rawTranscript
+            .replace(Regex("""\S+@\S+\.\S+"""), "")
+            .replace(Regex("""\b(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}\b"""), "")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+            .trim('.', ',', ';', '!', '?')
+            .replace(
+                Regex("""^(?:lost\s+and\s+found|lost|found|missing|dropped|left\s+behind|post|log)\s+""", RegexOption.IGNORE_CASE),
+                ""
+            )
+            .trim()
+        if (cleaned.isBlank()) return null
+
+        var zone = "Field / Station Area"
+        val zm = Regex(
+            """\s+(?:found\s+at|found\s+near|found\s+by|found\s+in|at|near|by|outside|inside)\s+([A-Za-z0-9#&\-\s]{2,32})$""",
+            RegexOption.IGNORE_CASE
+        ).find(cleaned)
+        if (zm != null) {
+            val zCandidate = zm.groupValues[1].trim()
+            val dCandidate = cleaned.substring(0, zm.range.first)
+                .replace(Regex("""\s+found$""", RegexOption.IGNORE_CASE), "")
+                .trim()
+            if (zCandidate.isNotBlank() && dCandidate.length >= 2) {
+                zone = zCandidate.replaceFirstChar {
+                    if (it.isLowerCase()) it.titlecase(Locale.US) else it.toString()
+                }
+                cleaned = dCandidate
+            }
+        }
+        val desc = cleaned.replaceFirstChar {
+            if (it.isLowerCase()) it.titlecase(Locale.US) else it.toString()
+        }.take(90)
+        return if (desc.isBlank()) null else (desc to zone)
+    }
+
+    fun nextWristLfCode(existing: List<WatchLostAndFoundStub>): String {
+        val maxNum = existing.mapNotNull {
+            Regex("""LF-(\d+)""", RegexOption.IGNORE_CASE)
+                .find(it.itemCode)
+                ?.groupValues
+                ?.getOrNull(1)
+                ?.toIntOrNull()
+        }.maxOrNull() ?: existing.size
+        return "LF-%02d".format(Locale.US, maxNum + 1)
+    }
+
+    /**
+     * Formats Watch-Face Complication text (shortTitle, shortVal, longVal) for live Venue NWS Weather.
+     */
+    fun formatVenueWeatherComplicationSummary(
+        wx: WatchVenueWeatherStub,
+        fallbackBadge: String = "",
+        fallbackTitle: String = "",
+    ): Triple<String, String, String> {
+        if (!wx.hasData) {
+            return Triple(
+                "Frontier",
+                fallbackBadge.take(7).ifBlank { "HQ" },
+                if (fallbackTitle.isNotBlank()) "$fallbackBadge • $fallbackTitle" else "Frontier Activities Hub",
+            )
+        }
+        val hasAlert = wx.activeAlert.isNotBlank() || wx.recommendHold
+        val icon = when {
+            wx.recommendHold -> "⚡"
+            hasAlert -> "⚠️"
+            wx.feelsLikeKind == "WIND_CHILL" && wx.windChillF <= 32 -> "🥶"
+            wx.feelsLikeKind == "HEAT_INDEX" && wx.heatIndexF >= 90 -> "🌡️"
+            else -> "☁️"
+        }
+        val shortTitle = when {
+            wx.recommendHold -> "⚡ STORM"
+            hasAlert -> "⚠️ NWS"
+            wx.feelsLikeKind == "WIND_CHILL" && wx.windChillF < wx.tempF -> "WC ${wx.windChillF}°"
+            wx.feelsLikeKind == "HEAT_INDEX" && wx.heatIndexF > wx.tempF -> "HI ${wx.heatIndexF}°"
+            else -> wx.venueLabel.take(8).ifBlank { "NWS" }
+        }
+        val shortVal = "$icon${wx.tempF}°F".take(7)
+        val feelsClause = when {
+            wx.feelsLikeKind == "WIND_CHILL" && wx.windChillF < wx.tempF -> " (WC ${wx.windChillF}°F)"
+            wx.feelsLikeKind == "HEAT_INDEX" && wx.heatIndexF > wx.tempF -> " (HI ${wx.heatIndexF}°F)"
+            else -> ""
+        }
+        val longVal = if (hasAlert) {
+            "$icon ${wx.activeAlert.ifBlank { "Severe Storm" }} • ${wx.tempF}°F$feelsClause"
+        } else {
+            "${wx.venueLabel.take(12)}: ${wx.tempF}°F$feelsClause • ${wx.shortForecast.ifBlank { "Clear" }}"
+        }
+        return Triple(shortTitle, shortVal, longVal)
+    }
+
+    /**
+     * Direct standalone Wi-Fi/LTE National Weather Service (`api.weather.gov`) fetcher on Pixel Watch 4
+     * when the paired phone is out of Bluetooth range in camp.
+     */
+    suspend fun fetchStandaloneNwsWeatherOnWatch(
+        context: Context,
+        current: WatchSnapshot,
+    ): WatchSnapshot? = withContext(Dispatchers.IO) {
+        runCatching {
+            val lat = current.venueWeather.lat.takeIf { it in -90.0..90.0 && it != 0.0 } ?: 40.3621
+            val lon = current.venueWeather.lon.takeIf { it in -180.0..180.0 && it != 0.0 } ?: -75.7457
+            val coord = "%.4f,%.4f".format(Locale.US, lat, lon)
+            fun getJson(urlStr: String): JSONObject {
+                val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 6000
+                    readTimeout = 6000
+                    setRequestProperty("User-Agent", "FrontierActivitiesHub-WearOS/15.0 (HawkMountainCouncil)")
+                    setRequestProperty("Accept", "application/geo+json")
+                }
+                return try {
+                    conn.inputStream.bufferedReader().use { JSONObject(it.readText()) }
+                } finally {
+                    conn.disconnect()
+                }
+            }
+
+            val pt = getJson("https://api.weather.gov/points/$coord")
+            val props = pt.getJSONObject("properties")
+            val fcUrl = props.optString("forecastHourly").ifBlank { props.getString("forecast") }
+            val first = getJson(fcUrl).getJSONObject("properties").getJSONArray("periods").getJSONObject(0)
+            val tempF = first.optInt("temperature", 60)
+            val windStr = first.optString("windSpeed", "5 mph")
+            val windDir = first.optString("windDirection", "")
+            val windMph = Regex("\\d+").findAll(windStr).mapNotNull { it.value.toIntOrNull() }.maxOrNull() ?: 5
+            val shortFc = first.optString("shortForecast", "Clear")
+            val wc = if (tempF <= 50 && windMph > 3) {
+                val p = windMph.toDouble().pow(0.16)
+                (35.74 + 0.6215 * tempF - 35.75 * p + 0.4275 * tempF * p).roundToInt()
+            } else tempF
+
+            val activeAlert = runCatching {
+                val al = getJson("https://api.weather.gov/alerts/active?point=$coord")
+                val feats = al.optJSONArray("features")
+                if (feats != null && feats.length() > 0) {
+                    feats.getJSONObject(0).getJSONObject("properties").optString("event", "")
+                } else ""
+            }.getOrDefault("")
+
+            val combined = "$activeAlert $shortFc".lowercase(Locale.US)
+            val recHold = listOf("thunder", "lightning", "tornado", "squall").any { combined.contains(it) }
+            val updatedWx = current.venueWeather.copy(
+                hasData = true,
+                lat = lat,
+                lon = lon,
+                tempF = tempF,
+                windChillF = wc,
+                heatIndexF = tempF,
+                feelsLikeF = wc,
+                feelsLikeKind = if (wc < tempF) "WIND_CHILL" else "ACTUAL",
+                windSpeedMph = windMph,
+                windLabel = "$windStr $windDir".trim(),
+                shortForecast = shortFc,
+                activeAlert = activeAlert,
+                severity = when {
+                    recHold -> "HOLD_RECOMMENDED"
+                    activeAlert.isNotBlank() || wc <= 15 -> "CAUTION"
+                    else -> "ALL_CLEAR"
+                },
+                recommendHold = recHold,
+            )
+            saveSnapshotObject(context, current.copy(venueWeather = updatedWx))
+        }.getOrNull()
+    }
 
     fun loadCachedSnapshot(context: Context): WatchSnapshot {
         val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -891,6 +1301,51 @@ object WatchHaptics {
         runCatching {
             vibrator(context)?.vibrate(
                 VibrationEffect.createWaveform(longArrayOf(0L, 280L, 120L, 280L, 120L, 380L), -1)
+            )
+        }
+    }
+
+    // Distinct Tactile Signatures for Simultaneous Multi-Clock Engine (v15.0.0):
+    /** 1. First Aid Problem — clinical rapid double-pulse cadence */
+    fun firstAidClinicalWarning(context: Context) {
+        runCatching {
+            vibrator(context)?.vibrate(
+                VibrationEffect.createWaveform(longArrayOf(0L, 95L, 70L, 95L, 190L, 95L, 70L, 95L), -1)
+            )
+        }
+    }
+
+    fun firstAidTimeUp(context: Context) {
+        runCatching {
+            vibrator(context)?.vibrate(
+                VibrationEffect.createWaveform(longArrayOf(0L, 130L, 75L, 130L, 75L, 430L), -1)
+            )
+        }
+    }
+
+    /** 2. Station Rotation Bell — 3 resonant camp-bell chimes */
+    fun rotationBellChime(context: Context) {
+        runCatching {
+            vibrator(context)?.vibrate(
+                VibrationEffect.createWaveform(longArrayOf(0L, 340L, 160L, 340L, 160L, 340L), -1)
+            )
+        }
+    }
+
+    /** 3. 30-Minute GTSS Weather Hold All-Clear — ascending 3-step sweep */
+    fun weatherHoldAllClear(context: Context) {
+        runCatching {
+            vibrator(context)?.vibrate(
+                VibrationEffect.createWaveform(longArrayOf(0L, 90L, 90L, 190L, 90L, 380L), -1)
+            )
+        }
+    }
+
+    /** 4. Run-of-Show "T-5 Minute Next Block" — gentle 3-tap wrist nudge */
+    fun fiveMinuteNextBlockNudge(context: Context) {
+        runCatching {
+            vibrator(context)?.vibrate(
+                VibrationEffect.createWaveform(longArrayOf(0L, 65L, 95L, 65L, 95L, 110L), -1)
             )
         }
     }

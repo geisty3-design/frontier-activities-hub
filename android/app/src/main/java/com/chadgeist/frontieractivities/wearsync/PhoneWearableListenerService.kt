@@ -57,7 +57,11 @@ class PhoneWearableListenerService : WearableListenerService() {
         }
 
         serviceScope.launch(Dispatchers.IO) {
-            PhoneWearSyncManager.pushSnapshotToWear(appCtx, finalState)
+            PhoneWearSyncManager.pushSnapshotToWear(
+                context = appCtx,
+                state = finalState,
+                forceLiveWeatherFetch = outcome.requestLiveVenueWeatherFetch,
+            )
             if (outcome.requestBluetoothWatchOta) {
                 PhoneWearSyncManager.notifyLocalUiStateUpdated(appCtx, "Relaying Watch OTA APK to Pixel Watch 4...")
                 PhoneWearSyncManager.pushWatchApkOtaViaBluetooth(

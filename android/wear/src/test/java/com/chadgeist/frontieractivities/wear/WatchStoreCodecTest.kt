@@ -244,6 +244,74 @@ class WatchStoreCodecTest {
         assertEquals(1, decodedV12.orienteeringRuns.size)
         assertEquals("Raven Patrol", decodedV12.orienteeringRuns.first().patrolOrTeamName)
     }
+
+    @Test
+    fun v1500FieldSuiteRoundTripAndParsers() {
+        val base = WatchStoreAndSync.defaultSnapshot(LocalDate.of(2027, 1, 20))
+        val snap = base.copy(
+            venueWeather = WatchVenueWeatherStub(
+                hasData = true,
+                venueLabel = "HMSR Camp",
+                tempF = 28,
+                windChillF = 16,
+                feelsLikeF = 16,
+                feelsLikeKind = "WIND_CHILL",
+                shortForecast = "Breezy Snow Flurries",
+                activeAlert = "Wind Chill Advisory",
+                severity = "CAUTION",
+            ),
+            gateUnits = listOf(
+                WatchGateUnitStub(
+                    unitId = "unit-412",
+                    activityId = "act-kl",
+                    unitLabel = "Pack 412",
+                    unitType = "PACK",
+                    participationStage = "CHECKED_IN",
+                    youthCount = 18,
+                    adultCount = 5,
+                    shelterAccountedFor = true,
+                )
+            ),
+            lostAndFoundItems = listOf(
+                WatchLostAndFoundStub(
+                    id = "lf-1",
+                    itemCode = "LF-01",
+                    description = "Green Nalgene water bottle",
+                    foundAtZone = "Station 2",
+                    isClaimed = false,
+                )
+            ),
+        )
+        val decoded = WatchStoreAndSync.decodeSnapshot(WatchStoreAndSync.encodeSnapshot(snap))
+        assertTrue(decoded.venueWeather.hasData)
+        assertEquals(28, decoded.venueWeather.tempF)
+        assertEquals(16, decoded.venueWeather.windChillF)
+        assertEquals(1, decoded.gateUnits.size)
+        assertEquals("Pack 412", decoded.gateUnits.first().unitLabel)
+        assertTrue(decoded.gateUnits.first().shelterAccountedFor)
+        assertEquals("LF-01", decoded.lostAndFoundItems.first().itemCode)
+
+        val (shortTitle, shortVal, longVal) = WatchStoreAndSync.formatVenueWeatherComplicationSummary(decoded.venueWeather)
+        assertEquals("⚠️ NWS", shortTitle)
+        assertTrue(shortVal.contains("28"))
+        assertTrue(longVal.contains("Wind Chill Advisory"))
+
+        val parsedLf = WatchStoreAndSync.parseWristLostAndFoundSpeech(
+            "Lost green water bottle at Station 2 call 610-555-0199"
+        )
+        assertNotNull(parsedLf)
+        assertEquals("Green water bottle", parsedLf?.first)
+        assertEquals("Station 2", parsedLf?.second)
+
+        val ros = listOf(
+            WatchRunOfShowStub("r1", "8:30 AM", "Gate Check-In", done = true),
+            WatchRunOfShowStub("r2", "9:30 AM", "Opening Flags & Safety", done = false),
+        )
+        val next = WatchStoreAndSync.evaluateNextRunOfShowBlock(ros, java.time.LocalTime.of(9, 26))
+        assertNotNull(next)
+        assertEquals(4, next?.minutesUntil)
+        assertTrue(next?.isWithinFiveMinWindow == true)
+    }
 }
 
 

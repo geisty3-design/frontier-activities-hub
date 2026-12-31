@@ -5,13 +5,16 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.BatteryManager
 import android.os.Bundle
 import android.speech.RecognizerIntent
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
@@ -41,6 +44,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 private val WatchRidgeBlack = Color(0xFF050E12)
@@ -102,25 +107,136 @@ fun FrontierPixelWatch4App() {
     var watchOtaStatus by remember { mutableStateOf("v${BuildConfig.VERSION_NAME} installed") }
     var stagedTag by remember { mutableStateOf(WatchOtaUpdater.getPendingStagedTag(context)) }
 
-    // Wrist First Aid Meet Stopwatch
-    var faRunning by remember { mutableStateOf(false) }
+    // v15.0.0 Epoch-Backed Simultaneous Multi-Clock Engine, T-5m Run-of-Show Haptics & Camporee AOD State
+    val initialClockPrefs = remember { WatchStoreAndSync.loadMultiClockPrefs(context) }
+    var nowEpochMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    var faEndEpochMs by remember { mutableLongStateOf(initialClockPrefs.faEndEpochMs) }
+    var faRunning by remember { mutableStateOf(initialClockPrefs.faEndEpochMs > System.currentTimeMillis()) }
     var faRemainingSec by remember(snapshot.firstAid.problemDurationSec) {
-        mutableIntStateOf(snapshot.firstAid.problemDurationSec)
+        val initRem = when {
+            faEndEpochMs > System.currentTimeMillis() -> ((faEndEpochMs - System.currentTimeMillis()) / 1000L).toInt().coerceAtLeast(1)
+            initialClockPrefs.faPausedRemainingSec > 0 -> initialClockPrefs.faPausedRemainingSec
+            else -> snapshot.firstAid.problemDurationSec
+        }
+        mutableIntStateOf(initRem)
     }
 
-    // Wrist Station Rotation Bell Stopwatch
-    var rotRunning by remember { mutableStateOf(false) }
+    var rotEndEpochMs by remember { mutableLongStateOf(initialClockPrefs.rotEndEpochMs) }
+    var rotRunning by remember { mutableStateOf(initialClockPrefs.rotEndEpochMs > System.currentTimeMillis()) }
     var rotRemainingSec by remember(snapshot.rotation.blockMinutes) {
-        mutableIntStateOf(snapshot.rotation.blockMinutes * 60)
+        val initRem = when {
+            rotEndEpochMs > System.currentTimeMillis() -> ((rotEndEpochMs - System.currentTimeMillis()) / 1000L).toInt().coerceAtLeast(1)
+            initialClockPrefs.rotPausedRemainingSec > 0 -> initialClockPrefs.rotPausedRemainingSec
+            else -> snapshot.rotation.blockMinutes * 60
+        }
+        mutableIntStateOf(initRem)
     }
 
-    // Gate Headcount Clicker Selected Activity Index & v7.1.0 5-Organization Wrist Filter
+    // Gate Headcount & Rotary Unit Gate Check-In Indices + 5-Organization Wrist Filter
     var activeOrgFilter by remember { mutableStateOf("CUB_SCOUTS") }
     var selectedActIndex by remember { mutableIntStateOf(0) }
-    // v7.0.0 Wrist Klondike Sled Sprint Stopwatch
-    var klRunning by remember { mutableStateOf(false) }
-    var klElapsedSec by remember { mutableIntStateOf(0) }
+    var selectedGateUnitIdx by remember { mutableIntStateOf(0) }
+
+    // Wrist Klondike / Trail Stopwatch (concurrent with First Aid, Rotation & Weather Hold)
+    var klStartEpochMs by remember { mutableLongStateOf(initialClockPrefs.klStartEpochMs) }
+    var klAccumSec by remember { mutableIntStateOf(initialClockPrefs.klAccumulatedSec) }
+    var klRunning by remember { mutableStateOf(initialClockPrefs.klStartEpochMs > 0L) }
+    var klElapsedSec by remember {
+        val initEl = if (initialClockPrefs.klStartEpochMs > 0L) {
+            initialClockPrefs.klAccumulatedSec + ((System.currentTimeMillis() - initialClockPrefs.klStartEpochMs) / 1000L).toInt().coerceAtLeast(0)
+        } else initialClockPrefs.klAccumulatedSec
+        mutableIntStateOf(initEl)
+    }
     var klPatrolIdx by remember { mutableIntStateOf(0) }
+
+    var fiveMinRosHapticEnabled by remember { mutableStateOf(initialClockPrefs.fiveMinRosHapticEnabled) }
+    var camporeeAodEnabled by remember { mutableStateOf(initialClockPrefs.camporeeAodEnabled) }
+    var alertedRosBlockIds by remember { mutableStateOf(setOf<String>()) }
+    var nwsRefreshing by remember { mutableStateOf(false) }
+
+    fun persistClockPrefs() {
+        WatchStoreAndSync.saveMultiClockPrefs(
+            context,
+            WatchMultiClockPrefs(
+                faEndEpochMs = if (faRunning) faEndEpochMs else 0L,
+                faPausedRemainingSec = if (!faRunning) faRemainingSec else 0,
+                rotEndEpochMs = if (rotRunning) rotEndEpochMs else 0L,
+                rotPausedRemainingSec = if (!rotRunning) rotRemainingSec else 0,
+                klStartEpochMs = if (klRunning) klStartEpochMs else 0L,
+                klAccumulatedSec = klAccumSec,
+                fiveMinRosHapticEnabled = fiveMinRosHapticEnabled,
+                camporeeAodEnabled = camporeeAodEnabled,
+            ),
+        )
+    }
+
+    fun toggleFirstAidClock() {
+        val now = System.currentTimeMillis()
+        if (faRunning) {
+            faRemainingSec = ((faEndEpochMs - now) / 1000L).toInt().coerceAtLeast(0)
+            faRunning = false
+            faEndEpochMs = 0L
+        } else {
+            val base = if (faRemainingSec <= 0) snapshot.firstAid.problemDurationSec else faRemainingSec
+            faRemainingSec = base
+            faEndEpochMs = now + base * 1000L
+            faRunning = true
+        }
+        persistClockPrefs()
+    }
+
+    fun resetFirstAidClock(durationSec: Int = snapshot.firstAid.problemDurationSec) {
+        faRunning = false
+        faEndEpochMs = 0L
+        faRemainingSec = durationSec
+        persistClockPrefs()
+    }
+
+    fun toggleRotationClock() {
+        val now = System.currentTimeMillis()
+        if (rotRunning) {
+            rotRemainingSec = ((rotEndEpochMs - now) / 1000L).toInt().coerceAtLeast(0)
+            rotRunning = false
+            rotEndEpochMs = 0L
+        } else {
+            val base = if (rotRemainingSec <= 0) snapshot.rotation.blockMinutes * 60 else rotRemainingSec
+            rotRemainingSec = base
+            rotEndEpochMs = now + base * 1000L
+            rotRunning = true
+        }
+        persistClockPrefs()
+    }
+
+    fun resetRotationClock(durationSec: Int = snapshot.rotation.blockMinutes * 60) {
+        rotRunning = false
+        rotEndEpochMs = 0L
+        rotRemainingSec = durationSec
+        persistClockPrefs()
+    }
+
+    fun toggleKlondikeClock() {
+        val now = System.currentTimeMillis()
+        if (klRunning) {
+            klAccumSec += ((now - klStartEpochMs) / 1000L).toInt().coerceAtLeast(0)
+            klElapsedSec = klAccumSec
+            klRunning = false
+            klStartEpochMs = 0L
+        } else {
+            klStartEpochMs = now
+            klRunning = true
+        }
+        persistClockPrefs()
+    }
+
+    fun resetKlondikeClock() {
+        klRunning = false
+        klStartEpochMs = 0L
+        klAccumSec = 0
+        klElapsedSec = 0
+        persistClockPrefs()
+    }
+
     // v8.0.0 Wrist Voice Field Memo Bucket & Last Dictated Note
     val voiceBuckets = remember {
         listOf(
@@ -131,7 +247,6 @@ fun FrontierPixelWatch4App() {
     }
     var voiceBucketIdx by remember { mutableIntStateOf(0) }
     var lastWristVoiceMemo by remember { mutableStateOf("") }
-    var nowEpochMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
     val wristSpeechLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult(),
@@ -161,10 +276,44 @@ fun FrontierPixelWatch4App() {
         }
     }
 
-    LaunchedEffect(klRunning) {
-        while (klRunning) {
-            delay(1000L)
-            klElapsedSec += 1
+    // v15.0.0 Wrist Voice-to-Lost-&-Found (#LF-XX) Speech Launcher (Zero Youth PII)
+    val wristLostFoundSpeechLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                ?.trim()
+                .orEmpty()
+            val parsed = WatchStoreAndSync.parseWristLostAndFoundSpeech(spoken)
+            if (parsed != null) {
+                val (desc, zone) = parsed
+                val code = WatchStoreAndSync.nextWristLfCode(snapshot.lostAndFoundItems)
+                val optimistic = WatchLostAndFoundStub(
+                    id = "lf-watch-${System.currentTimeMillis()}",
+                    itemCode = code,
+                    description = desc,
+                    foundAtZone = zone,
+                    pickupLocation = "HQ Check-In Canopy",
+                    isClaimed = false,
+                )
+                snapshot = WatchStoreAndSync.saveSnapshotObject(
+                    context,
+                    snapshot.copy(lostAndFoundItems = listOf(optimistic) + snapshot.lostAndFoundItems),
+                )
+                WatchHaptics.fiveMinuteNextBlockNudge(context)
+                scope.launch {
+                    val sent = WatchStoreAndSync.sendCommandToPhone(
+                        context,
+                        JSONObject()
+                            .put("action", "POST_VOICE_LOST_AND_FOUND")
+                            .put("transcript", spoken)
+                            .put("pickupLocation", "HQ Check-In Canopy"),
+                    )
+                    wristToast = if (sent) "🎒 Posted #$code ($zone) ✓" else "🎒 Saved #$code on Watch"
+                }
+            }
         }
     }
 
@@ -296,42 +445,73 @@ fun FrontierPixelWatch4App() {
         }
     }
 
-    // Weather Hold live second ticker
-    LaunchedEffect(snapshot.weatherHoldEpochMs) {
-        while (snapshot.weatherHoldEpochMs > 0L) {
-            nowEpochMs = System.currentTimeMillis()
+    // Unified Simultaneous Multi-Clock Engine with Distinct Tactile Vibration Signatures (v15.0.0)
+    LaunchedEffect(faRunning, rotRunning, klRunning, snapshot.weatherHoldEpochMs) {
+        var faWarned2m = false
+        var rotWarned2m = false
+        var holdWasActive = WatchStoreAndSync.formatWeatherHoldRemaining(snapshot.weatherHoldEpochMs) != null
+        while (faRunning || rotRunning || klRunning || snapshot.weatherHoldEpochMs > 0L) {
             delay(1000L)
-        }
-    }
+            val now = System.currentTimeMillis()
+            nowEpochMs = now
 
-    // First Aid Meet wrist stopwatch with 2-minute & time-up haptics
-    LaunchedEffect(faRunning) {
-        while (faRunning && faRemainingSec > 0) {
-            delay(1000L)
-            faRemainingSec -= 1
-            if (faRemainingSec == 120) {
-                WatchHaptics.twoMinuteWarning(context)
-                showWristFeedback("2:00 Warning!")
-            } else if (faRemainingSec <= 0) {
-                faRunning = false
-                WatchHaptics.timeUpAlert(context)
-                showWristFeedback("Time Up • 00:00!")
+            if (faRunning) {
+                val rem = ((faEndEpochMs - now) / 1000L).toInt().coerceAtLeast(0)
+                faRemainingSec = rem
+                if (rem <= 120 && rem >= 118 && !faWarned2m) {
+                    faWarned2m = true
+                    WatchHaptics.firstAidClinicalWarning(context)
+                    showWristFeedback("⚕️ 1st Aid 2:00 Warning!")
+                } else if (rem <= 0) {
+                    faRunning = false
+                    faEndEpochMs = 0L
+                    persistClockPrefs()
+                    WatchHaptics.firstAidTimeUp(context)
+                    showWristFeedback("⚕️ 1st Aid Time Up • 00:00!")
+                }
+            }
+
+            if (rotRunning) {
+                val rem = ((rotEndEpochMs - now) / 1000L).toInt().coerceAtLeast(0)
+                rotRemainingSec = rem
+                if (rem <= 120 && rem >= 118 && !rotWarned2m) {
+                    rotWarned2m = true
+                    WatchHaptics.twoMinuteWarning(context)
+                    showWristFeedback("🔔 Rotation 2:00 Warning!")
+                } else if (rem <= 0) {
+                    rotRunning = false
+                    rotEndEpochMs = 0L
+                    persistClockPrefs()
+                    WatchHaptics.rotationBellChime(context)
+                    showWristFeedback("🔔 Rotate Stations!")
+                }
+            }
+
+            if (klRunning) {
+                klElapsedSec = klAccumSec + ((now - klStartEpochMs) / 1000L).toInt().coerceAtLeast(0)
+            }
+
+            if (snapshot.weatherHoldEpochMs > 0L) {
+                val holdNow = WatchStoreAndSync.formatWeatherHoldRemaining(snapshot.weatherHoldEpochMs, now)
+                if (holdWasActive && holdNow == null) {
+                    holdWasActive = false
+                    WatchHaptics.weatherHoldAllClear(context)
+                    showWristFeedback("🌤️ 30m Weather Hold Clear!")
+                }
             }
         }
     }
 
-    // Station Rotation wrist bell timer with 2-minute & period-end haptics
-    LaunchedEffect(rotRunning) {
-        while (rotRunning && rotRemainingSec > 0) {
-            delay(1000L)
-            rotRemainingSec -= 1
-            if (rotRemainingSec == 120) {
-                WatchHaptics.twoMinuteWarning(context)
-            } else if (rotRemainingSec <= 0) {
-                rotRunning = false
-                WatchHaptics.timeUpAlert(context)
-                showWristFeedback("Rotate Stations!")
-            }
+    // Keep screen gently awake in Ultra-Low-Power OLED Camporee AOD Mode
+    DisposableEffect(camporeeAodEnabled) {
+        val win = (context as? Activity)?.window
+        if (camporeeAodEnabled) {
+            win?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            win?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose {
+            win?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
     }
 
@@ -354,6 +534,32 @@ fun FrontierPixelWatch4App() {
         }
     }
 
+    fun requestLiveNwsRefreshOnWrist() {
+        if (nwsRefreshing) return
+        nwsRefreshing = true
+        WatchHaptics.tick(context)
+        scope.launch {
+            val sent = WatchStoreAndSync.sendCommandToPhone(
+                context,
+                JSONObject().put("action", "REQUEST_LIVE_NWS_WEATHER"),
+            )
+            if (sent) {
+                showWristFeedback("☁️ Pulling NWS via Pixel...")
+                nwsRefreshing = false
+            } else {
+                showWristFeedback("☁️ Fetching NWS Wi-Fi...")
+                val direct = WatchStoreAndSync.fetchStandaloneNwsWeatherOnWatch(context, snapshot)
+                nwsRefreshing = false
+                if (direct != null) {
+                    snapshot = direct
+                    showWristFeedback("☁️ ${direct.venueWeather.tempF}°F Updated ✓")
+                } else {
+                    showWristFeedback("Connect Pixel or Wi-Fi")
+                }
+            }
+        }
+    }
+
     val activeWeatherHold = WatchStoreAndSync.formatWeatherHoldRemaining(snapshot.weatherHoldEpochMs, nowEpochMs)
     val acts = snapshot.activities
     val scopedActs = remember(acts, activeOrgFilter) {
@@ -366,6 +572,31 @@ fun FrontierPixelWatch4App() {
     }
     val safeIndex = if (scopedActs.isEmpty()) 0 else selectedActIndex.mod(scopedActs.size)
     val focusedAct = scopedActs.getOrNull(safeIndex)
+
+    // Run-of-Show "T-5 Minute Next Block" Countdown & Automatic Gentle Haptic Nudge (v15.0.0)
+    var nextRosCountdown by remember(focusedAct?.id, focusedAct?.runOfShow) {
+        mutableStateOf(focusedAct?.let { WatchStoreAndSync.evaluateNextRunOfShowBlock(it.runOfShow) })
+    }
+    var currentClockLabel by remember {
+        mutableStateOf(LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a", Locale.US)))
+    }
+    LaunchedEffect(focusedAct?.id, focusedAct?.runOfShow, fiveMinRosHapticEnabled, camporeeAodEnabled) {
+        while (true) {
+            currentClockLabel = LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a", Locale.US))
+            val evaluated = focusedAct?.let { WatchStoreAndSync.evaluateNextRunOfShowBlock(it.runOfShow) }
+            nextRosCountdown = evaluated
+            if (fiveMinRosHapticEnabled && evaluated != null && evaluated.isWithinFiveMinWindow) {
+                val dedupId = "${focusedAct.id}::${evaluated.block.id}"
+                if (dedupId !in alertedRosBlockIds) {
+                    alertedRosBlockIds = alertedRosBlockIds + dedupId
+                    WatchHaptics.fiveMinuteNextBlockNudge(context)
+                    showWristFeedback("⏰ 5m: ${evaluated.block.title.take(18)}")
+                }
+            }
+            delay(15_000L)
+        }
+    }
+
     var selectedCompIdx by remember { mutableIntStateOf(0) }
     var selectedEntryIdx by remember { mutableIntStateOf(0) }
     var selectedCritIdx by remember { mutableIntStateOf(0) }
@@ -396,6 +627,14 @@ fun FrontierPixelWatch4App() {
                 .ifEmpty { snapshot.shelterRollCalls }
         } else {
             snapshot.shelterRollCalls
+        }
+    }
+    val scopedGateUnits = remember(snapshot.gateUnits, activeOrgFilter, focusedAct?.id) {
+        val all = snapshot.gateUnits
+        when (activeOrgFilter) {
+            "CUB_SCOUTS", "DAY_CAMP" -> all.filter { it.unitType.equals("PACK", ignoreCase = true) }.ifEmpty { all }
+            "SCOUTS_BSA" -> all.filter { it.unitType.equals("TROOP", ignoreCase = true) }.ifEmpty { all }
+            else -> all
         }
     }
     val readyStagedFile = WatchOtaUpdater.getReadyStagedApk(context)
@@ -458,6 +697,154 @@ fun FrontierPixelWatch4App() {
         return
     }
 
+    // Deliverable 6: Ultra-Low-Power 14-Hour Saturday Camporee Always-On Display (AOD) HUD
+    if (camporeeAodEnabled) {
+        val batteryPct = remember(currentClockLabel) {
+            val bm = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+            bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)?.takeIf { it in 1..100 } ?: 100
+        }
+        // Subtle 1-minute OLED burn-in protection shift (-2dp..+2dp)
+        val shiftStep = (LocalTime.now().minute % 3) - 1
+        val wx = snapshot.venueWeather
+        val wxAodLine = when {
+            activeWeatherHold != null -> "⚡ HOLD ${activeWeatherHold.substringBefore(" ")}"
+            wx.hasData -> {
+                val feels = if (wx.feelsLikeKind == "WIND_CHILL" && wx.windChillF < wx.tempF) " WC ${wx.windChillF}°" else ""
+                val alertTag = if (wx.activeAlert.isNotBlank()) " ⚠️" else ""
+                "${wx.venueLabel.take(10)} ${wx.tempF}°F$feels$alertTag"
+            }
+            else -> "Period ${snapshot.rotation.activePeriodNumber}/${snapshot.rotation.totalPeriods}"
+        }
+        val activeClocksLine = buildList {
+            add("P${snapshot.rotation.activePeriodNumber}/${snapshot.rotation.totalPeriods}")
+            if (rotRunning) add("🔔%02d:%02d".format(rotRemainingSec / 60, rotRemainingSec % 60))
+            if (faRunning) add("⚕️%02d:%02d".format(faRemainingSec / 60, faRemainingSec % 60))
+            if (snapshot.derby.onTrackHeatNumber > 0) add("H#${snapshot.derby.onTrackHeatNumber}")
+        }.joinToString(" • ")
+
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .padding(horizontal = (12 + shiftStep).dp, vertical = (10 - shiftStep).dp),
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = "$currentClockLabel • 🔋$batteryPct%",
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = WatchEmerald.copy(alpha = 0.85f),
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    text = wxAodLine,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (activeWeatherHold != null || wx.recommendHold) WatchCoral else WatchAmber.copy(alpha = 0.9f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    text = activeClocksLine,
+                    fontSize = 13.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color(0xFFD7EFE5),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                )
+                val nextBlk = nextRosCountdown
+                if (nextBlk != null && focusedAct != null) {
+                    Text(
+                        text = "${nextBlk.block.timeLabel} • ${nextBlk.block.title.take(18)}",
+                        fontSize = 10.sp,
+                        color = if (nextBlk.isWithinFiveMinWindow) WatchAmber else WatchTextMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        CompactChip(
+                            onClick = {
+                                WatchHaptics.tick(context)
+                                val updatedActs = acts.map { act ->
+                                    if (act.id == focusedAct.id) {
+                                        act.copy(
+                                            runOfShow = act.runOfShow.map { r ->
+                                                if (r.id == nextBlk.block.id) r.copy(done = true) else r
+                                            }
+                                        )
+                                    } else act
+                                }
+                                snapshot = WatchStoreAndSync.saveSnapshotObject(
+                                    context,
+                                    snapshot.copy(activities = updatedActs),
+                                )
+                                scope.launch {
+                                    WatchStoreAndSync.sendCommandToPhone(
+                                        context,
+                                        JSONObject()
+                                            .put("action", "TOGGLE_RUN_OF_SHOW_BLOCK")
+                                            .put("activityId", focusedAct.id)
+                                            .put("blockId", nextBlk.block.id)
+                                            .put("done", true),
+                                    )
+                                }
+                            },
+                            label = { Text("✓ Block Done", fontSize = 9.sp) },
+                            colors = ChipDefaults.secondaryChipColors(backgroundColor = Color(0xFF0A1B16)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .border(1.dp, WatchEmerald.copy(alpha = 0.6f), RoundedCornerShape(16.dp)),
+                        )
+                        CompactChip(
+                            onClick = {
+                                WatchHaptics.tick(context)
+                                camporeeAodEnabled = false
+                                persistClockPrefs()
+                            },
+                            label = { Text("Exit AOD", fontSize = 9.sp) },
+                            colors = ChipDefaults.secondaryChipColors(backgroundColor = Color(0xFF14181B)),
+                            modifier = Modifier
+                                .weight(0.85f)
+                                .border(1.dp, WatchAmber.copy(alpha = 0.55f), RoundedCornerShape(16.dp)),
+                        )
+                    }
+                } else {
+                    if (focusedAct != null) {
+                        Text(
+                            text = "Gate: ${focusedAct.checkedInYouth}Y / ${focusedAct.checkedInAdults}A",
+                            fontSize = 10.sp,
+                            color = WatchTextMuted,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                    CompactChip(
+                        onClick = {
+                            WatchHaptics.tick(context)
+                            camporeeAodEnabled = false
+                            persistClockPrefs()
+                        },
+                        label = { Text("✕ Exit 14h Camporee AOD", fontSize = 10.sp) },
+                        colors = ChipDefaults.secondaryChipColors(backgroundColor = Color(0xFF11181C)),
+                        modifier = Modifier.border(1.dp, WatchEmerald.copy(alpha = 0.6f), RoundedCornerShape(16.dp)),
+                    )
+                }
+            }
+        }
+        return
+    }
+
     Scaffold(
         timeText = { TimeText() },
         vignette = { Vignette(vignettePosition = VignettePosition.TopAndBottom) },
@@ -509,22 +896,41 @@ fun FrontierPixelWatch4App() {
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    CompactChip(
-                        onClick = {
-                            WatchHaptics.tick(context)
-                            scope.launch {
-                                phoneConnectedCount = WatchStoreAndSync.countConnectedPhones(context)
-                                WatchStoreAndSync.pullFromDataLayer(context)?.let { snapshot = it }
-                                val ok = WatchStoreAndSync.sendCommandToPhone(
-                                    context,
-                                    JSONObject().put("action", "REQUEST_SYNC"),
-                                )
-                                showWristFeedback(if (ok) "Synced w/ Pixel ✓" else "Offline Cache Ready")
-                            }
-                        },
-                        label = { Text("↻ Sync Phone", fontSize = 11.sp) },
-                        colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
-                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        CompactChip(
+                            onClick = {
+                                WatchHaptics.tick(context)
+                                scope.launch {
+                                    phoneConnectedCount = WatchStoreAndSync.countConnectedPhones(context)
+                                    WatchStoreAndSync.pullFromDataLayer(context)?.let { snapshot = it }
+                                    val ok = WatchStoreAndSync.sendCommandToPhone(
+                                        context,
+                                        JSONObject().put("action", "REQUEST_SYNC"),
+                                    )
+                                    showWristFeedback(if (ok) "Synced w/ Pixel ✓" else "Offline Cache Ready")
+                                }
+                            },
+                            label = { Text("↻ Sync", fontSize = 10.sp) },
+                            colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                            modifier = Modifier.weight(1f),
+                        )
+                        CompactChip(
+                            onClick = {
+                                WatchHaptics.tick(context)
+                                camporeeAodEnabled = true
+                                persistClockPrefs()
+                            },
+                            label = { Text("🔋 14h AOD", fontSize = 10.sp) },
+                            colors = ChipDefaults.secondaryChipColors(
+                                backgroundColor = WatchSurfaceHigh,
+                                contentColor = WatchEmerald,
+                            ),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
             }
 
@@ -607,6 +1013,7 @@ fun FrontierPixelWatch4App() {
                                         WatchHaptics.tick(context)
                                         activeOrgFilter = orgId
                                         selectedActIndex = 0
+                                        selectedGateUnitIdx = 0
                                     },
                                     label = {
                                         Text(
@@ -629,23 +1036,54 @@ fun FrontierPixelWatch4App() {
                 }
             }
 
-            // 1. 30-Minute GTSS Weather Hold Wrist Card (Frontier District & Day Camp, or always pinned when active!)
-            if (activeWeatherHold != null || activeOrgFilter in setOf("FRONTIER_DISTRICT", "DAY_CAMP", "ALL")) {
+            // 1. Live NWS Venue Weather, Wind-Chill & 30-Minute GTSS Weather Hold Card
+            if (activeWeatherHold != null || snapshot.venueWeather.recommendHold || activeOrgFilter in setOf("FRONTIER_DISTRICT", "DAY_CAMP", "CUB_SCOUTS", "SCOUTS_BSA", "ALL")) {
                 item {
+                    val wx = snapshot.venueWeather
                     WatchDeckCard(
-                        eyebrow = "⚡ GTSS SEVERE WEATHER HOLD",
-                        accent = if (activeWeatherHold != null) WatchCoral else WatchEmerald,
+                        eyebrow = if (activeWeatherHold != null) "⚡ GTSS SEVERE WEATHER HOLD" else "☁️ LIVE NWS VENUE WEATHER & HOLD",
+                        accent = if (activeWeatherHold != null || wx.recommendHold || wx.activeAlert.isNotBlank()) WatchCoral else WatchEmerald,
                     ) {
+                        if (wx.hasData) {
+                            val feelsTxt = when {
+                                wx.feelsLikeKind == "WIND_CHILL" && wx.windChillF < wx.tempF -> " • WC ${wx.windChillF}°F"
+                                wx.feelsLikeKind == "HEAT_INDEX" && wx.heatIndexF > wx.tempF -> " • HI ${wx.heatIndexF}°F"
+                                else -> ""
+                            }
+                            Text(
+                                text = "${wx.venueLabel.take(14)}: ${wx.tempF}°F$feelsTxt",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = if (wx.recommendHold || wx.activeAlert.isNotBlank()) WatchCoral else WatchAmber,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Text(
+                                text = if (wx.activeAlert.isNotBlank()) {
+                                    "⚠️ ${wx.activeAlert}"
+                                } else {
+                                    "${wx.shortForecast.ifBlank { "Clear" }} • Wind ${wx.windLabel.ifBlank { "${wx.windSpeedMph} mph" }}"
+                                },
+                                fontSize = 10.sp,
+                                color = if (wx.activeAlert.isNotBlank()) WatchCoral else WatchTextMuted,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                         Text(
-                            text = activeWeatherHold ?: "Trail Status: GREEN ✓",
-                            fontSize = 13.sp,
+                            text = activeWeatherHold ?: if (wx.recommendHold) "⚡ Lightning/Storm — Start 30m Hold!" else "Trail Status: GREEN ✓",
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (activeWeatherHold != null) WatchCoral else WatchEmerald,
+                            color = if (activeWeatherHold != null || wx.recommendHold) WatchCoral else WatchEmerald,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             CompactChip(
@@ -669,6 +1107,7 @@ fun FrontierPixelWatch4App() {
                                             context,
                                             snapshot.copy(weatherHoldEpochMs = 0L),
                                         )
+                                        WatchHaptics.weatherHoldAllClear(context)
                                         scope.launch {
                                             WatchStoreAndSync.sendCommandToPhone(
                                                 context,
@@ -680,8 +1119,8 @@ fun FrontierPixelWatch4App() {
                                 },
                                 label = {
                                     Text(
-                                        text = if (activeWeatherHold == null) "⚡ Start 30m" else "Clear Hold",
-                                        fontSize = 11.sp,
+                                        text = if (activeWeatherHold == null) "⚡ 30m" else "Clear",
+                                        fontSize = 10.sp,
                                     )
                                 },
                                 colors = ChipDefaults.primaryChipColors(
@@ -691,14 +1130,108 @@ fun FrontierPixelWatch4App() {
                                 modifier = Modifier.weight(1f),
                             )
                             CompactChip(
+                                onClick = { requestLiveNwsRefreshOnWrist() },
+                                label = { Text(if (nwsRefreshing) "☁️..." else "☁️ NWS", fontSize = 10.sp) },
+                                colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                                modifier = Modifier.weight(0.9f),
+                            )
+                            CompactChip(
                                 onClick = {
                                     triggerRemoteOrWristPa(
                                         paKind = "WEATHER_HOLD",
                                         fallbackSpeech = "Attention Frontier District Scouts and leaders. A 30-minute severe weather hold is active. Move calmly to the rain shelter.",
                                     )
                                 },
-                                label = { Text("🔊 PA", fontSize = 11.sp) },
+                                label = { Text("🔊", fontSize = 10.sp) },
                                 colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 1B. Simultaneous Multi-Clock Wrist Engine (Concurrent First Aid + Rotation Bell + 30m Hold + Sled)
+            if (activeOrgFilter in setOf("FRONTIER_DISTRICT", "SCOUTS_BSA", "CUB_SCOUTS", "DAY_CAMP", "ALL")) {
+                item {
+                    val runningCount = listOf(faRunning, rotRunning, klRunning, activeWeatherHold != null).count { it }
+                    WatchDeckCard(
+                        eyebrow = "⏱️ MULTI-CLOCK ENGINE ($runningCount ACTIVE)",
+                        accent = if (runningCount > 0) WatchEmerald else WatchAmber,
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            CompactChip(
+                                onClick = {
+                                    WatchHaptics.tick(context)
+                                    toggleFirstAidClock()
+                                },
+                                label = {
+                                    Text(
+                                        text = "⚕️%02d:%02d".format(faRemainingSec / 60, faRemainingSec % 60),
+                                        fontSize = 10.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                    )
+                                },
+                                colors = if (faRunning) {
+                                    ChipDefaults.primaryChipColors(backgroundColor = WatchEmerald, contentColor = Color.Black)
+                                } else {
+                                    ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh)
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            CompactChip(
+                                onClick = {
+                                    WatchHaptics.tick(context)
+                                    toggleRotationClock()
+                                },
+                                label = {
+                                    Text(
+                                        text = "🔔%02d:%02d".format(rotRemainingSec / 60, rotRemainingSec % 60),
+                                        fontSize = 10.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                    )
+                                },
+                                colors = if (rotRunning) {
+                                    ChipDefaults.primaryChipColors(backgroundColor = WatchCopper, contentColor = Color.Black)
+                                } else {
+                                    ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh)
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            CompactChip(
+                                onClick = {
+                                    WatchHaptics.tick(context)
+                                    toggleKlondikeClock()
+                                },
+                                label = {
+                                    Text(
+                                        text = "🛷%02d:%02d".format(klElapsedSec / 60, klElapsedSec % 60),
+                                        fontSize = 10.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                    )
+                                },
+                                colors = if (klRunning) {
+                                    ChipDefaults.primaryChipColors(backgroundColor = WatchAmber, contentColor = Color.Black)
+                                } else {
+                                    ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh)
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            CompactChip(
+                                onClick = {
+                                    WatchHaptics.rotationBellChime(context)
+                                    showWristFeedback("📳 Bell / 1st Aid / 5m Haptics Ready")
+                                },
+                                label = { Text("📳 Haptics", fontSize = 10.sp) },
+                                colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                                modifier = Modifier.weight(1f),
                             )
                         }
                     }
@@ -852,7 +1385,82 @@ fun FrontierPixelWatch4App() {
                 }
             }
 
-            // 3. First Aid Meet Wrist Stopwatch + Haptics (Scouts BSA)
+            // 2C. Wrist Voice-to-Lost-&-Found Instant Poster (#LF-XX -> Phone & Live ?eventBoard)
+            if (activeOrgFilter in setOf("FRONTIER_DISTRICT", "CUB_SCOUTS", "SCOUTS_BSA", "DAY_CAMP", "ALL")) {
+                item {
+                    val openLf = snapshot.lostAndFoundItems.filter { !it.isClaimed }
+                    WatchDeckCard(
+                        eyebrow = "🎒 VOICE → LOST & FOUND (${openLf.size} OPEN)",
+                        accent = WatchAmber,
+                    ) {
+                        Text(
+                            text = "Say e.g. \"Green water bottle at Station 2\" (Zero PII)",
+                            fontSize = 9.sp,
+                            color = WatchTextMuted,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        CompactChip(
+                            onClick = {
+                                WatchHaptics.tick(context)
+                                val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                    putExtra(
+                                        RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                                        RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
+                                    )
+                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
+                                    putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak Lost & Found item + station...")
+                                }
+                                runCatching {
+                                    wristLostFoundSpeechLauncher.launch(speechIntent)
+                                }.onFailure {
+                                    showWristFeedback("Voice input unavailable")
+                                }
+                            },
+                            label = { Text("🎙️ Post Found Item (#LF)", fontSize = 10.sp) },
+                            colors = ChipDefaults.primaryChipColors(backgroundColor = WatchAmber, contentColor = Color.Black),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        openLf.take(4).forEach { lf ->
+                            CompactChip(
+                                onClick = {
+                                    WatchHaptics.tick(context)
+                                    val updatedLf = snapshot.lostAndFoundItems.map {
+                                        if (it.id == lf.id) it.copy(isClaimed = true) else it
+                                    }
+                                    snapshot = WatchStoreAndSync.saveSnapshotObject(
+                                        context,
+                                        snapshot.copy(lostAndFoundItems = updatedLf),
+                                    )
+                                    scope.launch {
+                                        val ok = WatchStoreAndSync.sendCommandToPhone(
+                                            context,
+                                            JSONObject()
+                                                .put("action", "TOGGLE_LOST_AND_FOUND_CLAIMED")
+                                                .put("itemId", lf.itemCode),
+                                        )
+                                        showWristFeedback(if (ok) "✓ #${lf.itemCode} Claimed" else "Marked Claimed on Watch")
+                                    }
+                                },
+                                label = {
+                                    Text(
+                                        text = "#${lf.itemCode} ${lf.description} (${lf.foundAtZone})",
+                                        fontSize = 9.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 3. First Aid Meet Wrist Stopwatch + Clinical Haptics (Scouts BSA)
             if (activeOrgFilter in setOf("SCOUTS_BSA", "ALL")) {
                 item {
                     val mins = faRemainingSec / 60
@@ -886,7 +1494,7 @@ fun FrontierPixelWatch4App() {
                             CompactChip(
                                 onClick = {
                                     WatchHaptics.tick(context)
-                                    faRunning = !faRunning
+                                    toggleFirstAidClock()
                                 },
                                 label = { Text(if (faRunning) "Pause" else "Start", fontSize = 11.sp) },
                                 colors = ChipDefaults.primaryChipColors(backgroundColor = WatchEmerald, contentColor = Color.Black),
@@ -895,8 +1503,7 @@ fun FrontierPixelWatch4App() {
                             CompactChip(
                                 onClick = {
                                     WatchHaptics.tick(context)
-                                    faRunning = false
-                                    faRemainingSec = snapshot.firstAid.problemDurationSec
+                                    resetFirstAidClock(snapshot.firstAid.problemDurationSec)
                                 },
                                 label = { Text("Reset", fontSize = 11.sp) },
                                 colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
@@ -925,8 +1532,7 @@ fun FrontierPixelWatch4App() {
                                 CompactChip(
                                     onClick = {
                                         WatchHaptics.tick(context)
-                                        faRunning = false
-                                        faRemainingSec = dur
+                                        resetFirstAidClock(dur)
                                         snapshot = WatchStoreAndSync.saveSnapshotObject(
                                             context,
                                             snapshot.copy(firstAid = snapshot.firstAid.copy(problemDurationSec = dur)),
@@ -1004,7 +1610,7 @@ fun FrontierPixelWatch4App() {
                             CompactChip(
                                 onClick = {
                                     WatchHaptics.tick(context)
-                                    rotRunning = !rotRunning
+                                    toggleRotationClock()
                                 },
                                 label = { Text(if (rotRunning) "Pause" else "Start", fontSize = 11.sp) },
                                 colors = ChipDefaults.primaryChipColors(backgroundColor = WatchCopper, contentColor = Color.Black),
@@ -1012,9 +1618,8 @@ fun FrontierPixelWatch4App() {
                             )
                             CompactChip(
                                 onClick = {
-                                    WatchHaptics.twoMinuteWarning(context)
-                                    rotRunning = false
-                                    rotRemainingSec = rot.blockMinutes * 60
+                                    WatchHaptics.rotationBellChime(context)
+                                    resetRotationClock(rot.blockMinutes * 60)
                                     val nextP = (rot.activePeriodNumber % rot.totalPeriods.coerceAtLeast(1)) + 1
                                     snapshot = WatchStoreAndSync.saveSnapshotObject(
                                         context,
@@ -1247,7 +1852,7 @@ fun FrontierPixelWatch4App() {
                             CompactChip(
                                 onClick = {
                                     WatchHaptics.tick(context)
-                                    klRunning = !klRunning
+                                    toggleKlondikeClock()
                                 },
                                 label = { Text(if (klRunning) "Stop" else "🛷 Go", fontSize = 10.sp) },
                                 colors = ChipDefaults.primaryChipColors(backgroundColor = WatchEmerald, contentColor = Color.Black),
@@ -1256,8 +1861,8 @@ fun FrontierPixelWatch4App() {
                             CompactChip(
                                 onClick = {
                                     WatchHaptics.tick(context)
-                                    klRunning = false
                                     val recorded = klElapsedSec.coerceAtLeast(1)
+                                    resetKlondikeClock()
                                     scope.launch {
                                         val sent = WatchStoreAndSync.sendCommandToPhone(
                                             context,
@@ -1269,7 +1874,6 @@ fun FrontierPixelWatch4App() {
                                         if (klPatrols.isNotEmpty()) {
                                             klPatrolIdx = (safeKlIdx + 1) % klPatrols.size
                                         }
-                                        klElapsedSec = 0
                                         showWristFeedback(if (sent) "Logged Sled Time ✓" else "Connect Phone")
                                     }
                                 },
@@ -1280,8 +1884,7 @@ fun FrontierPixelWatch4App() {
                             CompactChip(
                                 onClick = {
                                     WatchHaptics.tick(context)
-                                    klRunning = false
-                                    klElapsedSec = 0
+                                    resetKlondikeClock()
                                 },
                                 label = { Text("0:00", fontSize = 10.sp) },
                                 colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
@@ -1307,7 +1910,7 @@ fun FrontierPixelWatch4App() {
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Text(
-                            text = "Add events or sync Google Calendar on your Pixel phone, then tap ↻ Sync Phone.",
+                            text = "Add events or sync Google Calendar on your Pixel phone, then tap ↻ Sync.",
                             fontSize = 10.sp,
                             color = WatchTextMuted,
                             textAlign = TextAlign.Center,
@@ -1464,14 +2067,206 @@ fun FrontierPixelWatch4App() {
                 }
             }
 
-            // 6B. v9.0.0 Wrist Run-of-Show Timeline Checkoff Deck (Cubs, Scouts BSA, Day Camp, All)
+            // 6A. Wrist Unit Gate Check-In & Shelter Accountability Roll-Call (Pack/Troop Rotary Selector)
+            if (activeOrgFilter in setOf("CUB_SCOUTS", "SCOUTS_BSA", "DAY_CAMP", "FRONTIER_DISTRICT", "ALL") && scopedGateUnits.isNotEmpty()) {
+                item {
+                    val arrivedCnt = scopedGateUnits.count { it.participationStage == "CHECKED_IN" }
+                    val safeGuIdx = selectedGateUnitIdx.mod(scopedGateUnits.size)
+                    val gu = scopedGateUnits[safeGuIdx]
+                    val isArrived = gu.participationStage == "CHECKED_IN"
+                    val targetActId = focusedAct?.id ?: gu.activityId
+
+                    WatchDeckCard(
+                        eyebrow = "⛺ UNIT GATE CHECK-IN ($arrivedCnt/${scopedGateUnits.size})",
+                        accent = if (isArrived) WatchEmerald else WatchAmber,
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            CompactChip(
+                                onClick = {
+                                    WatchHaptics.tick(context)
+                                    selectedGateUnitIdx = (safeGuIdx - 1 + scopedGateUnits.size) % scopedGateUnits.size
+                                },
+                                label = { Text("◀", fontSize = 10.sp) },
+                                colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                            )
+                            Text(
+                                text = "${gu.unitLabel}\n${if (isArrived) "On-Site ✓ (${gu.youthCount}Y/${gu.adultCount}A)" else "Registered / Invited"}",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = if (isArrived) WatchEmerald else WatchTextPrimary,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            CompactChip(
+                                onClick = {
+                                    WatchHaptics.tick(context)
+                                    selectedGateUnitIdx = (safeGuIdx + 1) % scopedGateUnits.size
+                                },
+                                label = { Text("▶", fontSize = 10.sp) },
+                                colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                            )
+                        }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            CompactChip(
+                                onClick = {
+                                    WatchHaptics.twoMinuteWarning(context)
+                                    val nextArrived = !isArrived
+                                    val nextStage = if (nextArrived) "CHECKED_IN" else "REGISTERED"
+                                    val updatedUnits = snapshot.gateUnits.map {
+                                        if (it.unitId == gu.unitId) it.copy(participationStage = nextStage) else it
+                                    }
+                                    snapshot = WatchStoreAndSync.saveSnapshotObject(
+                                        context,
+                                        snapshot.copy(gateUnits = updatedUnits),
+                                    )
+                                    scope.launch {
+                                        val ok = WatchStoreAndSync.sendCommandToPhone(
+                                            context,
+                                            JSONObject()
+                                                .put("action", "UNIT_GATE_CHECKIN")
+                                                .put("activityId", targetActId)
+                                                .put("unitId", gu.unitId)
+                                                .put("unitLabel", gu.unitLabel)
+                                                .put("arrived", nextArrived),
+                                        )
+                                        showWristFeedback(
+                                            if (ok) "${gu.unitLabel} ${if (nextArrived) "Arrived ✓" else "Reset"}"
+                                            else "Saved on Watch"
+                                        )
+                                    }
+                                },
+                                label = {
+                                    Text(
+                                        text = if (isArrived) "✓ On-Site" else "Mark Arrived",
+                                        fontSize = 10.sp,
+                                    )
+                                },
+                                colors = if (isArrived) {
+                                    ChipDefaults.primaryChipColors(backgroundColor = WatchEmerald, contentColor = Color.Black)
+                                } else {
+                                    ChipDefaults.primaryChipColors(backgroundColor = WatchAmber, contentColor = Color.Black)
+                                },
+                                modifier = Modifier.weight(1.2f),
+                            )
+                            CompactChip(
+                                onClick = {
+                                    WatchHaptics.tick(context)
+                                    val nextSafe = !gu.shelterAccountedFor
+                                    val updatedUnits = snapshot.gateUnits.map {
+                                        if (it.unitId == gu.unitId) it.copy(shelterAccountedFor = nextSafe) else it
+                                    }
+                                    snapshot = WatchStoreAndSync.saveSnapshotObject(
+                                        context,
+                                        snapshot.copy(gateUnits = updatedUnits),
+                                    )
+                                    scope.launch {
+                                        val ok = WatchStoreAndSync.sendCommandToPhone(
+                                            context,
+                                            JSONObject()
+                                                .put("action", "TOGGLE_SHELTER_UNIT")
+                                                .put("activityId", targetActId)
+                                                .put("unitLabel", gu.unitLabel)
+                                                .put("accountedFor", nextSafe),
+                                        )
+                                        showWristFeedback(
+                                            if (ok) "${gu.unitLabel} Shelter ${if (nextSafe) "Safe ✓" else "Pending"}"
+                                            else "Saved on Watch"
+                                        )
+                                    }
+                                },
+                                label = { Text(if (gu.shelterAccountedFor) "⛈️ Safe ✓" else "⛈️ Safe", fontSize = 10.sp) },
+                                colors = if (gu.shelterAccountedFor) {
+                                    ChipDefaults.primaryChipColors(backgroundColor = WatchEmerald, contentColor = Color.Black)
+                                } else {
+                                    ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh)
+                                },
+                                modifier = Modifier.weight(0.95f),
+                            )
+                        }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            CompactChip(
+                                onClick = {
+                                    WatchHaptics.tick(context)
+                                    val updatedUnits = snapshot.gateUnits.map {
+                                        if (it.unitId == gu.unitId) {
+                                            it.copy(participationStage = "CHECKED_IN", youthCount = it.youthCount + 1)
+                                        } else it
+                                    }
+                                    snapshot = WatchStoreAndSync.saveSnapshotObject(
+                                        context,
+                                        snapshot.copy(gateUnits = updatedUnits),
+                                    )
+                                    scope.launch {
+                                        WatchStoreAndSync.sendCommandToPhone(
+                                            context,
+                                            JSONObject()
+                                                .put("action", "UNIT_GATE_CHECKIN")
+                                                .put("activityId", targetActId)
+                                                .put("unitId", gu.unitId)
+                                                .put("unitLabel", gu.unitLabel)
+                                                .put("arrived", true)
+                                                .put("youthDelta", 1),
+                                        )
+                                    }
+                                },
+                                label = { Text("+1 Youth", fontSize = 9.sp) },
+                                colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                                modifier = Modifier.weight(1f),
+                            )
+                            CompactChip(
+                                onClick = {
+                                    WatchHaptics.tick(context)
+                                    val updatedUnits = snapshot.gateUnits.map {
+                                        if (it.unitId == gu.unitId) {
+                                            it.copy(participationStage = "CHECKED_IN", adultCount = it.adultCount + 1)
+                                        } else it
+                                    }
+                                    snapshot = WatchStoreAndSync.saveSnapshotObject(
+                                        context,
+                                        snapshot.copy(gateUnits = updatedUnits),
+                                    )
+                                    scope.launch {
+                                        WatchStoreAndSync.sendCommandToPhone(
+                                            context,
+                                            JSONObject()
+                                                .put("action", "UNIT_GATE_CHECKIN")
+                                                .put("activityId", targetActId)
+                                                .put("unitId", gu.unitId)
+                                                .put("unitLabel", gu.unitLabel)
+                                                .put("arrived", true)
+                                                .put("adultDelta", 1),
+                                        )
+                                    }
+                                },
+                                label = { Text("+1 Adult", fontSize = 9.sp) },
+                                colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 6B. Wrist Run-of-Show Timeline Checkoff + "T-5 Minute Next Block" Haptic Tap
             if (activeOrgFilter in setOf("CUB_SCOUTS", "SCOUTS_BSA", "DAY_CAMP", "ALL") && focusedAct != null) {
                 item {
                     val ros = focusedAct.runOfShow
                     val doneCount = ros.count { it.done }
                     WatchDeckCard(
                         eyebrow = "📋 WRIST RUN-OF-SHOW (${doneCount}/${ros.size})",
-                        accent = WatchEmerald,
+                        accent = if (nextRosCountdown?.isWithinFiveMinWindow == true) WatchAmber else WatchEmerald,
                     ) {
                         CompactChip(
                             onClick = {
@@ -1491,6 +2286,55 @@ fun FrontierPixelWatch4App() {
                             colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
                             modifier = Modifier.fillMaxWidth(),
                         )
+
+                        val nextUp = nextRosCountdown
+                        if (nextUp != null) {
+                            val minsTxt = when {
+                                nextUp.minutesUntil < 0 -> "NOW (${-nextUp.minutesUntil}m in)"
+                                nextUp.minutesUntil == 0 -> "STARTING NOW"
+                                else -> "in ${nextUp.minutesUntil}m"
+                            }
+                            Text(
+                                text = "⏰ Next $minsTxt: ${nextUp.block.timeLabel} ${nextUp.block.title}",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (nextUp.isWithinFiveMinWindow) WatchAmber else WatchEmerald,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            CompactChip(
+                                onClick = {
+                                    WatchHaptics.tick(context)
+                                    fiveMinRosHapticEnabled = !fiveMinRosHapticEnabled
+                                    persistClockPrefs()
+                                    showWristFeedback(if (fiveMinRosHapticEnabled) "🔔 5m Haptic: ON ✓" else "5m Haptic: Muted")
+                                },
+                                label = { Text(if (fiveMinRosHapticEnabled) "🔔 5m Tap: ON" else "🔕 5m: OFF", fontSize = 9.sp) },
+                                colors = if (fiveMinRosHapticEnabled) {
+                                    ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh, contentColor = WatchEmerald)
+                                } else {
+                                    ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh)
+                                },
+                                modifier = Modifier.weight(1.2f),
+                            )
+                            CompactChip(
+                                onClick = {
+                                    WatchHaptics.fiveMinuteNextBlockNudge(context)
+                                    showWristFeedback("⏰ 5m Pre-Block Haptic Tap")
+                                },
+                                label = { Text("📳 Test", fontSize = 9.sp) },
+                                colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                                modifier = Modifier.weight(0.8f),
+                            )
+                        }
 
                         if (ros.isEmpty()) {
                             Text(

@@ -5526,3 +5526,211 @@ export function buildWebReimbursementVoucherPrintHtml(st = {}, volunteerName = '
     ` : ''}
   </body></html>`;
 }
+
+// =========================================================================
+// v15.0.0 — FIELD WATCH & HANDS-FREE VOICE LOST & FOUND (#LF-XX),
+// ROTARY-SYNCED UNIT GATE CHECK-IN & RUN-OF-SHOW T-5M COUNTDOWN HELPERS
+// =========================================================================
+
+export function parseWebVoiceLostAndFoundTranscript(rawTranscript = '') {
+  let cleaned = String(rawTranscript || '')
+    .replace(/\S+@\S+\.\S+/g, '')
+    .replace(/\b(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}\b/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^[.,;!?]+|[.,;!?]+$/g, '')
+    .replace(/^(?:lost\s+and\s+found|lost|found|missing|dropped|left\s+behind|post|log)\s+/i, '')
+    .trim();
+  if (!cleaned) return null;
+
+  let foundAtZone = 'Field / Station Area';
+  const zm = /\s+(?:found\s+at|found\s+near|found\s+by|found\s+in|at|near|by|outside|inside)\s+([A-Za-z0-9#&\-\s]{2,36})$/i.exec(cleaned);
+  if (zm) {
+    const candidateZone = zm[1].trim();
+    const candidateDesc = cleaned.slice(0, zm.index).replace(/\s+found$/i, '').trim();
+    if (candidateZone && candidateDesc.length >= 2) {
+      foundAtZone = (candidateZone.charAt(0).toUpperCase() + candidateZone.slice(1)).slice(0, 36);
+      cleaned = candidateDesc;
+    }
+  }
+  const description = (cleaned.charAt(0).toUpperCase() + cleaned.slice(1)).slice(0, 110);
+  return description ? { description, foundAtZone } : null;
+}
+
+export function nextWebLostAndFoundCode(existing = []) {
+  const nums = (Array.isArray(existing) ? existing : [])
+    .map((item) => {
+      const m = /LF-(\d+)/i.exec(String(item?.itemCode || ''));
+      return m ? Number(m[1]) || 0 : 0;
+    });
+  const maxNum = nums.length ? Math.max(...nums, existing.length) : 0;
+  return `LF-${String(maxNum + 1).padStart(2, '0')}`;
+}
+
+export function postWebVoiceLostAndFound(st, rawTranscript, activityId = '', pickupLocation = 'HQ Check-In Canopy') {
+  const parsed = parseWebVoiceLostAndFoundTranscript(rawTranscript);
+  if (!parsed || !st) return null;
+  st.lostAndFoundItems = Array.isArray(st.lostAndFoundItems) ? st.lostAndFoundItems : [];
+  const resolvedActId = activityId || st.publicEventBoard?.focusedActivityId ||
+    (st.activities || []).find((a) => Number(a.cycleYear) === Number(st.selectedCycleYear))?.id || '';
+  const itemCode = nextWebLostAndFoundCode(st.lostAndFoundItems);
+  const created = {
+    id: `lf-${Date.now()}`,
+    itemCode,
+    activityId: resolvedActId,
+    description: parsed.description,
+    foundAtZone: parsed.foundAtZone,
+    pickupLocation: pickupLocation || 'HQ Check-In Canopy',
+    claimedByUnit: '',
+    isClaimed: false,
+    photoDataUrl: '',
+  };
+  st.lostAndFoundItems.unshift(created);
+  return created;
+}
+
+export function parseWebClockLabelMinutes(timeLabel = '') {
+  const m = /^\s*(\d{1,2})(?::(\d{2}))?\s*([AaPp][Mm])?\s*$/.exec(String(timeLabel || '').trim());
+  if (!m) return null;
+  const rawHour = Number(m[1]);
+  const minute = m[2] ? Number(m[2]) : 0;
+  if (!Number.isFinite(rawHour) || !Number.isFinite(minute) || minute < 0 || minute > 59) return null;
+  const mer = (m[3] || '').toUpperCase();
+  let hour24 = rawHour;
+  if (mer === 'AM') {
+    if (rawHour === 12) hour24 = 0;
+    else if (rawHour < 1 || rawHour > 11) return null;
+  } else if (mer === 'PM') {
+    if (rawHour === 12) hour24 = 12;
+    else if (rawHour >= 1 && rawHour <= 11) hour24 = rawHour + 12;
+    else return null;
+  } else if (rawHour < 0 || rawHour > 23) {
+    return null;
+  }
+  return hour24 * 60 + minute;
+}
+
+export function evaluateWebNextRunOfShowCountdown(runOfShow = [], nowDate = new Date()) {
+  const nowMins = nowDate.getHours() * 60 + nowDate.getMinutes();
+  const candidates = (Array.isArray(runOfShow) ? runOfShow : [])
+    .filter((blk) => blk && !blk.done)
+    .map((blk) => {
+      const mins = parseWebClockLabelMinutes(blk.timeLabel);
+      return mins === null ? null : { block: blk, minutesUntil: mins - nowMins };
+    })
+    .filter((x) => x && x.minutesUntil >= -15)
+    .sort((a, b) => a.minutesUntil - b.minutesUntil);
+  if (!candidates.length) return null;
+  const top = candidates[0];
+  return {
+    blockId: top.block.id,
+    timeLabel: top.block.timeLabel || '',
+    title: top.block.title || '',
+    ownerRole: top.block.ownerRole || '',
+    minutesUntil: top.minutesUntil,
+    isWithinFiveMinWindow: top.minutesUntil >= 0 && top.minutesUntil <= 5,
+  };
+}
+
+export function buildWebGateUnitsSummary(st = {}, focusedAct = null) {
+  const act = focusedAct ||
+    (st.activities || []).find((a) => a.id === st.publicEventBoard?.focusedActivityId) ||
+    (st.activities || []).find((a) => Number(a.cycleYear) === Number(st.selectedCycleYear)) ||
+    (st.activities || [])[0] || null;
+  const actId = act?.id || '';
+  const ciMap = new Map();
+  (st.derbyAndCheckIn?.unitCheckIns || [])
+    .filter((ci) => !actId || ci.activityId === actId)
+    .forEach((ci) => ciMap.set(String(ci.unitLabel || '').trim().toLowerCase(), ci));
+  const shMap = new Map();
+  (st.shelterRollCalls || [])
+    .filter((rc) => !actId || !rc.activityId || rc.activityId === actId)
+    .forEach((rc) => shMap.set(String(rc.unitLabel || '').trim().toLowerCase(), rc));
+
+  const units = Array.isArray(st.frontierUnits) ? st.frontierUnits : [];
+  const filtered = units.filter((u) => {
+    if (!act) return true;
+    if (act.track === 'CUB_SCOUTS' || act.track === 'DAY_CAMP') {
+      return String(u.unitType).toUpperCase() === 'PACK' || Boolean(act.unitParticipation?.[u.id]);
+    }
+    if (act.track === 'SCOUTS_BSA') {
+      return String(u.unitType).toUpperCase() === 'TROOP' || Boolean(act.unitParticipation?.[u.id]);
+    }
+    return true;
+  });
+  const pool = filtered.length ? filtered : units;
+  return pool.map((u) => {
+    const norm = String(u.unitLabel || '').trim().toLowerCase();
+    const ci = ciMap.get(norm);
+    const stage = (act?.unitParticipation?.[u.id] === 'CHECKED_IN' || ci)
+      ? 'CHECKED_IN'
+      : (act?.unitParticipation?.[u.id] || 'NONE');
+    return {
+      unitId: u.id,
+      activityId: actId,
+      unitLabel: u.unitLabel,
+      unitType: u.unitType || 'PACK',
+      participationStage: stage,
+      youthCount: Number(ci?.youthCount) || 0,
+      adultCount: Number(ci?.adultCount) || 0,
+      shelterAccountedFor: Boolean(shMap.get(norm)?.accountedFor),
+    };
+  });
+}
+
+export function applyWebUnitGateCheckIn(st, activityId, unitId, unitLabel, arrived = true, youthDelta = 0, adultDelta = 0) {
+  if (!st) return '';
+  const act = (st.activities || []).find((a) => a.id === activityId) ||
+    (st.activities || []).find((a) => Number(a.cycleYear) === Number(st.selectedCycleYear)) ||
+    (st.activities || [])[0] || null;
+  st.frontierUnits = Array.isArray(st.frontierUnits) ? st.frontierUnits : [];
+  let unit = st.frontierUnits.find((u) =>
+    (unitId && u.id === unitId) || (unitLabel && String(u.unitLabel).toLowerCase() === String(unitLabel).trim().toLowerCase())
+  );
+  const cleanLabel = (unit?.unitLabel || String(unitLabel || '').trim());
+  if (!cleanLabel) return '';
+  if (!unit) {
+    unit = {
+      id: unitId || `unit-${cleanLabel.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+      unitLabel: cleanLabel,
+      unitType: /^troop/i.test(cleanLabel) ? 'TROOP' : 'PACK',
+    };
+    st.frontierUnits.push(unit);
+  }
+  if (!act) return `Saved ${cleanLabel}`;
+
+  st.derbyAndCheckIn = st.derbyAndCheckIn || { unitCheckIns: [] };
+  st.derbyAndCheckIn.unitCheckIns = Array.isArray(st.derbyAndCheckIn.unitCheckIns) ? st.derbyAndCheckIn.unitCheckIns : [];
+  const existingCi = st.derbyAndCheckIn.unitCheckIns.find(
+    (c) => c.activityId === act.id && String(c.unitLabel).toLowerCase() === cleanLabel.toLowerCase()
+  );
+  const nextY = Math.max(0, (Number(existingCi?.youthCount) || 0) + (Number(youthDelta) || 0));
+  const nextA = Math.max(0, (Number(existingCi?.adultCount) || 0) + (Number(adultDelta) || 0));
+
+  st.derbyAndCheckIn.unitCheckIns = st.derbyAndCheckIn.unitCheckIns.filter(
+    (c) => !(c.activityId === act.id && String(c.unitLabel).toLowerCase() === cleanLabel.toLowerCase())
+  );
+  if (arrived) {
+    st.derbyAndCheckIn.unitCheckIns.push({
+      id: existingCi?.id || `uci-${act.id}-${unit.id}-${Date.now()}`,
+      activityId: act.id,
+      unitLabel: cleanLabel,
+      youthCount: nextY,
+      adultCount: (!existingCi && nextA === 0 && !adultDelta) ? 2 : nextA,
+      paidVerified: true,
+      twoDeepVerified: true,
+    });
+  }
+
+  act.unitParticipation = act.unitParticipation || {};
+  act.unitParticipation[unit.id] = arrived ? 'CHECKED_IN' : 'REGISTERED';
+  act.checkedInUnits = Object.values(act.unitParticipation).filter((v) => v === 'CHECKED_IN').length;
+  const appYDelta = arrived ? (Number(youthDelta) || 0) : -(Number(existingCi?.youthCount) || 0);
+  const appADelta = arrived
+    ? ((!existingCi && !adultDelta) ? 2 : (Number(adultDelta) || 0))
+    : -(Number(existingCi?.adultCount) || 0);
+  act.checkedInYouth = Math.max(0, (Number(act.checkedInYouth) || 0) + appYDelta);
+  act.checkedInAdults = Math.max(0, (Number(act.checkedInAdults) || 0) + appADelta);
+  return arrived ? `${cleanLabel} Checked In at Gate ✓` : `${cleanLabel} reset to Registered`;
+}
+
