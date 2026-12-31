@@ -1864,6 +1864,148 @@ fun FrontierPixelWatch4App() {
                 }
             }
 
+            // 5A-2. Regatta & Space Derby Double-Elimination Bracket Quick-Tap (Cub Scouts)
+            if (activeOrgFilter in setOf("CUB_SCOUTS", "ALL")) {
+                item {
+                    val sb = snapshot.springBracket
+                    WatchDeckCard(
+                        eyebrow = "⛵ BRACKET • ${if (sb.hasActiveMatch) "HEAT #${sb.matchNumber} (R${sb.roundNumber})" else "REGATTA / SPACE"}",
+                        accent = WatchEmerald,
+                    ) {
+                        Text(
+                            text = sb.leaderSummary,
+                            fontSize = 10.sp,
+                            color = WatchAmber,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        if (sb.hasActiveMatch) {
+                            Text(
+                                text = "L1 ${sb.lane1Craft} vs L2 ${sb.lane2Craft}",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = WatchTextPrimary,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                CompactChip(
+                                    onClick = {
+                                        WatchHaptics.tick(context)
+                                        scope.launch {
+                                            val ok = WatchStoreAndSync.sendCommandToPhone(
+                                                context,
+                                                JSONObject()
+                                                    .put("action", "RECORD_SPRING_BRACKET_WINNER")
+                                                    .put("matchNumber", sb.matchNumber)
+                                                    .put("winnerCraft", sb.lane1Craft),
+                                            )
+                                            showWristFeedback(if (ok) "L1 ${sb.lane1Craft} Wins ✓" else "Connect Pixel")
+                                        }
+                                    },
+                                    label = { Text("L1 ${sb.lane1Craft}", fontSize = 9.5.sp) },
+                                    colors = ChipDefaults.primaryChipColors(backgroundColor = WatchEmerald, contentColor = Color.Black),
+                                    modifier = Modifier.weight(1f),
+                                )
+                                CompactChip(
+                                    onClick = {
+                                        WatchHaptics.tick(context)
+                                        scope.launch {
+                                            val ok = WatchStoreAndSync.sendCommandToPhone(
+                                                context,
+                                                JSONObject()
+                                                    .put("action", "RECORD_SPRING_BRACKET_WINNER")
+                                                    .put("matchNumber", sb.matchNumber)
+                                                    .put("winnerCraft", sb.lane2Craft),
+                                            )
+                                            showWristFeedback(if (ok) "L2 ${sb.lane2Craft} Wins ✓" else "Connect Pixel")
+                                        }
+                                    },
+                                    label = { Text("L2 ${sb.lane2Craft}", fontSize = 9.5.sp) },
+                                    colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 5A-3. Evening Camporee Campfire Emcee Cue Deck (Scouts BSA)
+            if (activeOrgFilter in setOf("SCOUTS_BSA", "ALL")) {
+                item {
+                    val cf = snapshot.campfireCue
+                    WatchDeckCard(
+                        eyebrow = "🔥 CAMPFIRE EMCEE (${cf.doneCount}/${cf.totalItems})",
+                        accent = WatchCopper,
+                    ) {
+                        if (cf.currentId.isNotBlank()) {
+                            Text(
+                                text = "${if (cf.currentUnit.isNotBlank()) "${cf.currentUnit}: " else ""}${cf.currentTitle}",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = WatchTextPrimary,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            if (cf.nextTitle.isNotBlank()) {
+                                Text(
+                                    text = "On Deck: ${cf.nextTitle}",
+                                    fontSize = 9.5.sp,
+                                    color = WatchTextMuted,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                            CompactChip(
+                                onClick = {
+                                    WatchHaptics.tick(context)
+                                    val updatedCue = cf.copy(
+                                        doneCount = (cf.doneCount + 1).coerceAtMost(cf.totalItems),
+                                        currentId = "",
+                                        currentTitle = cf.nextTitle,
+                                        nextTitle = "",
+                                    )
+                                    snapshot = WatchStoreAndSync.saveSnapshotObject(
+                                        context,
+                                        snapshot.copy(campfireCue = updatedCue),
+                                    )
+                                    scope.launch {
+                                        val ok = WatchStoreAndSync.sendCommandToPhone(
+                                            context,
+                                            JSONObject()
+                                                .put("action", "MARK_CAMPFIRE_ITEM_DONE")
+                                                .put("itemId", cf.currentId),
+                                        )
+                                        showWristFeedback(if (ok) "🔥 Next Campfire Act ✓" else "Marked Done Locally")
+                                    }
+                                },
+                                label = { Text("✓ Done → Next Act", fontSize = 10.sp) },
+                                colors = ChipDefaults.primaryChipColors(backgroundColor = WatchCopper, contentColor = Color.Black),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        } else {
+                            Text(
+                                text = if (cf.totalItems > 0) "All ${cf.totalItems} campfire acts complete ✓" else "Build Campfire Run-Order in Scouts BSA",
+                                fontSize = 10.sp,
+                                color = WatchTextMuted,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
+            }
+
             // 5B. Tactical Radio Dispatch (Frontier District) — cleanly separated from Scouts BSA Klondike!
             if (activeOrgFilter in setOf("FRONTIER_DISTRICT", "ALL")) {
                 item {

@@ -7015,7 +7015,7 @@ export function exportWebSanitizedCrossDistrictTemplateJson(appState = {}, activ
   return JSON.stringify(
     {
       format: WEB_TEMPLATE_FORMAT_V18,
-      appVersion: '18.0.0',
+      appVersion: '18.2.0',
       exportedAtIso: new Date().toISOString(),
       originDistrict: 'Frontier District • Hawk Mountain Council',
       zeroWorkspaceDataVerified: true,
@@ -7156,7 +7156,7 @@ export function encodeWebHandoverCapsuleJson(
   return JSON.stringify(
     {
       format: WEB_HANDOVER_FORMAT_V18,
-      appVersion: '18.0.0',
+      appVersion: '18.2.0',
       exportedAtIso: new Date().toISOString(),
       preparedBy: appState.profile?.name || 'Chad D. Geist',
       incomingLeadName: String(incomingLeadName || 'Incoming Frontier Activities Lead').trim(),
@@ -8106,6 +8106,427 @@ export function buildWebVolunteerTimeclockSheetPrintHtml(appState = {}, activity
     </div>
   </body></html>`;
 }
+
+// =========================================================================
+// v18.2.0 — SPECIALIZED CUB & SCOUTS BSA EVENT ENGINES
+// 1. Double-Elimination Bracket & Lane-Heat Engine (Raingutter Regatta & Space Derby)
+// 2. District Fishing Derby Catch-and-Release Ledger (Outdoor Program ext. 1225)
+// 3. Merit Badge Midway & Cub Adventure Classroom Matrix (Dudley Edward Snyder)
+// 4. Evening Camporee Campfire Run-Order & Skit Screening Builder
+// 5. Conservation & Good-Turn Service Impact Tracker + Unit Service Certificates PDF
+// =========================================================================
+
+export const WEB_FISH_SPECIES = [
+  'Largemouth Bass',
+  'Smallmouth Bass',
+  'Bluegill / Sunfish',
+  'Rainbow Trout',
+  'Brook / Brown Trout',
+  'Channel Catfish',
+  'Yellow Perch',
+  'Crappie',
+  'Carp',
+];
+
+export const WEB_CAMPFIRE_KINDS = [
+  ['OPENING_FLAGS', '🇺🇸 Opening Flags / Flame Lighting'],
+  ['UNIT_SKIT', '🎭 Screened Unit Skit'],
+  ['UNIT_SONG_CHEER', '🎶 Unit Song / Run-On Cheer'],
+  ['RECOGNITION_OA', '🏅 Awards / OA Call-Out'],
+  ['SCOUTMASTER_VESPERS', '🕯️ Scoutmaster Minute / Vespers'],
+];
+
+export function labelWebCampfireKind(code = 'UNIT_SKIT') {
+  return (WEB_CAMPFIRE_KINDS.find(([k]) => k === code) || WEB_CAMPFIRE_KINDS[1])[1];
+}
+
+export function roundWebQuarterInch(val = 0) {
+  const num = Math.min(96, Math.max(0.25, Number(val) || 0.25));
+  return Math.round(num * 4) / 4;
+}
+
+export function seedWebDoubleEliminationRound(spring = {}) {
+  const entries = Array.isArray(spring.entries) ? [...spring.entries] : [];
+  const matches = Array.isArray(spring.matches) ? [...spring.matches] : [];
+  const active = entries.filter((e) => (Number(e.losses) || 0) < 2);
+  if (active.length < 2) return { ...spring, entries, matches };
+  if (matches.some((m) => !m.winnerCraft && m.craftB !== 'BYE')) return { ...spring, entries, matches };
+
+  const nextRound = matches.reduce((mx, m) => Math.max(mx, Number(m.roundNumber) || 0), 0) + 1;
+  let nextMatchNum = matches.reduce((mx, m) => Math.max(mx, Number(m.matchNumber) || 0), 0) + 1;
+  const newMatches = [];
+
+  const undefeated = active.filter((e) => (Number(e.losses) || 0) === 0).sort((a, b) => (Number(b.wins) || 0) - (Number(a.wins) || 0));
+  const oneLoss = active.filter((e) => (Number(e.losses) || 0) === 1).sort((a, b) => (Number(b.wins) || 0) - (Number(a.wins) || 0));
+
+  const pairGroup = (list, side) => {
+    for (let i = 0; i < list.length; i += 2) {
+      const a = list[i];
+      const b = list[i + 1];
+      if (b) {
+        newMatches.push({
+          matchNumber: nextMatchNum++,
+          roundNumber: nextRound,
+          bracketSide: side,
+          craftA: a.craftNumber,
+          craftB: b.craftNumber,
+          winnerCraft: '',
+        });
+      } else if (list.length > 1) {
+        newMatches.push({
+          matchNumber: nextMatchNum++,
+          roundNumber: nextRound,
+          bracketSide: side,
+          craftA: a.craftNumber,
+          craftB: 'BYE',
+          winnerCraft: a.craftNumber,
+        });
+      }
+    }
+  };
+
+  if (undefeated.length === 1 && oneLoss.length === 1) {
+    newMatches.push({
+      matchNumber: nextMatchNum++,
+      roundNumber: nextRound,
+      bracketSide: 'CHAMPIONSHIP',
+      craftA: undefeated[0].craftNumber,
+      craftB: oneLoss[0].craftNumber,
+      winnerCraft: '',
+    });
+  } else {
+    if (undefeated.length >= 2) pairGroup(undefeated, 'WINNERS');
+    if (oneLoss.length >= 2) pairGroup(oneLoss, 'CONSOLATION');
+    if (!newMatches.length && active.length >= 2) pairGroup(active, 'CHAMPIONSHIP');
+  }
+
+  return {
+    ...spring,
+    eventMode: spring.eventMode || 'RAINGUTTER_REGATTA',
+    entries,
+    matches: [...matches, ...newMatches],
+  };
+}
+
+export function recordAndAutoAdvanceWebSpringBracket(spring = {}, matchNumber = 0, winnerCraftNumber = '') {
+  const entries = Array.isArray(spring.entries) ? [...spring.entries] : [];
+  const matches = Array.isArray(spring.matches) ? [...spring.matches] : [];
+  const target = matches.find((m) => Number(m.matchNumber) === Number(matchNumber));
+  if (!target || target.winnerCraft || !winnerCraftNumber) return spring;
+  const loserCraft = target.craftA === winnerCraftNumber ? target.craftB : target.craftA;
+
+  const updatedMatches = matches.map((m) =>
+    Number(m.matchNumber) === Number(matchNumber) ? { ...m, winnerCraft: winnerCraftNumber } : m
+  );
+  const updatedEntries = entries.map((e) => {
+    if (e.craftNumber === winnerCraftNumber) return { ...e, wins: (Number(e.wins) || 0) + 1 };
+    if (e.craftNumber === loserCraft) return { ...e, losses: (Number(e.losses) || 0) + 1 };
+    return e;
+  });
+
+  const nextState = { ...spring, entries: updatedEntries, matches: updatedMatches };
+  const hasOpen = updatedMatches.some((m) => !m.winnerCraft && m.craftB !== 'BYE');
+  const survivors = updatedEntries.filter((e) => (Number(e.losses) || 0) < 2);
+  return !hasOpen && survivors.length >= 2 ? seedWebDoubleEliminationRound(nextState) : nextState;
+}
+
+export function computeWebSpringBracketPodium(spring = {}) {
+  const entries = Array.isArray(spring.entries) ? [...spring.entries] : [];
+  const matches = Array.isArray(spring.matches) ? [...spring.matches] : [];
+  const activeMatches = matches.filter((m) => !m.winnerCraft && m.craftB !== 'BYE');
+  const completedMatches = matches.filter((m) => Boolean(m.winnerCraft) || m.craftB === 'BYE');
+  const survivors = entries.filter((e) => (Number(e.losses) || 0) < 2);
+  const isTournamentComplete = entries.length >= 2 && survivors.length === 1 && activeMatches.length === 0;
+
+  const ranked = [...entries].sort(
+    (a, b) =>
+      (Number(a.losses) || 0) - (Number(b.losses) || 0) ||
+      (Number(b.wins) || 0) - (Number(a.wins) || 0) ||
+      (Number(b.bestMetric) || 0) - (Number(a.bestMetric) || 0) ||
+      String(a.craftNumber || '').localeCompare(String(b.craftNumber || ''))
+  );
+  const champ = isTournamentComplete ? survivors[0] : ranked[0] || null;
+  const runnerUp = ranked.find((e) => e.craftNumber !== champ?.craftNumber) || null;
+  const third = ranked.filter((e) => e.craftNumber !== champ?.craftNumber && e.craftNumber !== runnerUp?.craftNumber)[0] || null;
+
+  return {
+    activeMatches,
+    completedMatches,
+    rankedEntries: ranked,
+    championEntry: champ,
+    runnerUpEntry: runnerUp,
+    thirdPlaceEntry: third,
+    isTournamentComplete,
+  };
+}
+
+export function buildWebSpringDoubleEliminationBracketPrintHtml(appState = {}) {
+  const studio = appState.crestStudio || {};
+  const pal = resolveWebCrestPalette(studio.accentPalette);
+  const spring = appState.cubSpringDerby || { eventMode: 'RAINGUTTER_REGATTA', entries: [], matches: [] };
+  const podium = computeWebSpringBracketPodium(spring);
+  const byCraft = new Map((spring.entries || []).map((e) => [e.craftNumber, e]));
+  const modeLabel = spring.eventMode === 'SPACE_ROCKET_DERBY' ? 'SPACE DERBY' : 'RAINGUTTER REGATTA';
+
+  return `<!doctype html><html><head><meta charset="utf-8"/><title>Frontier ${modeLabel} Double-Elimination Bracket</title>
+  <style>
+    @page { size: letter landscape; margin: 0.35in; }
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: #fff; color: #0f172a; font-size: 11.5px; }
+    .cols { display: grid; grid-template-columns: 1fr 1.6fr; gap: 14px; }
+    .box { border: 2px solid ${pal.accentHex}; border-radius: 12px; padding: 12px; }
+    h3 { margin: 0 0 8px; color: ${pal.headerHex}; font-size: 13px; border-bottom: 1.5px solid ${pal.accentHex}; padding-bottom: 4px; }
+    .row { padding: 4px 0; border-bottom: 1px solid #e2e8f0; }
+  </style></head><body>
+    ${renderWebBrandedHeaderHtml(
+      studio,
+      `${modeLabel} • DOUBLE-ELIMINATION WIN & CONSOLATION BRACKET`,
+      `${(spring.entries || []).length} Craft Entered • ${(spring.matches || []).length} Lane Heats • Strictly Zero Youth PII`,
+      studio.headerMotto
+    )}
+    <div class="cols">
+      <div class="box">
+        <h3>🏆 PODIUM &amp; CRAFT STANDINGS</h3>
+        ${podium.rankedEntries.length
+          ? podium.rankedEntries.map((e, i) => `<div class="row"><strong>#${i + 1} ${escapeWave2Html(e.craftNumber)}</strong> (${escapeWave2Html(e.unitLabel || '')}) — ${Number(e.wins) || 0}W-${Number(e.losses) || 0}L [${(Number(e.losses) || 0) >= 2 ? 'Eliminated' : (Number(e.losses) || 0) === 1 ? '1-Loss' : 'Undefeated'}]</div>`).join('')
+          : '<div class="row">Add Craft # and Pack # entries to seed your Double-Elimination bracket.</div>'}
+      </div>
+      <div class="box">
+        <h3>🏁 WINNERS, CONSOLATION &amp; CHAMPIONSHIP HEATS</h3>
+        ${(spring.matches || []).length
+          ? (spring.matches || []).map((m) => `<div class="row"><strong>Heat #${m.matchNumber}</strong> [R${m.roundNumber} ${escapeWave2Html(m.bracketSide)}]: Lane 1 <strong>${escapeWave2Html(m.craftA)}</strong> (${escapeWave2Html(byCraft.get(m.craftA)?.unitLabel || '')}) vs Lane 2 <strong>${escapeWave2Html(m.craftB)}</strong> (${escapeWave2Html(byCraft.get(m.craftB)?.unitLabel || '')}) → <strong>${m.winnerCraft ? `Winner: ${escapeWave2Html(m.winnerCraft)} ✓` : 'PENDING'}</strong></div>`).join('')
+          : '<div class="row">Click Seed / Next Round once 2+ craft are registered.</div>'}
+      </div>
+    </div>
+  </body></html>`;
+}
+
+export function computeWebFishingDerbyLeaderboards(catches = []) {
+  const list = Array.isArray(catches) ? catches : [];
+  if (!list.length) {
+    return { totalCatches: 0, liveReleasePct: 100, byLongestFish: [], byMostCaught: [], bySpeciesVariety: [] };
+  }
+  const released = list.filter((c) => c.releasedAlive !== false).length;
+  const liveReleasePct = Math.round((released * 100) / list.length);
+
+  const byAngler = new Map();
+  list.forEach((c) => {
+    const k = `${String(c.unitLabel || '').trim().toLowerCase()}::${String(c.anglerBibNumber || '').trim().toLowerCase()}`;
+    if (!byAngler.has(k)) byAngler.set(k, []);
+    byAngler.get(k).push(c);
+  });
+
+  const rows = [...byAngler.values()].map((arr) => {
+    const sortedLen = [...arr].sort((a, b) => (Number(b.lengthInches) || 0) - (Number(a.lengthInches) || 0));
+    const best = sortedLen[0];
+    return {
+      anglerBibNumber: arr[0].anglerBibNumber,
+      unitLabel: arr[0].unitLabel,
+      totalCaught: arr.length,
+      longestInches: roundWebQuarterInch(best.lengthInches),
+      longestSpecies: best.species || 'Fish',
+      distinctSpeciesCount: new Set(arr.map((x) => String(x.species || '').toLowerCase())).size,
+      allReleasedAlive: arr.every((x) => x.releasedAlive !== false),
+    };
+  });
+
+  return {
+    totalCatches: list.length,
+    liveReleasePct,
+    byLongestFish: [...rows].sort((a, b) => b.longestInches - a.longestInches || b.totalCaught - a.totalCaught),
+    byMostCaught: [...rows].sort((a, b) => b.totalCaught - a.totalCaught || b.longestInches - a.longestInches),
+    bySpeciesVariety: [...rows].sort((a, b) => b.distinctSpeciesCount - a.distinctSpeciesCount || b.longestInches - a.longestInches),
+  };
+}
+
+export function buildWebFishingDerbyStandingsPrintHtml(appState = {}) {
+  const studio = appState.crestStudio || {};
+  const pal = resolveWebCrestPalette(studio.accentPalette);
+  const boards = computeWebFishingDerbyLeaderboards(appState.fishingCatches || []);
+  const renderRows = (arr, fmt) =>
+    arr.length ? arr.slice(0, 8).map((r, i) => `<div style="padding:4px 0;border-bottom:1px solid #e2e8f0;">#${i + 1} Bib #<strong>${escapeWave2Html(r.anglerBibNumber)}</strong> (${escapeWave2Html(r.unitLabel)}) — ${fmt(r)}</div>`).join('') : '<div>No catches logged yet.</div>';
+
+  return `<!doctype html><html><head><meta charset="utf-8"/><title>Frontier Catch-and-Release Fishing Derby Standings</title>
+  <style>
+    @page { size: letter portrait; margin: 0.4in; }
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: #fff; color: #0f172a; font-size: 12px; }
+    h3 { color: ${pal.headerHex}; border-bottom: 2px solid ${pal.accentHex}; padding-bottom: 4px; margin: 14px 0 6px; }
+  </style></head><body>
+    ${renderWebBrandedHeaderHtml(
+      studio,
+      'FRONTIER DISTRICT • CATCH-AND-RELEASE FISHING DERBY',
+      `Total Catches: ${boards.totalCatches} • Live Release Rate: ${boards.liveReleasePct}% • Outdoor Program (ext. 1225) • Zero Youth PII`,
+      studio.headerMotto
+    )}
+    <h3>🏆 Longest Fish Standings (0.25" Precision)</h3>
+    ${renderRows(boards.byLongestFish, (r) => `${r.longestInches.toFixed(2)}" ${escapeWave2Html(r.longestSpecies)} (${r.totalCaught} caught)`)}
+    <h3>🎣 Most Fish Caught &amp; Released</h3>
+    ${renderRows(boards.byMostCaught, (r) => `${r.totalCaught} fish released (Best ${r.longestInches.toFixed(2)}")`)}
+    <h3>🐟 Multi-Species Angler Variety</h3>
+    ${renderRows(boards.bySpeciesVariety, (r) => `${r.distinctSpeciesCount} distinct species (${r.totalCaught} caught)`)}
+  </body></html>`;
+}
+
+export function allocateWebMidwayUnitSeats(classroom = {}, unitLabel = '', seatCount = 0) {
+  const cleanUnit = scrubWebZeroPiiText(unitLabel);
+  if (!cleanUnit) return classroom;
+  const nextAllocs = { ...(classroom.unitSeatAllocations || {}) };
+  const existingKey = Object.keys(nextAllocs).find((k) => k.toLowerCase() === cleanUnit.toLowerCase()) || cleanUnit;
+  const seats = Math.max(0, Math.round(Number(seatCount) || 0));
+  if (seats <= 0) {
+    delete nextAllocs[existingKey];
+  } else {
+    nextAllocs[existingKey] = seats;
+  }
+  return { ...classroom, unitSeatAllocations: nextAllocs };
+}
+
+export function buildWebMidwayClassroomCatalogPrintHtml(appState = {}, trackFilter = '') {
+  const studio = appState.crestStudio || {};
+  const pal = resolveWebCrestPalette(studio.accentPalette);
+  const classes = (appState.midwayClassrooms || []).filter((c) => !trackFilter || c.track === trackFilter);
+
+  return `<!doctype html><html><head><meta charset="utf-8"/><title>Frontier Merit Badge & Adventure Midway Matrix</title>
+  <style>
+    @page { size: letter portrait; margin: 0.4in; }
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: #fff; color: #0f172a; font-size: 11.5px; }
+    .card { border: 1.5px solid ${pal.accentHex}; border-radius: 10px; padding: 10px 14px; margin-bottom: 10px; page-break-inside: avoid; }
+  </style></head><body>
+    ${renderWebBrandedHeaderHtml(
+      studio,
+      'FRONTIER ADVANCEMENT & MERIT BADGE MIDWAY MATRIX',
+      `Advancement Chair: Dudley Edward Snyder • ${classes.length} Classroom(s) • Aggregate Unit Seats Only (Zero Youth PII)`,
+      studio.headerMotto
+    )}
+    ${classes.length
+      ? classes
+          .map((cl) => {
+            const allocs = Object.entries(cl.unitSeatAllocations || {});
+            const filled = allocs.reduce((s, [, n]) => s + (Number(n) || 0), 0);
+            const cap = Math.max(1, Number(cl.capacitySeats) || 16);
+            return `
+            <div class="card">
+              <div style="font-size:13.5px;font-weight:900;color:${pal.headerHex};">${escapeWave2Html(cl.badgeOrAdventureTitle)} — ${escapeWave2Html(cl.periodLabel || 'Period 1')} @ ${escapeWave2Html(cl.roomOrPavilion || 'Pavilion')}</div>
+              <div style="margin-top:3px;"><strong>Counselor / Lead:</strong> ${escapeWave2Html(cl.counselorName || 'TBD')} (${cl.counselorYptCbcVerified !== false ? 'YPT/CBC Verified ✓' : 'Verify Clearance'}) • <strong>Seats:</strong> ${filled}/${cap} filled (${Math.max(0, cap - filled)} open)</div>
+              ${cl.prerequisitesNote ? `<div style="margin-top:2px;color:#475569;"><strong>Prerequisites:</strong> ${escapeWave2Html(cl.prerequisitesNote)}</div>` : ''}
+              <div style="margin-top:3px;color:#334155;"><strong>Unit Allocations:</strong> ${allocs.length ? allocs.map(([u, n]) => `${escapeWave2Html(u)} (${n})`).join(', ') : 'Open seats available'}</div>
+            </div>`;
+          })
+          .join('')
+      : '<p>Add Merit Badge or Cub Adventure classrooms in the Midway Matrix to print your catalog.</p>'}
+  </body></html>`;
+}
+
+export function moveWebCampfireProgramItem(items = [], itemId = '', direction = -1) {
+  const sorted = [...(items || [])].sort((a, b) => (Number(a.orderIndex) || 0) - (Number(b.orderIndex) || 0));
+  const idx = sorted.findIndex((x) => x.id === itemId);
+  if (idx < 0) return sorted;
+  const target = Math.min(sorted.length - 1, Math.max(0, idx + direction));
+  if (target === idx) return sorted;
+  const tmp = sorted[idx];
+  sorted[idx] = sorted[target];
+  sorted[target] = tmp;
+  return sorted.map((it, i) => ({ ...it, orderIndex: i + 1 }));
+}
+
+export function buildWebCampfireEmceeScriptPrintHtml(appState = {}) {
+  const lineup = [...(appState.campfireProgram || [])].sort((a, b) => (Number(a.orderIndex) || 0) - (Number(b.orderIndex) || 0));
+  return `<!doctype html><html><head><meta charset="utf-8"/><title>Frontier Camporee Evening Campfire Emcee Script</title>
+  <style>
+    @page { size: letter portrait; margin: 0.4in; }
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: #fff; color: #1e293b; font-size: 12px; }
+    .hdr { background: #1c0c08; color: #fed7aa; padding: 14px 18px; border-radius: 12px; border-bottom: 4px solid #ea580c; margin-bottom: 14px; }
+    .act { padding: 8px 10px; border-left: 4px solid #ea580c; background: #fff7ed; border-radius: 6px; margin-bottom: 8px; page-break-inside: avoid; }
+  </style></head><body>
+    <div class="hdr">
+      <div style="font-size:16px;font-weight:900;">🔥 FRONTIER DISTRICT CAMPOREE • EVENING CAMPFIRE EMCEE SCRIPT</div>
+      <div style="font-size:11px;color:#fdba74;margin-top:3px;">${lineup.length} Program Block(s) • ${lineup.filter((x) => x.screenedApproved !== false).length} Screened Scouting-Appropriate ✓ • Red-Flashlight Friendly</div>
+    </div>
+    ${lineup.length
+      ? lineup
+          .map(
+            (it, idx) => `
+          <div class="act">
+            <div style="font-weight:900;color:#7c2d12;">${idx + 1}. ${it.unitLabel ? `${escapeWave2Html(it.unitLabel)} — ` : ''}${escapeWave2Html(it.title)} <span style="font-weight:600;color:#9a3412;">(${escapeWave2Html(labelWebCampfireKind(it.itemKind))} • ${it.screenedApproved !== false ? 'Screened ✓' : '⚠️ Screen Before Fire'})</span></div>
+            ${it.notesOrProps ? `<div style="margin-top:3px;font-size:11px;color:#475569;">Emcee Cue / Props: ${escapeWave2Html(it.notesOrProps)}</div>` : ''}
+          </div>`
+          )
+          .join('')
+      : '<p>Add Opening Flags, Screened Unit Skits/Songs, OA Call-Outs, and Scoutmaster Vespers to print your campfire script.</p>'}
+  </body></html>`;
+}
+
+export function computeWebConservationImpact(entries = []) {
+  const list = Array.isArray(entries) ? entries : [];
+  return {
+    totalProjects: list.length,
+    participatingUnits: new Set(list.map((e) => String(e.unitLabel || '').trim().toLowerCase()).filter(Boolean)).size,
+    totalTrailFeet: list.reduce((s, e) => s + Math.max(0, Number(e.trailFeetCleared) || 0), 0),
+    totalTrashLbs: list.reduce((s, e) => s + Math.max(0, Number(e.trashLbsRemoved) || 0), 0),
+    totalTreesPlanted: list.reduce((s, e) => s + Math.max(0, Number(e.treesPlanted) || 0), 0),
+    totalFoodItems: list.reduce((s, e) => s + Math.max(0, Number(e.foodDriveItems) || 0), 0),
+    totalVolunteerHours: list.reduce((s, e) => s + Math.max(0, Number(e.volunteerHours) || 0), 0),
+  };
+}
+
+export function buildWebConservationCertificatesPrintHtml(appState = {}) {
+  const studio = appState.crestStudio || {};
+  const pal = resolveWebCrestPalette(studio.accentPalette);
+  const logs = (appState.conservationLogs || []).length
+    ? appState.conservationLogs
+    : [
+        {
+          projectTitle: 'Frontier District Conservation & Good-Turn Service',
+          unitLabel: 'Frontier District Units',
+          projectDate: new Date().toISOString().slice(0, 10),
+          volunteerHours: 0,
+        },
+      ];
+
+  return `<!doctype html><html><head><meta charset="utf-8"/><title>Frontier Conservation & Good-Turn Service Certificates</title>
+  <style>
+    @page { size: letter landscape; margin: 0.4in; }
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: #fff; color: #0f172a; }
+    .cert { border: 4px solid ${pal.accentHex}; border-radius: 16px; padding: 28px; text-align: center; page-break-after: always; min-height: 7.2in; display: flex; flex-direction: column; justify-content: space-between; }
+    .cert:last-child { page-break-after: auto; }
+  </style></head><body>
+    ${logs
+      .map((e) => {
+        const metrics = [
+          Number(e.volunteerHours) > 0 ? `${e.volunteerHours} Service Hours` : '',
+          Number(e.trailFeetCleared) > 0 ? `${e.trailFeetCleared} ft Trail Cleared` : '',
+          Number(e.trashLbsRemoved) > 0 ? `${Number(e.trashLbsRemoved).toFixed(1)} lbs Litter Removed` : '',
+          Number(e.treesPlanted) > 0 ? `${e.treesPlanted} Trees Planted` : '',
+          Number(e.foodDriveItems) > 0 ? `${e.foodDriveItems} Food-Drive Items` : '',
+        ]
+          .filter(Boolean)
+          .join(' • ') || 'Dedicated Scout Conservation & Community Stewardship';
+        return `
+        <div class="cert">
+          ${renderWebBrandedHeaderHtml(
+            studio,
+            'CONSERVATION & COMMUNITY GOOD-TURN SERVICE CERTIFICATE',
+            'Hawk Mountain Council • Frontier District Activities Committee',
+            studio.headerMotto
+          )}
+          <div>
+            <div style="font-size:15px;color:#475569;">Presented with Scouting Gratitude to</div>
+            <div style="font-size:34px;font-weight:900;color:${pal.headerHex};margin:10px 0;">${escapeWave2Html(e.unitLabel)}</div>
+            <div style="font-size:15px;color:#334155;">In recognition of outstanding Conservation &amp; Good-Turn Service:</div>
+            <div style="font-size:20px;font-weight:800;color:${pal.headerHex};margin:8px 0;">${escapeWave2Html(e.projectTitle)}</div>
+            <div style="font-size:14px;font-weight:700;color:#059669;margin-top:12px;">${escapeWave2Html(metrics)}</div>
+          </div>
+          <div style="font-size:12px;color:#475569;">
+            Date: ${escapeWave2Html(e.projectDate || new Date().toISOString().slice(0, 10))} • ${escapeWave2Html(appState.profile?.name || 'Chad D. Geist')}, Frontier District Activities Chair<br/>
+            Beaver Family Service Center • 5027 Pottsville Pike, Reading, PA 19605 • (610) 926-3406
+          </div>
+        </div>`;
+      })
+      .join('')}
+  </body></html>`;
+}
+
 
 
 

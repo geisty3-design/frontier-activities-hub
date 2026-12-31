@@ -416,6 +416,47 @@ object PhoneWearSyncManager {
             },
         )
 
+        val spring = state.cubSpringDerby
+        val springPodium = com.chadgeist.frontieractivities.util.V1820CommandSuite.computeSpringBracketPodium(spring)
+        val activeMatch = springPodium.activeMatches.firstOrNull()
+        val craftMap = spring.entries.associateBy { it.craftNumber }
+        root.put("springBracket", JSONObject().apply {
+            put("eventModeLabel", com.chadgeist.frontieractivities.util.SpringEventMode.label(spring.eventMode))
+            put("hasActiveMatch", activeMatch != null)
+            put("matchNumber", activeMatch?.matchNumber ?: 0)
+            put("roundNumber", activeMatch?.roundNumber ?: 0)
+            put("bracketSide", activeMatch?.bracketSide.orEmpty())
+            put("lane1Craft", activeMatch?.craftA.orEmpty())
+            put("lane1Unit", activeMatch?.let { craftMap[it.craftA]?.unitLabel }.orEmpty())
+            put("lane2Craft", activeMatch?.craftB.orEmpty())
+            put("lane2Unit", activeMatch?.let { craftMap[it.craftB]?.unitLabel }.orEmpty())
+            put(
+                "leaderSummary",
+                springPodium.championEntry?.let {
+                    if (springPodium.isTournamentComplete) {
+                        "🏆 Champ: ${it.craftNumber} (${it.unitLabel}) ${it.wins}W-${it.losses}L"
+                    } else {
+                        "Lead: ${it.craftNumber} (${it.unitLabel}) ${it.wins}W-${it.losses}L"
+                    }
+                } ?: "Add Regatta / Rocket craft on Pixel",
+            )
+        })
+
+        val orderedFire = state.campfireProgram.sortedBy { it.orderIndex }
+        val pendingFire = orderedFire.filter { !it.performedDone }
+        val curFire = pendingFire.firstOrNull()
+        val nextFire = pendingFire.getOrNull(1)
+        root.put("campfireCue", JSONObject().apply {
+            put("totalItems", orderedFire.size)
+            put("doneCount", orderedFire.count { it.performedDone })
+            put("currentId", curFire?.id.orEmpty())
+            put("currentTitle", curFire?.title.orEmpty())
+            put("currentUnit", curFire?.unitLabel.orEmpty())
+            put("currentKind", curFire?.let { com.chadgeist.frontieractivities.util.CampfireItemKind.label(it.itemKind) }.orEmpty())
+            put("nextTitle", nextFire?.let { "${if (it.unitLabel.isNotBlank()) "${it.unitLabel}: " else ""}${it.title}" }.orEmpty())
+            put("screened", curFire?.screenedApproved ?: true)
+        })
+
         return root.toString()
     }
 
@@ -1037,6 +1078,36 @@ object PhoneWearSyncManager {
                 requestBluetoothWatchOta = true,
                 summaryLabel = "Pixel Watch 4 requested Bluetooth OTA update",
             )
+
+            "RECORD_SPRING_BRACKET_WINNER" -> {
+                val matchNum = obj.optInt("matchNumber", 0)
+                val winnerCraft = obj.optString("winnerCraft", "").trim()
+                if (matchNum <= 0 || winnerCraft.isBlank()) {
+                    return WatchCommandOutcome(state, stateChanged = false)
+                }
+                val nextSpring = com.chadgeist.frontieractivities.util.V1820CommandSuite
+                    .recordAndAutoAdvanceSpringBracket(state.cubSpringDerby, matchNum, winnerCraft)
+                WatchCommandOutcome(
+                    updatedState = state.copy(cubSpringDerby = nextSpring),
+                    stateChanged = nextSpring != state.cubSpringDerby,
+                    summaryLabel = "Heat #$matchNum Winner: $winnerCraft (Watch 4) ✓",
+                )
+            }
+
+            "MARK_CAMPFIRE_ITEM_DONE" -> {
+                val itemId = obj.optString("itemId", "").trim()
+                if (itemId.isBlank()) {
+                    return WatchCommandOutcome(state, stateChanged = false)
+                }
+                val nextFire = state.campfireProgram.map {
+                    if (it.id == itemId) it.copy(performedDone = true) else it
+                }
+                WatchCommandOutcome(
+                    updatedState = state.copy(campfireProgram = nextFire),
+                    stateChanged = nextFire != state.campfireProgram,
+                    summaryLabel = "🔥 Campfire act marked complete from Watch 4 ✓",
+                )
+            }
 
             else -> WatchCommandOutcome(state, stateChanged = false)
         }

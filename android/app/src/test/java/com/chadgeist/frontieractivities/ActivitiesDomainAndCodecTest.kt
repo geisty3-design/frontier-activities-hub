@@ -2337,7 +2337,91 @@ class ActivitiesDomainAndCodecTest {
         assertEquals(1, decoded.volunteerTimeclock.size)
         assertEquals(3, decoded.volunteerTimeclock.first().creditedHours)
     }
+
+    @Test
+    fun v1820BracketFishingMidwayCampfireAndConservationTest() {
+        // 1. Double-Elimination Regatta / Space Derby Bracket Auto-Advance
+        var spring = com.chadgeist.frontieractivities.util.CubSpringDerbyState(
+            entries = listOf(
+                com.chadgeist.frontieractivities.util.SpringCraftEntry("e1", "B-101", "Pack 412", "Wolf"),
+                com.chadgeist.frontieractivities.util.SpringCraftEntry("e2", "B-102", "Pack 307", "Bear"),
+                com.chadgeist.frontieractivities.util.SpringCraftEntry("e3", "B-103", "Pack 412", "Webelos"),
+            ),
+        )
+        spring = com.chadgeist.frontieractivities.util.V700CommandSuite.generateNextDoubleEliminationRound(spring)
+        val firstMatch = spring.matches.first { it.winnerCraft.isBlank() }
+        spring = com.chadgeist.frontieractivities.util.V1820CommandSuite.recordAndAutoAdvanceSpringBracket(
+            spring,
+            firstMatch.matchNumber,
+            firstMatch.craftA,
+        )
+        val podium = com.chadgeist.frontieractivities.util.V1820CommandSuite.computeSpringBracketPodium(spring)
+        assertTrue(podium.activeMatches.isNotEmpty())
+
+        // 2. Fishing Derby Catch-and-Release Leaderboards (0.25" precision, Zero Youth PII)
+        val catches = listOf(
+            com.chadgeist.frontieractivities.util.FishingCatchEntry("f1", "act1", "Pack 412", "A-11", "Largemouth Bass", 14.26, true),
+            com.chadgeist.frontieractivities.util.FishingCatchEntry("f2", "act1", "Pack 307", "A-22", "Bluegill / Sunfish", 7.50, true),
+            com.chadgeist.frontieractivities.util.FishingCatchEntry("f3", "act1", "Pack 307", "A-22", "Yellow Perch", 8.75, true),
+        )
+        val fishBoards = com.chadgeist.frontieractivities.util.V1820CommandSuite.computeFishingDerbyLeaderboards(catches)
+        assertEquals(3, fishBoards.totalCatches)
+        assertEquals(100, fishBoards.liveReleasePct)
+        assertEquals("A-11", fishBoards.byLongestFish.first().anglerBibNumber)
+        assertEquals("A-22", fishBoards.byMostCaught.first().anglerBibNumber)
+        assertEquals(2, fishBoards.bySpeciesVariety.first().distinctSpeciesCount)
+
+        // 3. Merit Badge / Adventure Midway Matrix + Campfire Reorder + Conservation Impact + Full JSON Roundtrip
+        var classroom = com.chadgeist.frontieractivities.util.MidwayClassroomEntry(
+            id = "mid-fa",
+            track = com.chadgeist.frontieractivities.model.ActivityTrack.SCOUTS_BSA,
+            badgeOrAdventureTitle = "First Aid Merit Badge",
+            capacitySeats = 12,
+        )
+        classroom = com.chadgeist.frontieractivities.util.V1820CommandSuite.allocateMidwayUnitSeats(classroom, "Troop 358", 5)
+        assertEquals(5, classroom.filledSeats)
+        assertEquals(7, classroom.openSeats)
+
+        var campfire = listOf(
+            com.chadgeist.frontieractivities.util.CampfireProgramItem("cf1", orderIndex = 1, title = "Opening Flame"),
+            com.chadgeist.frontieractivities.util.CampfireProgramItem("cf2", orderIndex = 2, unitLabel = "Troop 358", title = "Invisible Bench Skit"),
+        )
+        campfire = com.chadgeist.frontieractivities.util.V1820CommandSuite.moveCampfireProgramItem(campfire, "cf2", -1)
+        assertEquals("cf2", campfire.first().id)
+
+        val cons = listOf(
+            com.chadgeist.frontieractivities.util.ConservationServiceEntry(
+                id = "c1",
+                projectTitle = "HMSR Trail Clearing",
+                unitLabel = "Troop 358",
+                trailFeetCleared = 450,
+                trashLbsRemoved = 32.5,
+                treesPlanted = 12,
+                volunteerHours = 24,
+            )
+        )
+        val impact = com.chadgeist.frontieractivities.util.V1820CommandSuite.computeConservationImpact(cons)
+        assertEquals(450, impact.totalTrailFeet)
+        assertEquals(24, impact.totalVolunteerHours)
+
+        val fullState = com.chadgeist.frontieractivities.model.ActivitiesHubState(
+            cubSpringDerby = spring,
+            fishingCatches = catches,
+            midwayClassrooms = listOf(classroom),
+            campfireProgram = campfire,
+            conservationLogs = cons,
+        )
+        val raw = com.chadgeist.frontieractivities.data.ActivitiesSeedAndCodec.encodeToJson(fullState)
+        val dec = com.chadgeist.frontieractivities.data.ActivitiesSeedAndCodec.decodeFromJson(raw)
+        assertEquals(3, dec.fishingCatches.size)
+        assertEquals(14.25, dec.fishingCatches.first().lengthInches, 0.01)
+        assertEquals(1, dec.midwayClassrooms.size)
+        assertEquals(5, dec.midwayClassrooms.first().filledSeats)
+        assertEquals(2, dec.campfireProgram.size)
+        assertEquals(1, dec.conservationLogs.size)
+    }
 }
+
 
 
 

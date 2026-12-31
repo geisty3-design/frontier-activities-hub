@@ -343,6 +343,21 @@ fun OrganizationSectionsHost(
                             )
                         }
                         LifecycleAccordionCard(
+                            cardId = "cub-midway",
+                            title = "🏫 Cub Adventure Midway Classroom Matrix",
+                            subtitle = "Room capacities, YPT/CBC leads & aggregate Pack seat blocks (Dudley Snyder)",
+                            badge = "${state.midwayClassrooms.count { it.track == ActivityTrack.CUB_SCOUTS }} Classes",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1820MidwayClassroomMatrixCard(
+                                state = state,
+                                trackScope = ActivityTrack.CUB_SCOUTS,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
                             cardId = "cub-advancement",
                             title = "🎖️ Cub Adventure & Requirement Tagging",
                             subtitle = "Tag fulfilled Cub Adventures with Advancement Chair Dudley Edward Snyder",
@@ -532,6 +547,34 @@ fun OrganizationSectionsHost(
                             onToggle = ::toggleCard,
                         ) {
                             V700CubSpringScorerCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
+                            cardId = "cub-de-bracket",
+                            title = "🏁 Double-Elimination Regatta & Space Lane Bracket",
+                            subtitle = "Auto-advancing Win & Consolation heats, podium tracker & printable Bracket PDF",
+                            badge = "${state.cubSpringDerby.matches.count { it.winnerCraft.isBlank() && it.craftB != "BYE" }} Active",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1820DoubleEliminationBracketCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
+                            cardId = "cub-fishing",
+                            title = "🎣 Catch-and-Release Fishing Derby Ledger (ext. 1225)",
+                            subtitle = "Log catches by Pack # & Bib # (0.25\" precision, Longest / Most / Variety)",
+                            badge = "${state.fishingCatches.size} Caught",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1820FishingDerbyCatchLedgerCard(
                                 state = state,
                                 onUpdateState = onUpdateState,
                                 onShowToast = onShowToast,
@@ -751,6 +794,21 @@ fun OrganizationSectionsHost(
                             )
                         }
                         LifecycleAccordionCard(
+                            cardId = "bsa-midway",
+                            title = "🏫 Merit Badge Midway Classroom Matrix",
+                            subtitle = "Schedule rooms, counselor YPT/CBC clearances & Troop seat blocks (Dudley Snyder)",
+                            badge = "${state.midwayClassrooms.count { it.track == ActivityTrack.SCOUTS_BSA }} Classes",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1820MidwayClassroomMatrixCard(
+                                state = state,
+                                trackScope = ActivityTrack.SCOUTS_BSA,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
                             cardId = "bsa-advancement",
                             title = "🎖️ Rank & Merit Badge Requirement Tagging",
                             subtitle = "Tag First Aid MB, Orienteering MB & Rank tie-ins with Dudley Edward Snyder",
@@ -941,6 +999,34 @@ fun OrganizationSectionsHost(
                             )
                         }
                         LifecycleAccordionCard(
+                            cardId = "bsa-campfire",
+                            title = "🔥 Evening Campfire Run-Order & Skit Screener",
+                            subtitle = "Sequence flags, screened Troop skits/songs, OA call-outs & Watch 4 emcee cues",
+                            badge = "${state.campfireProgram.size} Acts",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1820CampfireRunOrderAndSkitScreenerCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
+                            cardId = "bsa-fishing",
+                            title = "🎣 Fishing Derby Catch-and-Release Ledger (ext. 1225)",
+                            subtitle = "Log Troop catches by Bib # (0.25\" precision, Longest / Most / Species)",
+                            badge = "${state.fishingCatches.size} Caught",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1820FishingDerbyCatchLedgerCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
                             cardId = "bsa-custom-comp",
                             title = "🏆 Custom Patrol Competition Scorecard",
                             subtitle = "Custom rubric builder for Cast-Iron Cook-Off, Gateway Lashings, etc.",
@@ -1013,6 +1099,20 @@ fun OrganizationSectionsHost(
                     }
 
                     else -> {
+                        LifecycleAccordionCard(
+                            cardId = "bsa-conservation",
+                            title = "🌲 Conservation & Good-Turn Service Impact Tracker",
+                            subtitle = "Log trail feet, litter lbs, trees, food drive & print Good-Turn Service Certs",
+                            badge = "${state.conservationLogs.sumOf { it.volunteerHours }}h",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1820ConservationServiceImpactCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
                         LifecycleAccordionCard(
                             cardId = "bsa-certs",
                             title = "🎖️ Registration CSV Diff & Honor Streamer Certs",
@@ -1868,6 +1968,20 @@ fun OrganizationSectionsHost(
                             onToggle = ::toggleCard,
                         ) {
                             V1600LeaveNoTraceCheckoutCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
+                            cardId = "dist-conservation",
+                            title = "🌲 District Conservation & Good-Turn Service Impact",
+                            subtitle = "Aggregate trail clearing, litter lbs, trees, food items & unit Service Certificates PDF",
+                            badge = "${state.conservationLogs.sumOf { it.volunteerHours }}h",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1820ConservationServiceImpactCard(
                                 state = state,
                                 onUpdateState = onUpdateState,
                                 onShowToast = onShowToast,

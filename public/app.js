@@ -532,6 +532,10 @@ function buildDefaultState() {
     },
     hallOfHonorArchives: [],
     volunteerTimeclock: [],
+    fishingCatches: [],
+    midwayClassrooms: [],
+    campfireProgram: [],
+    conservationLogs: [],
   };
 }
 
@@ -1301,6 +1305,10 @@ async function initFirebase() {
                 crestStudio: { ...def.crestStudio, ...(parsed.crestStudio || {}) },
                 hallOfHonorArchives: Array.isArray(parsed.hallOfHonorArchives) ? parsed.hallOfHonorArchives : [],
                 volunteerTimeclock: Array.isArray(parsed.volunteerTimeclock) ? parsed.volunteerTimeclock : [],
+                fishingCatches: Array.isArray(parsed.fishingCatches) ? parsed.fishingCatches : [],
+                midwayClassrooms: Array.isArray(parsed.midwayClassrooms) ? parsed.midwayClassrooms : [],
+                campfireProgram: Array.isArray(parsed.campfireProgram) ? parsed.campfireProgram : [],
+                conservationLogs: Array.isArray(parsed.conservationLogs) ? parsed.conservationLogs : [],
                 klondikeDerby: { ...def.klondikeDerby, ...(parsed.klondikeDerby || {}) },
                 cubSpringDerby: { ...def.cubSpringDerby, ...(parsed.cubSpringDerby || {}) },
                 unitBoardSubmissions: Array.isArray(parsed.unitBoardSubmissions) ? parsed.unitBoardSubmissions : [],
@@ -2598,14 +2606,30 @@ function render() {
             </div>`).join('')
         : `<div class="tv-row"><span>Awaiting Klondike Patrol Sled &amp; Town Scores...</span><span>0 pts</span></div>`;
     } else if (gymTvMode === 'SPRING') {
-      tvTitle = 'Cub Scout Spring Regatta, Rocket & Fishing Leaderboard';
-      rowsHtml = springStandings.length
-        ? springStandings.map((sp, idx) => `
+      const spState = appState.cubSpringDerby || { eventMode: 'RAINGUTTER_REGATTA', entries: [], matches: [] };
+      const podium = V700.computeWebSpringBracketPodium(spState);
+      const fishBoards = V700.computeWebFishingDerbyLeaderboards(appState.fishingCatches || []);
+      const modeIcon = spState.eventMode === 'SPACE_ROCKET_DERBY' ? '🚀 Space Derby' : '⛵ Raingutter Regatta';
+      tvTitle = `${modeIcon} Double-Elimination Bracket & Fishing Derby`;
+      const podiumBanner = podium.isTournamentComplete && podium.championEntry
+        ? `<div class="tv-row" style="border:2px solid var(--emerald);"><span>🏆 CHAMPION — #${escapeHtml(podium.championEntry.craftNumber)} (${escapeHtml(podium.championEntry.unitLabel)})</span><span style="color:var(--emerald);">${podium.runnerUpEntry ? `🥈 #${escapeHtml(podium.runnerUpEntry.craftNumber)}` : ''}${podium.thirdPlaceEntry ? ` • 🥉 #${escapeHtml(podium.thirdPlaceEntry.craftNumber)}` : ''}</span></div>`
+        : '';
+      const activeBracketRows = podium.activeMatches.slice(0, 4).map((m) => `
+        <div class="tv-row" style="border:2px solid var(--copper);">
+          <span>🏁 HEAT #${m.matchNumber} • R${m.roundNumber} ${escapeHtml(m.bracketSide)}</span>
+          <span style="color:var(--copper);">Lane 1: #${escapeHtml(m.craftA)}  vs  Lane 2: #${escapeHtml(m.craftB)}</span>
+        </div>`).join('');
+      const fishBanner = fishBoards.byLongestFish.length
+        ? `<div class="tv-row"><span>🎣 Fishing Leader (${fishBoards.totalCatches} Caught • ${fishBoards.liveReleasePct}% Released Alive ✓)</span><span style="color:var(--emerald);">Bib #${escapeHtml(fishBoards.byLongestFish[0].anglerBibNumber)} (${escapeHtml(fishBoards.byLongestFish[0].unitLabel)}) — ${fishBoards.byLongestFish[0].longestInches.toFixed(2)}" ${escapeHtml(fishBoards.byLongestFish[0].longestSpecies)}</span></div>`
+        : '';
+      const rankRows = springStandings.length
+        ? springStandings.slice(0, 8).map((sp, idx) => `
             <div class="tv-row">
               <span>#${idx + 1} #${escapeHtml(sp.craftNumber)} (${escapeHtml(sp.unitLabel)} • ${escapeHtml(sp.rankLabel)})</span>
               <span style="color:var(--emerald);">${sp.wins || 0}W – ${sp.losses || 0}L${Number(sp.bestMetric) > 0 ? ` • ${Number(sp.bestMetric).toFixed(2)}` : ''}</span>
             </div>`).join('')
-        : `<div class="tv-row"><span>Awaiting Spring Regatta / Rocket / Fishing Entries...</span><span>0W-0L</span></div>`;
+        : (!fishBanner ? `<div class="tv-row"><span>Awaiting Spring Regatta / Space Derby / Fishing Entries...</span><span>0W-0L</span></div>` : '');
+      rowsHtml = podiumBanner + activeBracketRows + fishBanner + rankRows;
     } else if (gymTvMode === 'CUSTOM_COMP') {
       tvTitle = activeCustomComp
         ? `🏆 ${escapeHtml(activeCustomComp.title)} Live Standings`
@@ -5363,6 +5387,303 @@ function render() {
     );
   };
 
+  // =========================================================================
+  // v18.2.0 — SPECIALIZED CUB & SCOUTS BSA EVENT ENGINES DRAWERS
+  // =========================================================================
+  const renderDoubleElimBracketDrawerHtml = (drawerId) => {
+    const sp = appState.cubSpringDerby || { eventMode: 'RAINGUTTER_REGATTA', entries: [], matches: [] };
+    const entries = Array.isArray(sp.entries) ? sp.entries : [];
+    const podium = V700.computeWebSpringBracketPodium(sp);
+    const byCraft = new Map(entries.map((e) => [e.craftNumber, e]));
+    const modeTitle = sp.eventMode === 'SPACE_ROCKET_DERBY' ? '🚀 Space Derby' : '⛵ Raingutter Regatta';
+    const body = `
+      <div class="row-between" style="flex-wrap:wrap;gap:8px;">
+        <div class="muted">Auto-seeds Double-Elimination Win &amp; Consolation brackets by Craft # &amp; Pack # (Zero Youth PII), syncs 1-tap Lane 1 / Lane 2 winners with Pixel Watch 4 &amp; Gym-TV, and prints a Landscape Bracket Sheet PDF.</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="${sp.eventMode !== 'SPACE_ROCKET_DERBY' ? 'primary' : ''}" data-v1820-de-mode="RAINGUTTER_REGATTA" data-v1820-drawer="${escapeHtml(drawerId)}">⛵ Raingutter Regatta</button>
+          <button type="button" class="${sp.eventMode === 'SPACE_ROCKET_DERBY' ? 'primary' : ''}" data-v1820-de-mode="SPACE_ROCKET_DERBY" data-v1820-drawer="${escapeHtml(drawerId)}">🚀 Space Derby</button>
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:0.8fr 1fr 0.9fr auto;gap:8px;">
+        <input data-v1820-de-craft="${escapeHtml(drawerId)}" aria-label="Craft or Rocket Number" placeholder="Craft # (e.g. R-12)" />
+        <input data-v1820-de-unit="${escapeHtml(drawerId)}" aria-label="Pack Number" placeholder="Pack # (e.g. Pack 412)" />
+        <select data-v1820-de-rank="${escapeHtml(drawerId)}" aria-label="Cub Scout Rank">${CUB_RANKS.map((r) => `<option>${escapeHtml(r)}</option>`).join('')}</select>
+        <button type="button" class="primary" data-v1820-de-add="${escapeHtml(drawerId)}">+ Add Craft</button>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <button type="button" class="emerald" data-v1820-de-seed="${escapeHtml(drawerId)}" ${entries.length >= 2 && podium.activeMatches.length === 0 && !podium.isTournamentComplete ? '' : 'disabled'}>⚡ Seed / Next Bracket Round</button>
+        <button type="button" data-v1820-de-print="${escapeHtml(drawerId)}">🖨️ Print Landscape Bracket PDF</button>
+        ${(sp.matches || []).length ? `<button type="button" data-v1820-de-reset="${escapeHtml(drawerId)}">↺ Reset Heats</button>` : ''}
+      </div>
+      ${podium.isTournamentComplete && podium.championEntry ? `
+        <div class="subtile" style="border:1.5px solid var(--emerald);">
+          <strong>🏆 ${modeTitle} Champion: #${escapeHtml(podium.championEntry.craftNumber)} (${escapeHtml(podium.championEntry.unitLabel)})</strong>
+          <div class="muted">${podium.runnerUpEntry ? `🥈 Runner-Up: #${escapeHtml(podium.runnerUpEntry.craftNumber)} (${escapeHtml(podium.runnerUpEntry.unitLabel)})` : ''}${podium.thirdPlaceEntry ? ` • 🥉 3rd: #${escapeHtml(podium.thirdPlaceEntry.craftNumber)} (${escapeHtml(podium.thirdPlaceEntry.unitLabel)})` : ''}</div>
+        </div>
+      ` : ''}
+      ${podium.activeMatches.length ? `
+        <div class="subtile" style="display:grid;gap:8px;">
+          <strong>🏁 Active Lane Heats (${podium.activeMatches.length} Open • Tap Lane 1 or Lane 2 Winner)</strong>
+          ${podium.activeMatches.map((m) => `
+            <div class="row-between" style="flex-wrap:wrap;gap:8px;">
+              <span><strong>Heat #${m.matchNumber}</strong> • R${m.roundNumber} ${escapeHtml(m.bracketSide)}</span>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="primary" data-v1820-de-win="${escapeHtml(m.craftA)}" data-v1820-de-match="${m.matchNumber}" data-v1820-drawer="${escapeHtml(drawerId)}">Lane 1: #${escapeHtml(m.craftA)} (${escapeHtml(byCraft.get(m.craftA)?.unitLabel || 'Pack')}) ✓</button>
+                <button type="button" class="primary" data-v1820-de-win="${escapeHtml(m.craftB)}" data-v1820-de-match="${m.matchNumber}" data-v1820-drawer="${escapeHtml(drawerId)}">Lane 2: #${escapeHtml(m.craftB)} (${escapeHtml(byCraft.get(m.craftB)?.unitLabel || 'Pack')}) ✓</button>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      ` : ''}
+      ${podium.rankedEntries.length ? `
+        <div style="display:grid;gap:6px;">
+          ${podium.rankedEntries.slice(0, 10).map((e, idx) => {
+            const losses = Number(e.losses) || 0;
+            const statusLbl = losses >= 2 ? 'Eliminated' : losses === 1 ? '1-Loss Consolation' : 'Undefeated';
+            const cls = losses >= 2 ? '' : losses === 1 ? 'warn' : 'good';
+            return `<div class="subtile row-between">
+              <span><strong>#${idx + 1} Craft #${escapeHtml(e.craftNumber)}</strong> (${escapeHtml(e.unitLabel)} • ${escapeHtml(e.rankLabel || 'Cub')})</span>
+              <span class="pill ${cls}">${Number(e.wins) || 0}W–${losses}L • ${statusLbl}</span>
+            </div>`;
+          }).join('')}
+        </div>
+      ` : `<div class="muted">Register 2 or more boats or rockets by Craft # &amp; Pack # above to auto-seed the Double-Elimination bracket.</div>`}
+    `;
+    return drawerHtml(
+      drawerId,
+      `${modeTitle} Double-Elimination Win &amp; Consolation Bracket Engine`,
+      `<span class="pill ${podium.activeMatches.length ? 'warn' : entries.length ? 'good' : ''}">${entries.length} Craft • ${(sp.matches || []).length} Heats</span>`,
+      body
+    );
+  };
+
+  const renderFishingDerbyDrawerHtml = (drawerId) => {
+    const catches = Array.isArray(appState.fishingCatches) ? appState.fishingCatches : [];
+    const boards = V700.computeWebFishingDerbyLeaderboards(catches);
+    const tabKey = window.__fahV1820FishTab || 'LONGEST';
+    const activeRows = tabKey === 'MOST'
+      ? boards.byMostCaught
+      : tabKey === 'VARIETY'
+        ? boards.bySpeciesVariety
+        : boards.byLongestFish;
+    const body = `
+      <div class="row-between" style="flex-wrap:wrap;gap:8px;">
+        <div class="muted">Catch-and-release derby ledger for Outdoor Program (ext. 1225) — logs Unit # &amp; Angler Bib # (Zero Youth PII), species, 0.25&quot; length precision, and live-release verification.</div>
+        <button type="button" data-v1820-fish-print="${escapeHtml(drawerId)}">🖨️ Print Fishing Standings PDF</button>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 0.85fr 1.15fr 0.75fr auto auto;gap:8px;align-items:center;">
+        <input data-v1820-fish-unit="${escapeHtml(drawerId)}" aria-label="Pack or Troop Number" placeholder="Pack / Troop #" />
+        <input data-v1820-fish-bib="${escapeHtml(drawerId)}" aria-label="Angler Bib Number" placeholder="Bib # (e.g. A-14)" />
+        <select data-v1820-fish-species="${escapeHtml(drawerId)}" aria-label="Fish species">${V700.WEB_FISH_SPECIES.map((s) => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('')}</select>
+        <input data-v1820-fish-len="${escapeHtml(drawerId)}" type="number" min="0.25" max="96" step="0.25" value="9.50" aria-label="Length in inches" title="Length in inches (0.25 in steps)" />
+        <label class="muted" style="display:inline-flex;align-items:center;gap:4px;font-size:12px;">
+          <input type="checkbox" data-v1820-fish-rel="${escapeHtml(drawerId)}" checked /> Released ✓
+        </label>
+        <button type="button" class="primary" data-v1820-fish-add="${escapeHtml(drawerId)}">+ Log Catch</button>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button type="button" class="${tabKey === 'LONGEST' ? 'primary' : ''}" data-v1820-fish-tab="LONGEST" data-v1820-drawer="${escapeHtml(drawerId)}">🏆 Longest Fish</button>
+        <button type="button" class="${tabKey === 'MOST' ? 'primary' : ''}" data-v1820-fish-tab="MOST" data-v1820-drawer="${escapeHtml(drawerId)}">🎣 Most Caught</button>
+        <button type="button" class="${tabKey === 'VARIETY' ? 'primary' : ''}" data-v1820-fish-tab="VARIETY" data-v1820-drawer="${escapeHtml(drawerId)}">🐟 Multi-Species Variety</button>
+      </div>
+      ${activeRows.length ? `
+        <div style="display:grid;gap:6px;">
+          ${activeRows.slice(0, 8).map((r, idx) => `
+            <div class="subtile row-between">
+              <span><strong>#${idx + 1} Bib #${escapeHtml(r.anglerBibNumber)}</strong> (${escapeHtml(r.unitLabel)}) — Best: ${r.longestInches.toFixed(2)}&quot; ${escapeHtml(r.longestSpecies)}</span>
+              <span class="pill good">${r.totalCaught} Caught • ${r.distinctSpeciesCount} Species${r.allReleasedAlive ? ' • Live ✓' : ''}</span>
+            </div>
+          `).join('')}
+        </div>
+      ` : `<div class="muted">No catches logged yet — enter Unit #, Angler Bib #, species &amp; length above.</div>`}
+      ${catches.length ? `
+        <div style="display:grid;gap:4px;margin-top:4px;">
+          ${catches.slice(0, 6).map((c) => `
+            <div class="row-between muted" style="font-size:12px;">
+              <span>${escapeHtml(c.loggedAtLabel || 'Logged')} • <strong>Bib #${escapeHtml(c.anglerBibNumber)}</strong> (${escapeHtml(c.unitLabel)}) — ${Number(c.lengthInches || 0).toFixed(2)}&quot; ${escapeHtml(c.species)} ${c.releasedAlive !== false ? '• Released ✓' : ''}</span>
+              <button type="button" data-v1820-fish-del="${escapeHtml(c.id)}" data-v1820-drawer="${escapeHtml(drawerId)}">✕</button>
+            </div>
+          `).join('')}
+        </div>
+      ` : ''}
+    `;
+    return drawerHtml(
+      drawerId,
+      '🎣 District Catch-and-Release Fishing Derby Ledger (ext. 1225)',
+      `<span class="pill ${boards.totalCatches ? 'good' : ''}">${boards.totalCatches} Caught • ${boards.liveReleasePct}% Released</span>`,
+      body
+    );
+  };
+
+  const renderMidwayMatrixDrawerHtml = (drawerId, trackScope) => {
+    const classes = (appState.midwayClassrooms || []).filter((c) => (c.track || 'SCOUTS_BSA') === trackScope);
+    const totalSeats = classes.reduce((s, c) => s + Math.max(1, Number(c.capacitySeats) || 16), 0);
+    const filledSeats = classes.reduce((s, c) => s + Object.values(c.unitSeatAllocations || {}).reduce((a, n) => a + (Number(n) || 0), 0), 0);
+    const isCub = trackScope === 'CUB_SCOUTS';
+    const body = `
+      <div class="row-between" style="flex-wrap:wrap;gap:8px;">
+        <div class="muted">Coordinate ${isCub ? 'Cub Adventure' : 'Merit Badge'} Midway classrooms with Advancement Chair <strong>Dudley Edward Snyder</strong> — tracks period, pavilion/room, counselor YPT/CBC clearance, prerequisites, and aggregate ${isCub ? 'Pack' : 'Troop'} seat blocks (Zero Youth PII).</div>
+        <button type="button" data-v1820-midway-print="${escapeHtml(trackScope)}">🖨️ Print Midway Catalog PDF</button>
+      </div>
+      <div class="subtile" style="display:grid;gap:8px;">
+        <div style="display:grid;grid-template-columns:1.3fr 1fr 0.9fr 0.6fr;gap:8px;">
+          <input data-v1820-mw-title="${escapeHtml(drawerId)}" aria-label="Badge or Adventure Title" placeholder="${isCub ? 'Cub Adventure (e.g. Chef\'s Knife / Bobcat)' : 'Merit Badge (e.g. First Aid / Citizenship)'}" />
+          <input data-v1820-mw-period="${escapeHtml(drawerId)}" aria-label="Period window" value="Period 1 (9:00–10:15 AM)" placeholder="Period" />
+          <input data-v1820-mw-room="${escapeHtml(drawerId)}" aria-label="Room or Pavilion" value="Pavilion A" placeholder="Room / Pavilion" />
+          <input data-v1820-mw-cap="${escapeHtml(drawerId)}" type="number" min="1" max="200" value="16" aria-label="Seat capacity" title="Classroom seat capacity" />
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1.3fr auto auto;gap:8px;align-items:center;">
+          <input data-v1820-mw-counselor="${escapeHtml(drawerId)}" aria-label="Adult Counselor or Instructor" placeholder="Adult Counselor / Lead Name" />
+          <input data-v1820-mw-prereq="${escapeHtml(drawerId)}" aria-label="Prerequisites note" placeholder="Prerequisites / Materials to bring..." />
+          <label class="muted" style="display:inline-flex;align-items:center;gap:4px;font-size:12px;">
+            <input type="checkbox" data-v1820-mw-ypt="${escapeHtml(drawerId)}" checked /> YPT/CBC ✓
+          </label>
+          <button type="button" class="primary" data-v1820-mw-add="${escapeHtml(drawerId)}" data-v1820-track="${escapeHtml(trackScope)}">+ Add Class</button>
+        </div>
+      </div>
+      ${classes.length ? `
+        <div style="display:grid;gap:8px;">
+          ${classes.map((cl) => {
+            const allocEntries = Object.entries(cl.unitSeatAllocations || {});
+            const filled = allocEntries.reduce((s, [, n]) => s + (Number(n) || 0), 0);
+            const cap = Math.max(1, Number(cl.capacitySeats) || 16);
+            const open = Math.max(0, cap - filled);
+            return `
+              <div class="subtile" style="display:grid;gap:6px;">
+                <div class="row-between" style="flex-wrap:wrap;gap:6px;">
+                  <div>
+                    <strong>${escapeHtml(cl.badgeOrAdventureTitle)}</strong> — ${escapeHtml(cl.periodLabel || 'Period 1')} @ ${escapeHtml(cl.roomOrPavilion || 'Pavilion')}
+                    <div class="muted">Lead: ${escapeHtml(cl.counselorName || 'TBD')} (${cl.counselorYptCbcVerified !== false ? 'YPT/CBC ✓' : 'Verify YPT/CBC'})${cl.prerequisitesNote ? ` • Prereqs: ${escapeHtml(cl.prerequisitesNote)}` : ''}</div>
+                  </div>
+                  <div style="display:flex;gap:6px;align-items:center;">
+                    <span class="pill ${open === 0 ? 'warn' : 'good'}">${filled}/${cap} Seats (${open} Open)</span>
+                    <button type="button" data-v1820-mw-del="${escapeHtml(cl.id)}" data-v1820-drawer="${escapeHtml(drawerId)}">✕</button>
+                  </div>
+                </div>
+                <div class="muted" style="font-size:12px;">Unit Allocations: ${allocEntries.length ? allocEntries.map(([u, n]) => `<strong>${escapeHtml(u)}</strong> (${n})`).join(' • ') : 'No unit seat blocks reserved yet'}</div>
+                <div style="display:grid;grid-template-columns:1fr 90px auto;gap:6px;">
+                  <input data-v1820-mw-alloc-unit="${escapeHtml(cl.id)}" aria-label="Unit Number for seat block" placeholder="${isCub ? 'Pack # (e.g. Pack 412)' : 'Troop # (e.g. Troop 358)'}" />
+                  <input data-v1820-mw-alloc-seats="${escapeHtml(cl.id)}" type="number" min="0" max="${cap}" value="4" aria-label="Seat count (0 removes)" title="Seats to allocate (0 clears)" />
+                  <button type="button" data-v1820-mw-alloc-btn="${escapeHtml(cl.id)}" data-v1820-drawer="${escapeHtml(drawerId)}">Save Unit Seats</button>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      ` : `<div class="muted">No ${isCub ? 'Cub Adventure' : 'Merit Badge'} Midway classrooms added yet.</div>`}
+    `;
+    return drawerHtml(
+      drawerId,
+      isCub
+        ? '🏫 Cub Adventure Midway Classroom &amp; Pack Seat Matrix (Dudley Snyder)'
+        : '🏫 Merit Badge Midway Classroom, Counselor YPT &amp; Seat Matrix (Dudley Snyder)',
+      `<span class="pill ${classes.length ? 'good' : ''}">${classes.length} Classes • ${filledSeats}/${totalSeats} Seats</span>`,
+      body
+    );
+  };
+
+  const renderCampfireProgramDrawerHtml = (drawerId) => {
+    const lineup = [...(appState.campfireProgram || [])].sort((a, b) => (Number(a.orderIndex) || 0) - (Number(b.orderIndex) || 0));
+    const doneCnt = lineup.filter((x) => x.performedDone).length;
+    const body = `
+      <div class="row-between" style="flex-wrap:wrap;gap:8px;">
+        <div class="muted">Sequence Opening Flags, screened Scouting-appropriate Patrol/Troop Skits &amp; Songs, OA/Award Call-Outs, and Scoutmaster Vespers — syncs live cues to your Pixel Watch 4 &amp; prints an Emcee Script PDF.</div>
+        <button type="button" id="v1820PrintCampfireScriptBtn">🖨️ Print Campfire Emcee Script PDF</button>
+      </div>
+      <div class="subtile" style="display:grid;gap:8px;">
+        <div style="display:grid;grid-template-columns:1.1fr 0.85fr 1.3fr;gap:8px;">
+          <select id="v1820CfKindSel" aria-label="Program block type">${V700.WEB_CAMPFIRE_KINDS.map(([k, lbl]) => `<option value="${escapeHtml(k)}">${escapeHtml(lbl)}</option>`).join('')}</select>
+          <input id="v1820CfUnitInput" aria-label="Troop or Pack Number" placeholder="Unit # (e.g. Troop 358)" />
+          <input id="v1820CfTitleInput" aria-label="Skit, song, or ceremony title" placeholder="Skit / Song / Ceremony Title" />
+        </div>
+        <div style="display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:center;">
+          <input id="v1820CfNotesInput" aria-label="Emcee cue or props note" placeholder="Emcee intro cue, flashlight/prop notes..." />
+          <label class="muted" style="display:inline-flex;align-items:center;gap:4px;font-size:12px;">
+            <input type="checkbox" id="v1820CfScreenedChk" checked /> Screened ✓
+          </label>
+          <button type="button" class="primary" id="v1820AddCampfireBtn" data-v1820-drawer="${escapeHtml(drawerId)}">+ Add to Lineup</button>
+        </div>
+      </div>
+      ${lineup.length ? `
+        <div style="display:grid;gap:6px;">
+          ${lineup.map((it, idx) => `
+            <div class="subtile row-between" style="flex-wrap:wrap;gap:8px;">
+              <div>
+                <strong>#${idx + 1} ${it.unitLabel ? `${escapeHtml(it.unitLabel)} — ` : ''}${escapeHtml(it.title)}</strong>
+                <div class="muted">${escapeHtml(V700.labelWebCampfireKind(it.itemKind))} • ${it.screenedApproved !== false ? 'Screened ✓' : '⚠️ Needs Skit Screening'}${it.notesOrProps ? ` • Cue: ${escapeHtml(it.notesOrProps)}` : ''}</div>
+              </div>
+              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                <button type="button" data-v1820-cf-move="-1" data-v1820-cf-id="${escapeHtml(it.id)}" data-v1820-drawer="${escapeHtml(drawerId)}" ${idx === 0 ? 'disabled' : ''}>↑</button>
+                <button type="button" data-v1820-cf-move="1" data-v1820-cf-id="${escapeHtml(it.id)}" data-v1820-drawer="${escapeHtml(drawerId)}" ${idx === lineup.length - 1 ? 'disabled' : ''}>↓</button>
+                <button type="button" data-v1820-cf-screen="${escapeHtml(it.id)}" data-v1820-drawer="${escapeHtml(drawerId)}" class="pill ${it.screenedApproved !== false ? 'good' : 'warn'}">${it.screenedApproved !== false ? 'Screened ✓' : 'Unscreened'}</button>
+                <button type="button" data-v1820-cf-done="${escapeHtml(it.id)}" data-v1820-drawer="${escapeHtml(drawerId)}" class="${it.performedDone ? 'emerald' : ''}">${it.performedDone ? 'Performed ✓' : 'Mark Done'}</button>
+                <button type="button" data-v1820-cf-del="${escapeHtml(it.id)}" data-v1820-drawer="${escapeHtml(drawerId)}">✕</button>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      ` : `<div class="muted">No campfire acts added yet — build your Camporee Evening Campfire run-order above.</div>`}
+    `;
+    return drawerHtml(
+      drawerId,
+      '🔥 Evening Camporee Campfire Run-Order &amp; Skit Screening Builder',
+      `<span class="pill ${lineup.length ? 'good' : ''}">${doneCnt}/${lineup.length} Acts</span>`,
+      body
+    );
+  };
+
+  const renderConservationImpactDrawerHtml = (drawerId) => {
+    const logs = Array.isArray(appState.conservationLogs) ? appState.conservationLogs : [];
+    const impact = V700.computeWebConservationImpact(logs);
+    const body = `
+      <div class="row-between" style="flex-wrap:wrap;gap:8px;">
+        <div class="muted">Record aggregate Conservation &amp; Community Good-Turn service metrics by Unit # (Zero Youth PII) and print landscape Unit Good-Turn Service Certificates PDF.</div>
+        <button type="button" data-v1820-cons-print="${escapeHtml(drawerId)}">🏅 Print Good-Turn Service Certificates PDF</button>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <span class="pill good">${impact.participatingUnits} Unit(s) • ${impact.totalVolunteerHours} Service Hrs</span>
+        <span class="pill">${impact.totalTrailFeet} ft Trail</span>
+        <span class="pill">${impact.totalTrashLbs.toFixed(1)} lbs Trash</span>
+        <span class="pill">${impact.totalTreesPlanted} Trees</span>
+        <span class="pill">${impact.totalFoodItems} Food Items</span>
+      </div>
+      <div class="subtile" style="display:grid;gap:8px;">
+        <div style="display:grid;grid-template-columns:0.9fr 1.4fr 0.8fr;gap:8px;">
+          <input data-v1820-cons-unit="${escapeHtml(drawerId)}" aria-label="Pack or Troop Number" placeholder="Pack / Troop #" />
+          <input data-v1820-cons-title="${escapeHtml(drawerId)}" aria-label="Conservation or Service Project Title" placeholder="Service Project (e.g. HMSR Trail Drainage &amp; Litter Sweep)" />
+          <input data-v1820-cons-date="${escapeHtml(drawerId)}" type="date" aria-label="Service Date" value="${new Date().toISOString().slice(0, 10)}" />
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(5,1fr) auto;gap:8px;align-items:end;">
+          <label class="muted" style="font-size:11.5px;">Service Hrs<input data-v1820-cons-hrs="${escapeHtml(drawerId)}" type="number" min="0" value="12" /></label>
+          <label class="muted" style="font-size:11.5px;">Trail Feet<input data-v1820-cons-trail="${escapeHtml(drawerId)}" type="number" min="0" value="0" /></label>
+          <label class="muted" style="font-size:11.5px;">Trash Lbs<input data-v1820-cons-trash="${escapeHtml(drawerId)}" type="number" min="0" step="0.5" value="0" /></label>
+          <label class="muted" style="font-size:11.5px;">Trees<input data-v1820-cons-trees="${escapeHtml(drawerId)}" type="number" min="0" value="0" /></label>
+          <label class="muted" style="font-size:11.5px;">Food Items<input data-v1820-cons-food="${escapeHtml(drawerId)}" type="number" min="0" value="0" /></label>
+          <button type="button" class="primary" data-v1820-cons-add="${escapeHtml(drawerId)}">+ Log Service</button>
+        </div>
+      </div>
+      ${logs.length ? `
+        <div style="display:grid;gap:6px;">
+          ${logs.map((e) => `
+            <div class="subtile row-between" style="flex-wrap:wrap;gap:6px;">
+              <div>
+                <strong>${escapeHtml(e.unitLabel)} — ${escapeHtml(e.projectTitle)}</strong> (${escapeHtml(e.projectDate || '')})
+                <div class="muted">${Number(e.volunteerHours) || 0}h • ${Number(e.trailFeetCleared) || 0} ft trail • ${Number(e.trashLbsRemoved || 0).toFixed(1)} lbs litter • ${Number(e.treesPlanted) || 0} trees • ${Number(e.foodDriveItems) || 0} food items</div>
+              </div>
+              <button type="button" data-v1820-cons-del="${escapeHtml(e.id)}" data-v1820-drawer="${escapeHtml(drawerId)}">✕</button>
+            </div>
+          `).join('')}
+        </div>
+      ` : `<div class="muted">No Conservation or Good-Turn Service projects logged yet.</div>`}
+    `;
+    return drawerHtml(
+      drawerId,
+      '🌲 Conservation &amp; Community Good-Turn Service Impact Tracker',
+      `<span class="pill ${logs.length ? 'good' : ''}">${impact.totalVolunteerHours} Hrs • ${logs.length} Project(s)</span>`,
+      body
+    );
+  };
+
 
   // =========================================================================
   // 1. CUB SCOUTS (PACKS) WORKSPACE
@@ -5373,7 +5694,6 @@ function render() {
     const pendingHeats = heats.filter((h) => !h.completed);
     const activeHeat = pendingHeats[0] || heats[heats.length - 1];
     const cubSpring = appState.cubSpringDerby || { eventMode: 'RAINGUTTER_REGATTA', entries: [], matches: [] };
-    const openSpringMatches = (cubSpring.matches || []).filter((m) => !m.winnerCraft && m.craftB !== 'BYE');
     const activeCubPacks = packsOnly.filter((p) => cubActs.some((a) => ['REGISTERED', 'CHECKED_IN'].includes((a.unitParticipation || {})[p.id]))).length;
 
     document.getElementById('heroEyebrow').textContent = `🏕️ Cub Scouts • Frontier Packs`;
@@ -5425,47 +5745,6 @@ function render() {
       </div>
     `;
 
-    const springDrawerBody = `
-      <div class="row-between">
-        <div class="muted">Double-elimination Raingutter Regatta bracket or Space Rocket / Fishing Derby distance leaderboard.</div>
-        <select id="springModeSelect" style="max-width:210px;">
-          <option value="RAINGUTTER_REGATTA" ${cubSpring.eventMode === 'RAINGUTTER_REGATTA' ? 'selected' : ''}>⛵ Raingutter Regatta</option>
-          <option value="SPACE_ROCKET_DERBY" ${cubSpring.eventMode === 'SPACE_ROCKET_DERBY' ? 'selected' : ''}>🚀 Space Rocket Derby</option>
-          <option value="FISHING_DERBY" ${cubSpring.eventMode === 'FISHING_DERBY' ? 'selected' : ''}>🎣 Fishing Derby</option>
-        </select>
-      </div>
-      <div style="display:grid;grid-template-columns:0.8fr 1fr 0.9fr 0.8fr auto;gap:8px;">
-        <input id="spCraftNum" placeholder="Boat/Tag #" />
-        <input id="spPack" placeholder="Pack #" />
-        <select id="spRank">${CUB_RANKS.map((r) => `<option>${escapeHtml(r)}</option>`).join('')}</select>
-        <input id="spMetric" type="number" min="0" step="0.1" placeholder="Ft / In" />
-        <button type="button" class="primary" id="addSpringEntryBtn">+ Entry</button>
-      </div>
-      <div class="row-between">
-        <span class="muted">${(cubSpring.entries || []).length} Checked-In Craft / Tag(s) (Zero Youth PII)</span>
-        <button type="button" class="emerald" id="nextSpringRoundBtn" ${(cubSpring.entries || []).length >= 2 && openSpringMatches.length === 0 ? '' : 'disabled'}>⚡ Next Double-Elim Round</button>
-      </div>
-      ${openSpringMatches.length ? `
-        <div class="subtile">
-          <strong>Active Double-Elimination Heats (Tap Winner)</strong>
-          ${openSpringMatches.map((m) => `
-            <div class="row-between">
-              <span>M#${m.matchNumber} (R${m.roundNumber} ${escapeHtml(m.bracketSide)}):</span>
-              <div style="display:flex;gap:6px;">
-                <button type="button" class="primary" data-sp-match="${m.matchNumber}" data-sp-win="${escapeHtml(m.craftA)}">#${escapeHtml(m.craftA)} Wins</button>
-                <button type="button" class="primary" data-sp-match="${m.matchNumber}" data-sp-win="${escapeHtml(m.craftB)}">#${escapeHtml(m.craftB)} Wins</button>
-              </div>
-            </div>
-          `).join('')}
-        </div>
-      ` : ''}
-      <div style="display:grid;gap:6px;">
-        ${springStandings.slice(0, 8).map((sp, idx) => `
-          <div class="subtile"><div class="row-between"><strong>#${idx + 1} #${escapeHtml(sp.craftNumber)} (${escapeHtml(sp.unitLabel)} • ${escapeHtml(sp.rankLabel)})</strong><span class="pill good">${sp.wins || 0}W – ${sp.losses || 0}L${Number(sp.bestMetric) > 0 ? ` • ${Number(sp.bestMetric).toFixed(1)}` : ''}</span></div></div>
-        `).join('')}
-      </div>
-    `;
-
     const cubPlanEventsBody = `
       <div class="row-between">
         <div class="muted">Your ${yr} Cub Scout events, Break-Even Turnout Simulator &amp; Frontier Cub Pack roster.</div>
@@ -5482,6 +5761,7 @@ function render() {
       cubStageHtml = `
         ${drawerHtml('cub-plan-events', `📅 ${yr} Cub Events, Budget Simulator &amp; Frontier Packs Roster`, `<span class="pill good">${cubActs.length} Events • ${packsOnly.length} Packs</span>`, cubPlanEventsBody)}
         ${renderLeaderGuideDrawerHtml('CUB_SCOUTS', 'cub-v13-guide', cubActs)}
+        ${renderMidwayMatrixDrawerHtml('cub-midway', 'CUB_SCOUTS')}
         ${renderAdvancementDrawerHtml('CUB_SCOUTS', 'cub-v13-adv', cubActs)}
         ${renderCrossoverBridgeDrawerHtml('cub-v13-crossover', cubActs)}
         ${renderCommissaryDrawerHtml('CUB_SCOUTS', 'cub-commissary', cubActs)}
@@ -5498,7 +5778,8 @@ function render() {
         ${renderExpressQrGateAndAveryDrawerHtml('cub-qr-express', cubActs, true)}
         ${drawerHtml('cub-derby', '🏎️ Pinewood Derby Perfect-N 4-Lane Engine &amp; Electronic Timer', `<span class="pill good">${cars.length} Cars • ${dc.heatsCompleted || 0}/${heats.length} Heats</span>`, derbyDrawerBody)}
         ${renderDerbyPitQueueDrawerHtml('cub-w4-pit', cubActs)}
-        ${drawerHtml('cub-spring', '⛵ Raingutter Regatta, Space Rocket &amp; Fishing Derby Scorer', `<span class="pill">${(cubSpring.entries || []).length} Entries</span>`, springDrawerBody)}
+        ${renderDoubleElimBracketDrawerHtml('cub-de-bracket')}
+        ${renderFishingDerbyDrawerHtml('cub-fishing')}
         ${renderCustomCompDrawerHtml('CUB_SCOUTS', 'cub-custom-comp')}
         ${renderChiefJudgeAuditDrawerHtml('CUSTOM_COMPETITION', 'cub-w4-audit')}
         ${renderMeshSyncDrawerHtml('cub-w4-mesh', cubActs)}
@@ -5640,6 +5921,7 @@ function render() {
       bsaStageHtml = `
         ${drawerHtml('bsa-plan-events', `📅 ${yr} Troop Events, Budget Simulator &amp; Troops Roster`, `<span class="pill good">${bsaActs.length} Events • ${troopsOnly.length} Troops</span>`, bsaPlanEventsBody)}
         ${renderLeaderGuideDrawerHtml('SCOUTS_BSA', 'bsa-v13-guide', bsaActs)}
+        ${renderMidwayMatrixDrawerHtml('bsa-midway', 'SCOUTS_BSA')}
         ${renderAdvancementDrawerHtml('SCOUTS_BSA', 'bsa-v13-adv', bsaActs)}
         ${renderCrossoverBridgeDrawerHtml('bsa-v13-crossover', bsaActs)}
         ${renderCommissaryDrawerHtml('SCOUTS_BSA', 'bsa-commissary', bsaActs)}
@@ -5657,6 +5939,8 @@ function render() {
         ${drawerHtml('bsa-first-aid', '🩺 Live Multi-Judge Room &amp; 100-Pt First Aid Meet Scorer', `<span class="pill ${room.isOpen ? 'good' : ''}">${room.roomCode ? `${room.isOpen ? 'LIVE' : 'LOCKED'} • ${escapeHtml(room.roomCode)}` : `${standings.length} Patrols`}</span>`, firstAidBody)}
         ${drawerHtml('bsa-klondike', '🛷 Klondike Derby &amp; Camporee Scorer (Sled + 6 Towns + Sprint)', `<span class="pill good">${klondikeStandings.length} Patrols</span>`, klondikeBody)}
         ${renderOrienteeringGridDrawerHtml('bsa-w4-ort', bsaActs)}
+        ${renderCampfireProgramDrawerHtml('bsa-campfire')}
+        ${renderFishingDerbyDrawerHtml('bsa-fishing')}
         ${renderCustomCompDrawerHtml('SCOUTS_BSA', 'bsa-custom-comp')}
         ${renderChiefJudgeAuditDrawerHtml('FIRST_AID_MEET', 'bsa-w4-audit')}
         ${renderMeshSyncDrawerHtml('bsa-w4-mesh', bsaActs)}
@@ -5664,6 +5948,7 @@ function render() {
       `;
     } else {
       bsaStageHtml = `
+        ${renderConservationImpactDrawerHtml('bsa-conservation')}
         ${renderCertificatesDrawerHtml('SCOUTS_BSA', 'bsa-certs', bsaActs)}
         ${renderSupplyBurnDrawerHtml('bsa-w4-burn', bsaActs)}
         ${renderCarryoverCreditDrawerHtml('bsa-carryover', bsaActs)}
@@ -6308,9 +6593,10 @@ function render() {
       `;
     } else {
       stageHtml = `
-        <div class="org-section-label">4. Closeout &amp; Restock — Hall-of-Honor &amp; Dinner Poster, Chair Handover Capsule, Leave-No-Trace, Tote QR Sheet &amp; Loans</div>
+        <div class="org-section-label">4. Closeout &amp; Restock — Hall-of-Honor &amp; Dinner Poster, Chair Handover Capsule, Conservation Good-Turn, Leave-No-Trace &amp; Loans</div>
         ${renderHallOfHonorAndDinnerDrawerHtml('dist-hall-honor')}
         ${renderHandoverCapsuleDrawerHtml('dist-handover')}
+        ${renderConservationImpactDrawerHtml('dist-conservation')}
         ${renderLntCheckoutDrawerHtml('dist-lnt-checkout', yrActs)}
         ${renderVanityAndToteQrDrawerHtml('dist-vanity-tote-qr')}
         ${renderVolunteerThankYouDrawerHtml('dist-v13-thanks', yrActs)}
@@ -7019,7 +7305,7 @@ function render() {
     const dlFahBtn = document.getElementById('downloadFahBackupBtn');
     if (dlFahBtn) {
       dlFahBtn.onclick = () => {
-        const json = V700.encodeWebFahBackupBundle(appState, '18.1.0');
+        const json = V700.encodeWebFahBackupBundle(appState, '18.2.0');
         const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
@@ -7042,7 +7328,7 @@ function render() {
           onConfirm: async () => {
             setSheetsBackupNotice('Uploading .fahbackup snapshot to Google Drive...');
             try {
-              const bundle = V700.encodeWebFahBackupBundle(appState, '18.1.0');
+              const bundle = V700.encodeWebFahBackupBundle(appState, '18.2.0');
               const uploaded = await V700.uploadFahBackupToGoogleDrive(mapsServerConfig?.googleClientId || '', fileName, bundle);
               setSheetsBackupNotice(
                 uploaded?.webViewLink
@@ -11335,6 +11621,363 @@ function render() {
         msg = V700.toggleWebVolunteerClockSession(st, '', nm, '');
       });
       showBanner(msg);
+    };
+  });
+
+  // =========================================================================
+  // v18.2.0 — SPECIALIZED CUB & SCOUTS BSA EVENT ENGINE HANDLERS
+  // =========================================================================
+  const keepOnlyDrawerOpen = (dId) => {
+    if (!dId) return;
+    openDrawers.clear();
+    openDrawers.add(dId);
+  };
+
+  document.querySelectorAll('[data-v1820-de-mode]').forEach((btn) => {
+    btn.onclick = () => {
+      const mode = btn.getAttribute('data-v1820-de-mode') || 'RAINGUTTER_REGATTA';
+      const dId = btn.getAttribute('data-v1820-drawer') || 'cub-de-bracket';
+      keepOnlyDrawerOpen(dId);
+      ensureSignedInAndSave((st) => {
+        st.cubSpringDerby = st.cubSpringDerby || { eventMode: mode, entries: [], matches: [] };
+        st.cubSpringDerby.eventMode = mode;
+      });
+    };
+  });
+
+  document.querySelectorAll('[data-v1820-de-add]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.getAttribute('data-v1820-de-add') || 'cub-de-bracket';
+      const craftNumber = document.querySelector(`[data-v1820-de-craft="${dId}"]`)?.value.trim() || '';
+      const unitLabel = document.querySelector(`[data-v1820-de-unit="${dId}"]`)?.value.trim() || '';
+      const rankLabel = document.querySelector(`[data-v1820-de-rank="${dId}"]`)?.value || 'Wolf';
+      if (!craftNumber || !unitLabel) {
+        showBanner('Enter both Craft # and Pack # (Zero Youth PII).', true);
+        return;
+      }
+      keepOnlyDrawerOpen(dId);
+      ensureSignedInAndSave((st) => {
+        st.cubSpringDerby = st.cubSpringDerby || { eventMode: 'RAINGUTTER_REGATTA', entries: [], matches: [] };
+        st.cubSpringDerby.entries = Array.isArray(st.cubSpringDerby.entries) ? st.cubSpringDerby.entries : [];
+        if (st.cubSpringDerby.entries.some((e) => String(e.craftNumber).toLowerCase() === craftNumber.toLowerCase())) return;
+        st.cubSpringDerby.entries.push({
+          id: `sp-${Date.now()}`,
+          craftNumber,
+          unitLabel,
+          rankLabel,
+          bestMetric: 0,
+          wins: 0,
+          losses: 0,
+        });
+      });
+      showBanner(`Registered Craft #${craftNumber} (${unitLabel}) ✓`);
+    };
+  });
+
+  document.querySelectorAll('[data-v1820-de-seed]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.getAttribute('data-v1820-de-seed') || 'cub-de-bracket';
+      keepOnlyDrawerOpen(dId);
+      ensureSignedInAndSave((st) => {
+        st.cubSpringDerby = V700.seedWebDoubleEliminationRound(st.cubSpringDerby || {});
+      });
+      showBanner('Seeded Double-Elimination bracket heats ✓');
+    };
+  });
+
+  document.querySelectorAll('[data-v1820-de-win]').forEach((btn) => {
+    btn.onclick = () => {
+      const winCraft = btn.getAttribute('data-v1820-de-win') || '';
+      const matchNum = Number(btn.getAttribute('data-v1820-de-match')) || 0;
+      const dId = btn.getAttribute('data-v1820-drawer') || 'cub-de-bracket';
+      if (!winCraft || !matchNum) return;
+      keepOnlyDrawerOpen(dId);
+      ensureSignedInAndSave((st) => {
+        st.cubSpringDerby = V700.recordAndAutoAdvanceWebSpringBracket(st.cubSpringDerby || {}, matchNum, winCraft);
+      });
+      showBanner(`Heat #${matchNum} won by Craft #${winCraft} ✓`);
+    };
+  });
+
+  document.querySelectorAll('[data-v1820-de-reset]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.getAttribute('data-v1820-de-reset') || 'cub-de-bracket';
+      keepOnlyDrawerOpen(dId);
+      ensureSignedInAndSave((st) => {
+        st.cubSpringDerby = st.cubSpringDerby || { eventMode: 'RAINGUTTER_REGATTA', entries: [], matches: [] };
+        st.cubSpringDerby.matches = [];
+        st.cubSpringDerby.entries = (st.cubSpringDerby.entries || []).map((e) => ({ ...e, wins: 0, losses: 0 }));
+      });
+      showBanner('Reset Double-Elimination heats & W-L records ✓');
+    };
+  });
+
+  document.querySelectorAll('[data-v1820-de-print]').forEach((btn) => {
+    btn.onclick = () => {
+      const html = V700.buildWebSpringDoubleEliminationBracketPrintHtml(appState);
+      openPrintWindow(html, 'Allow popups to print the Landscape Double-Elimination Bracket PDF.');
+    };
+  });
+
+  document.querySelectorAll('[data-v1820-fish-tab]').forEach((btn) => {
+    btn.onclick = () => {
+      window.__fahV1820FishTab = btn.getAttribute('data-v1820-fish-tab') || 'LONGEST';
+      keepOnlyDrawerOpen(btn.getAttribute('data-v1820-drawer') || 'cub-fishing');
+      render();
+    };
+  });
+
+  document.querySelectorAll('[data-v1820-fish-add]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.getAttribute('data-v1820-fish-add') || 'cub-fishing';
+      const unitLabel = document.querySelector(`[data-v1820-fish-unit="${dId}"]`)?.value.trim() || '';
+      const anglerBibNumber = document.querySelector(`[data-v1820-fish-bib="${dId}"]`)?.value.trim() || '';
+      const species = document.querySelector(`[data-v1820-fish-species="${dId}"]`)?.value || 'Bluegill / Sunfish';
+      const rawLen = document.querySelector(`[data-v1820-fish-len="${dId}"]`)?.value || '8';
+      const releasedAlive = document.querySelector(`[data-v1820-fish-rel="${dId}"]`)?.checked !== false;
+      if (!unitLabel || !anglerBibNumber) {
+        showBanner('Enter Unit # and Angler Bib # (Zero Youth PII).', true);
+        return;
+      }
+      const lengthInches = V700.roundWebQuarterInch(rawLen);
+      keepOnlyDrawerOpen(dId);
+      ensureSignedInAndSave((st) => {
+        st.fishingCatches = Array.isArray(st.fishingCatches) ? st.fishingCatches : [];
+        st.fishingCatches.unshift({
+          id: `fish-${Date.now()}`,
+          activityId: '',
+          unitLabel,
+          anglerBibNumber,
+          species,
+          lengthInches,
+          releasedAlive,
+          loggedAtLabel: new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }),
+        });
+      });
+      showBanner(`Logged ${lengthInches.toFixed(2)}" ${species} for Bib #${anglerBibNumber} (${unitLabel}) ✓`);
+    };
+  });
+
+  document.querySelectorAll('[data-v1820-fish-del]').forEach((btn) => {
+    btn.onclick = () => {
+      const id = btn.getAttribute('data-v1820-fish-del') || '';
+      keepOnlyDrawerOpen(btn.getAttribute('data-v1820-drawer') || 'cub-fishing');
+      ensureSignedInAndSave((st) => {
+        st.fishingCatches = (st.fishingCatches || []).filter((c) => c.id !== id);
+      });
+    };
+  });
+
+  document.querySelectorAll('[data-v1820-fish-print]').forEach((btn) => {
+    btn.onclick = () => {
+      const html = V700.buildWebFishingDerbyStandingsPrintHtml(appState);
+      openPrintWindow(html, 'Allow popups to print the Fishing Derby Standings PDF.');
+    };
+  });
+
+  document.querySelectorAll('[data-v1820-mw-add]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.getAttribute('data-v1820-mw-add') || 'bsa-midway';
+      const track = btn.getAttribute('data-v1820-track') || 'SCOUTS_BSA';
+      const badgeOrAdventureTitle = document.querySelector(`[data-v1820-mw-title="${dId}"]`)?.value.trim() || '';
+      if (!badgeOrAdventureTitle) {
+        showBanner('Enter a Merit Badge or Cub Adventure title.', true);
+        return;
+      }
+      const periodLabel = document.querySelector(`[data-v1820-mw-period="${dId}"]`)?.value.trim() || 'Period 1';
+      const roomOrPavilion = document.querySelector(`[data-v1820-mw-room="${dId}"]`)?.value.trim() || 'Pavilion A';
+      const capacitySeats = Math.max(1, Number(document.querySelector(`[data-v1820-mw-cap="${dId}"]`)?.value) || 16);
+      const counselorName = document.querySelector(`[data-v1820-mw-counselor="${dId}"]`)?.value.trim() || '';
+      const prerequisitesNote = document.querySelector(`[data-v1820-mw-prereq="${dId}"]`)?.value.trim() || '';
+      const counselorYptCbcVerified = document.querySelector(`[data-v1820-mw-ypt="${dId}"]`)?.checked !== false;
+      keepOnlyDrawerOpen(dId);
+      ensureSignedInAndSave((st) => {
+        st.midwayClassrooms = Array.isArray(st.midwayClassrooms) ? st.midwayClassrooms : [];
+        st.midwayClassrooms.push({
+          id: `mw-${Date.now()}`,
+          activityId: '',
+          track,
+          badgeOrAdventureTitle,
+          periodLabel,
+          roomOrPavilion,
+          counselorName,
+          counselorYptCbcVerified,
+          capacitySeats,
+          prerequisitesNote,
+          unitSeatAllocations: {},
+        });
+      });
+      showBanner(`Added "${badgeOrAdventureTitle}" Midway classroom ✓`);
+    };
+  });
+
+  document.querySelectorAll('[data-v1820-mw-alloc-btn]').forEach((btn) => {
+    btn.onclick = () => {
+      const classId = btn.getAttribute('data-v1820-mw-alloc-btn') || '';
+      const dId = btn.getAttribute('data-v1820-drawer') || 'bsa-midway';
+      const unitLabel = document.querySelector(`[data-v1820-mw-alloc-unit="${classId}"]`)?.value.trim() || '';
+      const seats = Number(document.querySelector(`[data-v1820-mw-alloc-seats="${classId}"]`)?.value) || 0;
+      if (!classId || !unitLabel) {
+        showBanner('Enter Unit # to reserve or clear Midway seats.', true);
+        return;
+      }
+      keepOnlyDrawerOpen(dId);
+      ensureSignedInAndSave((st) => {
+        st.midwayClassrooms = (st.midwayClassrooms || []).map((c) =>
+          c.id === classId ? V700.allocateWebMidwayUnitSeats(c, unitLabel, seats) : c
+        );
+      });
+      showBanner(seats > 0 ? `Allocated ${seats} seat(s) for ${unitLabel} ✓` : `Cleared seats for ${unitLabel} ✓`);
+    };
+  });
+
+  document.querySelectorAll('[data-v1820-mw-del]').forEach((btn) => {
+    btn.onclick = () => {
+      const classId = btn.getAttribute('data-v1820-mw-del') || '';
+      keepOnlyDrawerOpen(btn.getAttribute('data-v1820-drawer') || 'bsa-midway');
+      ensureSignedInAndSave((st) => {
+        st.midwayClassrooms = (st.midwayClassrooms || []).filter((c) => c.id !== classId);
+      });
+    };
+  });
+
+  document.querySelectorAll('[data-v1820-midway-print]').forEach((btn) => {
+    btn.onclick = () => {
+      const trackScope = btn.getAttribute('data-v1820-midway-print') || '';
+      const html = V700.buildWebMidwayClassroomCatalogPrintHtml(appState, trackScope);
+      openPrintWindow(html, 'Allow popups to print the Midway Classroom Catalog PDF.');
+    };
+  });
+
+  onId('v1820AddCampfireBtn', () => {
+    const title = document.getElementById('v1820CfTitleInput')?.value.trim() || '';
+    if (!title) {
+      showBanner('Enter a skit, song, or ceremony title.', true);
+      return;
+    }
+    const itemKind = document.getElementById('v1820CfKindSel')?.value || 'UNIT_SKIT';
+    const unitLabel = document.getElementById('v1820CfUnitInput')?.value.trim() || '';
+    const notesOrProps = document.getElementById('v1820CfNotesInput')?.value.trim() || '';
+    const screenedApproved = document.getElementById('v1820CfScreenedChk')?.checked !== false;
+    keepOnlyDrawerOpen('bsa-campfire');
+    ensureSignedInAndSave((st) => {
+      st.campfireProgram = Array.isArray(st.campfireProgram) ? st.campfireProgram : [];
+      st.campfireProgram.push({
+        id: `cf-${Date.now()}`,
+        activityId: '',
+        orderIndex: st.campfireProgram.length + 1,
+        itemKind,
+        unitLabel,
+        title,
+        notesOrProps,
+        screenedApproved,
+        performedDone: false,
+      });
+    });
+    showBanner(`Added "${title}" to Evening Campfire lineup ✓`);
+  });
+
+  document.querySelectorAll('[data-v1820-cf-move]').forEach((btn) => {
+    btn.onclick = () => {
+      const id = btn.getAttribute('data-v1820-cf-id') || '';
+      const dir = Number(btn.getAttribute('data-v1820-cf-move')) || -1;
+      keepOnlyDrawerOpen(btn.getAttribute('data-v1820-drawer') || 'bsa-campfire');
+      ensureSignedInAndSave((st) => {
+        st.campfireProgram = V700.moveWebCampfireProgramItem(st.campfireProgram || [], id, dir);
+      });
+    };
+  });
+
+  document.querySelectorAll('[data-v1820-cf-screen]').forEach((btn) => {
+    btn.onclick = () => {
+      const id = btn.getAttribute('data-v1820-cf-screen') || '';
+      keepOnlyDrawerOpen(btn.getAttribute('data-v1820-drawer') || 'bsa-campfire');
+      ensureSignedInAndSave((st) => {
+        st.campfireProgram = (st.campfireProgram || []).map((x) =>
+          x.id === id ? { ...x, screenedApproved: x.screenedApproved === false } : x
+        );
+      });
+    };
+  });
+
+  document.querySelectorAll('[data-v1820-cf-done]').forEach((btn) => {
+    btn.onclick = () => {
+      const id = btn.getAttribute('data-v1820-cf-done') || '';
+      keepOnlyDrawerOpen(btn.getAttribute('data-v1820-drawer') || 'bsa-campfire');
+      ensureSignedInAndSave((st) => {
+        st.campfireProgram = (st.campfireProgram || []).map((x) =>
+          x.id === id ? { ...x, performedDone: !x.performedDone } : x
+        );
+      });
+    };
+  });
+
+  document.querySelectorAll('[data-v1820-cf-del]').forEach((btn) => {
+    btn.onclick = () => {
+      const id = btn.getAttribute('data-v1820-cf-del') || '';
+      keepOnlyDrawerOpen(btn.getAttribute('data-v1820-drawer') || 'bsa-campfire');
+      ensureSignedInAndSave((st) => {
+        st.campfireProgram = (st.campfireProgram || [])
+          .filter((x) => x.id !== id)
+          .map((x, idx) => ({ ...x, orderIndex: idx + 1 }));
+      });
+    };
+  });
+
+  onId('v1820PrintCampfireScriptBtn', () => {
+    const html = V700.buildWebCampfireEmceeScriptPrintHtml(appState);
+    openPrintWindow(html, 'Allow popups to print the Campfire Emcee Script PDF.');
+  });
+
+  document.querySelectorAll('[data-v1820-cons-add]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.getAttribute('data-v1820-cons-add') || 'dist-conservation';
+      const unitLabel = document.querySelector(`[data-v1820-cons-unit="${dId}"]`)?.value.trim() || '';
+      const projectTitle = document.querySelector(`[data-v1820-cons-title="${dId}"]`)?.value.trim() || '';
+      if (!unitLabel || !projectTitle) {
+        showBanner('Enter Unit # and Service Project title.', true);
+        return;
+      }
+      const projectDate = document.querySelector(`[data-v1820-cons-date="${dId}"]`)?.value || new Date().toISOString().slice(0, 10);
+      const volunteerHours = Math.max(0, Math.round(Number(document.querySelector(`[data-v1820-cons-hrs="${dId}"]`)?.value) || 0));
+      const trailFeetCleared = Math.max(0, Math.round(Number(document.querySelector(`[data-v1820-cons-trail="${dId}"]`)?.value) || 0));
+      const trashLbsRemoved = Math.max(0, Number(document.querySelector(`[data-v1820-cons-trash="${dId}"]`)?.value) || 0);
+      const treesPlanted = Math.max(0, Math.round(Number(document.querySelector(`[data-v1820-cons-trees="${dId}"]`)?.value) || 0));
+      const foodDriveItems = Math.max(0, Math.round(Number(document.querySelector(`[data-v1820-cons-food="${dId}"]`)?.value) || 0));
+      keepOnlyDrawerOpen(dId);
+      ensureSignedInAndSave((st) => {
+        st.conservationLogs = Array.isArray(st.conservationLogs) ? st.conservationLogs : [];
+        st.conservationLogs.unshift({
+          id: `cons-${Date.now()}`,
+          activityId: '',
+          projectTitle,
+          unitLabel,
+          projectDate,
+          trailFeetCleared,
+          trashLbsRemoved,
+          treesPlanted,
+          foodDriveItems,
+          volunteerHours,
+        });
+      });
+      showBanner(`Logged Conservation & Good-Turn Service for ${unitLabel} ✓`);
+    };
+  });
+
+  document.querySelectorAll('[data-v1820-cons-del]').forEach((btn) => {
+    btn.onclick = () => {
+      const id = btn.getAttribute('data-v1820-cons-del') || '';
+      keepOnlyDrawerOpen(btn.getAttribute('data-v1820-drawer') || 'dist-conservation');
+      ensureSignedInAndSave((st) => {
+        st.conservationLogs = (st.conservationLogs || []).filter((x) => x.id !== id);
+      });
+    };
+  });
+
+  document.querySelectorAll('[data-v1820-cons-print]').forEach((btn) => {
+    btn.onclick = () => {
+      const html = V700.buildWebConservationCertificatesPrintHtml(appState);
+      openPrintWindow(html, 'Allow popups to print Unit Conservation & Good-Turn Service Certificates PDF.');
     };
   });
 }

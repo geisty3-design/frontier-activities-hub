@@ -1372,6 +1372,10 @@ object ActivitiesSeedAndCodec {
         root.put("crestStudio", com.chadgeist.frontieractivities.util.V1800CommandSuite.encodeCrestStudioJson(state.crestStudio))
         root.put("hallOfHonorArchives", com.chadgeist.frontieractivities.util.V1800CommandSuite.encodeHallOfHonorArray(state.hallOfHonorArchives))
         root.put("volunteerTimeclock", com.chadgeist.frontieractivities.util.V1810CommandSuite.encodeVolunteerTimeclockArray(state.volunteerTimeclock))
+        root.put("fishingCatches", com.chadgeist.frontieractivities.util.V1820CommandSuite.encodeFishingCatchesArray(state.fishingCatches))
+        root.put("midwayClassrooms", com.chadgeist.frontieractivities.util.V1820CommandSuite.encodeMidwayClassroomsArray(state.midwayClassrooms))
+        root.put("campfireProgram", com.chadgeist.frontieractivities.util.V1820CommandSuite.encodeCampfireProgramArray(state.campfireProgram))
+        root.put("conservationLogs", com.chadgeist.frontieractivities.util.V1820CommandSuite.encodeConservationArray(state.conservationLogs))
 
         return root.toString(2)
     }
@@ -2785,6 +2789,18 @@ object ActivitiesSeedAndCodec {
             ),
             volunteerTimeclock = com.chadgeist.frontieractivities.util.V1810CommandSuite.decodeVolunteerTimeclockArray(
                 root.optJSONArray("volunteerTimeclock")
+            ),
+            fishingCatches = com.chadgeist.frontieractivities.util.V1820CommandSuite.decodeFishingCatchesArray(
+                root.optJSONArray("fishingCatches")
+            ),
+            midwayClassrooms = com.chadgeist.frontieractivities.util.V1820CommandSuite.decodeMidwayClassroomsArray(
+                root.optJSONArray("midwayClassrooms")
+            ),
+            campfireProgram = com.chadgeist.frontieractivities.util.V1820CommandSuite.decodeCampfireProgramArray(
+                root.optJSONArray("campfireProgram")
+            ),
+            conservationLogs = com.chadgeist.frontieractivities.util.V1820CommandSuite.decodeConservationArray(
+                root.optJSONArray("conservationLogs")
             ),
             dayCampSupport = dayCampSupport,
             meetingNotes = meetingNotes,

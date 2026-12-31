@@ -261,6 +261,32 @@ data class WatchSnapshot(
     val lntPendingCount: Int = 0,
     val volunteerBoardCode: String = "",
     val vanityBaseUrl: String = "",
+    val springBracket: WatchSpringBracketStub = WatchSpringBracketStub(),
+    val campfireCue: WatchCampfireCueStub = WatchCampfireCueStub(),
+)
+
+data class WatchSpringBracketStub(
+    val eventModeLabel: String = "Raingutter Regatta",
+    val hasActiveMatch: Boolean = false,
+    val matchNumber: Int = 0,
+    val roundNumber: Int = 0,
+    val bracketSide: String = "",
+    val lane1Craft: String = "",
+    val lane1Unit: String = "",
+    val lane2Craft: String = "",
+    val lane2Unit: String = "",
+    val leaderSummary: String = "Add Regatta / Rocket craft on Pixel",
+)
+
+data class WatchCampfireCueStub(
+    val totalItems: Int = 0,
+    val doneCount: Int = 0,
+    val currentId: String = "",
+    val currentTitle: String = "",
+    val currentUnit: String = "",
+    val currentKind: String = "",
+    val nextTitle: String = "",
+    val screened: Boolean = true,
 )
 
 object WatchStoreAndSync {
@@ -700,6 +726,32 @@ object WatchStoreAndSync {
             lntPendingCount = root.optInt("lntPendingCount", 0),
             volunteerBoardCode = root.optString("volunteerBoardCode", ""),
             vanityBaseUrl = root.optString("vanityBaseUrl", ""),
+            springBracket = root.optJSONObject("springBracket")?.let { sb ->
+                WatchSpringBracketStub(
+                    eventModeLabel = sb.optString("eventModeLabel", "Raingutter Regatta"),
+                    hasActiveMatch = sb.optBoolean("hasActiveMatch", false),
+                    matchNumber = sb.optInt("matchNumber", 0),
+                    roundNumber = sb.optInt("roundNumber", 0),
+                    bracketSide = sb.optString("bracketSide", ""),
+                    lane1Craft = sb.optString("lane1Craft", ""),
+                    lane1Unit = sb.optString("lane1Unit", ""),
+                    lane2Craft = sb.optString("lane2Craft", ""),
+                    lane2Unit = sb.optString("lane2Unit", ""),
+                    leaderSummary = sb.optString("leaderSummary", "Add Regatta / Rocket craft on Pixel"),
+                )
+            } ?: WatchSpringBracketStub(),
+            campfireCue = root.optJSONObject("campfireCue")?.let { cf ->
+                WatchCampfireCueStub(
+                    totalItems = cf.optInt("totalItems", 0),
+                    doneCount = cf.optInt("doneCount", 0),
+                    currentId = cf.optString("currentId", ""),
+                    currentTitle = cf.optString("currentTitle", ""),
+                    currentUnit = cf.optString("currentUnit", ""),
+                    currentKind = cf.optString("currentKind", ""),
+                    nextTitle = cf.optString("nextTitle", ""),
+                    screened = cf.optBoolean("screened", true),
+                )
+            } ?: WatchCampfireCueStub(),
         )
     }
 
@@ -713,6 +765,28 @@ object WatchStoreAndSync {
         put("eventBoardCode", s.eventBoardCode)
         put("volunteerBoardCode", s.volunteerBoardCode)
         put("vanityBaseUrl", s.vanityBaseUrl)
+        put("springBracket", JSONObject().apply {
+            put("eventModeLabel", s.springBracket.eventModeLabel)
+            put("hasActiveMatch", s.springBracket.hasActiveMatch)
+            put("matchNumber", s.springBracket.matchNumber)
+            put("roundNumber", s.springBracket.roundNumber)
+            put("bracketSide", s.springBracket.bracketSide)
+            put("lane1Craft", s.springBracket.lane1Craft)
+            put("lane1Unit", s.springBracket.lane1Unit)
+            put("lane2Craft", s.springBracket.lane2Craft)
+            put("lane2Unit", s.springBracket.lane2Unit)
+            put("leaderSummary", s.springBracket.leaderSummary)
+        })
+        put("campfireCue", JSONObject().apply {
+            put("totalItems", s.campfireCue.totalItems)
+            put("doneCount", s.campfireCue.doneCount)
+            put("currentId", s.campfireCue.currentId)
+            put("currentTitle", s.campfireCue.currentTitle)
+            put("currentUnit", s.campfireCue.currentUnit)
+            put("currentKind", s.campfireCue.currentKind)
+            put("nextTitle", s.campfireCue.nextTitle)
+            put("screened", s.campfireCue.screened)
+        })
         put("firstAid", JSONObject().apply {
             put("stationName", s.firstAid.stationName)
             put("scenarioTitle", s.firstAid.scenarioTitle)
