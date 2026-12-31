@@ -2035,7 +2035,7 @@ class ActivitiesDomainAndCodecTest {
         val pocket = com.chadgeist.frontieractivities.util.V1600CommandSuite.buildPocketTrailPassContent(decoded, act)
         assertTrue(pocket.eventTitle.contains("Spring Camporee"))
         assertTrue(pocket.qrUrl.contains("CAMP2027A"))
-        val boardJson = com.chadgeist.frontieractivities.util.V500CommandSuite.buildPublicEventBoardJson(decoded, act.id)
+        val boardJson = com.chadgeist.frontieractivities.util.V500CommandSuite.buildPublicEventBoardJson(decoded, act, null)
         assertTrue(boardJson.contains("OVERFLOW_FIELD_ACTIVE"))
         assertTrue(boardJson.contains("PATCHES_RELEASED"))
     }
