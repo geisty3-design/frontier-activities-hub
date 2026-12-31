@@ -259,6 +259,8 @@ data class WatchSnapshot(
     val lostAndFoundItems: List<WatchLostAndFoundStub> = emptyList(),
     val parkingStatus: String = "MAIN_LOT_OPEN",
     val lntPendingCount: Int = 0,
+    val volunteerBoardCode: String = "",
+    val vanityBaseUrl: String = "",
 )
 
 object WatchStoreAndSync {
@@ -696,6 +698,8 @@ object WatchStoreAndSync {
             lostAndFoundItems = lostFoundList,
             parkingStatus = root.optString("parkingStatus", "MAIN_LOT_OPEN"),
             lntPendingCount = root.optInt("lntPendingCount", 0),
+            volunteerBoardCode = root.optString("volunteerBoardCode", ""),
+            vanityBaseUrl = root.optString("vanityBaseUrl", ""),
         )
     }
 
@@ -707,6 +711,8 @@ object WatchStoreAndSync {
         put("nextRoundtableDate", s.nextRoundtableDate)
         put("daysUntilRoundtable", s.daysUntilRoundtable)
         put("eventBoardCode", s.eventBoardCode)
+        put("volunteerBoardCode", s.volunteerBoardCode)
+        put("vanityBaseUrl", s.vanityBaseUrl)
         put("firstAid", JSONObject().apply {
             put("stationName", s.firstAid.stationName)
             put("scenarioTitle", s.firstAid.scenarioTitle)

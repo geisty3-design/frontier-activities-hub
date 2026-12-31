@@ -83,7 +83,13 @@ fun CameraQrScannerDialog(
                     val executor = remember { Executors.newSingleThreadExecutor() }
                     val scanner = remember {
                         val opts = BarcodeScannerOptions.Builder()
-                            .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+                            .setBarcodeFormats(
+                                Barcode.FORMAT_QR_CODE,
+                                Barcode.FORMAT_CODE_128,
+                                Barcode.FORMAT_CODE_39,
+                                Barcode.FORMAT_EAN_13,
+                                Barcode.FORMAT_UPC_A,
+                            )
                             .build()
                         BarcodeScanning.getClient(opts)
                     }

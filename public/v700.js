@@ -7489,6 +7489,625 @@ export function buildWebCrestStudioSamplePosterPrintHtml(
   </body></html>`;
 }
 
+// =========================================================================
+// v18.1.0 — CAMERA QR/BARCODE GATE EXPRESS, TOTE SCANNER & FIELD CHECK-IN
+// 1. Zero-Latency Camera QR & Barcode Gate Check-In Scanner
+// 2. Equipment Tote & Gear Loan QR Quick-Scan Inventory Audit
+// 3. Scannable Unit Express Gate-Pass PDF & Email Ticket (Zero Youth PII)
+// 4. 30-Up Peel-and-Stick Derby / Craft Inspection QR Tag Sheet PDF (Avery 5160)
+// 5. Volunteer Shift QR Timeclock (Arrival & Departure Scan -> Service Hours)
+// =========================================================================
+
+function cleanWebQrPipeToken(raw = '') {
+  return String(raw || '').replace(/\|/g, '/').replace(/[\r\n]+/g, ' ').trim();
+}
+
+export function formatWebEpochClock(epochMs = 0) {
+  const ms = Number(epochMs) || 0;
+  if (ms <= 0) return '';
+  try {
+    return new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  } catch {
+    return '';
+  }
+}
+
+export function buildWebUnitGatePassQrPayload(activityId = '', unitLabel = '', youthCount = 0, adultCount = 2, assignedSite = '') {
+  return [
+    'FAH1',
+    'GATE',
+    cleanWebQrPipeToken(activityId),
+    cleanWebQrPipeToken(unitLabel),
+    Math.max(0, Math.round(Number(youthCount) || 0)),
+    Math.max(0, Math.round(Number(adultCount) || 0)),
+    cleanWebQrPipeToken(assignedSite),
+  ].join('|');
+}
+
+export function buildWebDerbyCarTagQrPayload(carNumber = '', unitLabel = '', rankLabel = 'Open') {
+  return [
+    'FAH1',
+    'CAR',
+    cleanWebQrPipeToken(String(carNumber || '').replace(/^#/, '')),
+    cleanWebQrPipeToken(unitLabel),
+    cleanWebQrPipeToken(rankLabel || 'Open'),
+  ].join('|');
+}
+
+export function buildWebGearLoanQrPayload(loanId = '', gearName = '') {
+  return ['FAH1', 'LOAN', cleanWebQrPipeToken(loanId), cleanWebQrPipeToken(gearName)].join('|');
+}
+
+export function buildWebVolunteerTimeclockQrPayload(memberId = '', memberName = '', activityId = '') {
+  return [
+    'FAH1',
+    'VOLCLOCK',
+    cleanWebQrPipeToken(memberId),
+    cleanWebQrPipeToken(memberName),
+    cleanWebQrPipeToken(activityId),
+  ].join('|');
+}
+
+export function toggleWebVolunteerClockSession(
+  st = {},
+  memberId = '',
+  memberNameOverride = '',
+  activityId = '',
+  nowEpochMs = Date.now()
+) {
+  const members = Array.isArray(st.teamMembers) ? st.teamMembers : [];
+  const matched = members.find(
+    (m) =>
+      (memberId && m.id === memberId) ||
+      (memberNameOverride && String(m.name || '').trim().toLowerCase() === String(memberNameOverride).trim().toLowerCase())
+  );
+  const effId = matched?.id || memberId || `vol-${String(memberNameOverride || 'volunteer').toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+  const effName = String(matched?.name || memberNameOverride || 'Support Team Volunteer').trim() || 'Support Team Volunteer';
+  const effRole = matched?.roleTitle || '';
+
+  const sessions = Array.isArray(st.volunteerTimeclock) ? [...st.volunteerTimeclock] : [];
+  const activeIdx = sessions.findIndex(
+    (s) =>
+      !(Number(s.clockOutEpochMs) > 0) &&
+      (s.memberId === effId || String(s.memberName || '').toLowerCase() === effName.toLowerCase())
+  );
+
+  if (activeIdx < 0) {
+    const created = {
+      id: `vtc-${nowEpochMs}`,
+      memberId: effId,
+      memberName: effName,
+      roleTitle: effRole,
+      activityId: activityId || '',
+      clockInEpochMs: nowEpochMs,
+      clockOutEpochMs: 0,
+      creditedHours: 0,
+    };
+    st.volunteerTimeclock = [created, ...sessions];
+    return `⏱️ Clocked IN: ${effName} (${formatWebEpochClock(nowEpochMs)}) ✓`;
+  }
+
+  const prev = sessions[activeIdx];
+  const elapsedMs = Math.max(60_000, nowEpochMs - (Number(prev.clockInEpochMs) || nowEpochMs));
+  const hours = Math.max(1, Math.round(elapsedMs / 3_600_000));
+  sessions[activeIdx] = {
+    ...prev,
+    clockOutEpochMs: nowEpochMs,
+    creditedHours: hours,
+  };
+  st.volunteerTimeclock = sessions;
+  if (matched) {
+    st.teamMembers = members.map((m) =>
+      m.id === matched.id ? { ...m, serviceHours: Math.max(0, (Number(m.serviceHours) || 0) + hours) } : m
+    );
+  }
+  return `⏱️ Clocked OUT: ${effName} (+${hours}h logged to Annual Dinner roster) ✓`;
+}
+
+export function processWebScannedQrOrBarcode(
+  st = {},
+  rawScan = '',
+  fallbackActivityId = '',
+  nowEpochMs = Date.now(),
+  todayIso = new Date().toISOString().slice(0, 10)
+) {
+  const raw = String(rawScan || '').trim();
+  if (!raw) {
+    return { recognized: false, kind: 'UNKNOWN', bannerMessage: 'Empty QR or barcode scan.' };
+  }
+
+  let normalized = raw;
+  if (/^(?:https?|fah):\/\//i.test(raw)) {
+    const qPart = (raw.split('?')[1] || '').split('#')[0] || '';
+    const params = Object.fromEntries(
+      qPart
+        .split('&')
+        .map((kv) => {
+          const i = kv.indexOf('=');
+          if (i <= 0) return null;
+          try {
+            return [kv.slice(0, i).trim(), decodeURIComponent(kv.slice(i + 1)).trim()];
+          } catch {
+            return [kv.slice(0, i).trim(), kv.slice(i + 1).trim()];
+          }
+        })
+        .filter(Boolean)
+    );
+    if (params.gatePass?.startsWith('FAH1|')) normalized = params.gatePass;
+    else if (params.carTag?.startsWith('FAH1|')) normalized = params.carTag;
+    else if (params.volClock?.startsWith('FAH1|')) normalized = params.volClock;
+    else if (params.tote) normalized = `FAH1|TOTE|${params.tote}|`;
+    else if (params.carTag) normalized = `FAH1|CAR|${params.carTag}||Open`;
+    else if (params.loan) normalized = `FAH1|LOAN|${params.loan}|`;
+    else if (params.volClock) normalized = `FAH1|VOLCLOCK|${params.volClock}|${params.volClock}|${fallbackActivityId}`;
+  }
+
+  const parts = normalized.split('|');
+  if (parts.length >= 3 && String(parts[0]).toUpperCase() === 'FAH1') {
+    const kindCode = String(parts[1] || '').toUpperCase();
+
+    if (kindCode === 'GATE') {
+      const actId = (parts[2] || '').trim() || fallbackActivityId;
+      const unitLabel = scrubWebZeroPiiText((parts[3] || '').trim()) || 'Frontier Unit';
+      const youth = Math.max(0, parseInt(parts[4], 10) || 0);
+      const adults = Math.max(2, parseInt(parts[5], 10) || 2);
+
+      const acts = Array.isArray(st.activities) ? st.activities : [];
+      const targetAct =
+        acts.find((a) => a.id === actId) ||
+        acts.find((a) => Number(a.cycleYear) === Number(st.selectedCycleYear)) ||
+        acts[0] ||
+        null;
+      const effActId = targetAct?.id || actId;
+
+      st.derbyAndCheckIn = st.derbyAndCheckIn || { unitCheckIns: [], derbyCars: [], perfectNHeats: [] };
+      const checkIns = Array.isArray(st.derbyAndCheckIn.unitCheckIns) ? [...st.derbyAndCheckIn.unitCheckIns] : [];
+      const idx = checkIns.findIndex(
+        (c) => c.activityId === effActId && String(c.unitLabel || '').toLowerCase() === unitLabel.toLowerCase()
+      );
+      const rec =
+        idx >= 0
+          ? {
+              ...checkIns[idx],
+              youthCount: youth > 0 ? youth : Number(checkIns[idx].youthCount) || 0,
+              adultCount: Math.max(2, adults || Number(checkIns[idx].adultCount) || 2),
+              paidVerified: true,
+              twoDeepVerified: true,
+            }
+          : {
+              id: `uci-${nowEpochMs}`,
+              activityId: effActId,
+              unitLabel,
+              youthCount: youth,
+              adultCount: adults,
+              paidVerified: true,
+              twoDeepVerified: true,
+            };
+      if (idx >= 0) checkIns[idx] = rec;
+      else checkIns.push(rec);
+      st.derbyAndCheckIn.unitCheckIns = checkIns;
+
+      const matchedUnit = (st.frontierUnits || []).find(
+        (u) => String(u.unitLabel || u.label || '').trim().toLowerCase() === unitLabel.toLowerCase()
+      );
+      const actCis = checkIns.filter((c) => c.activityId === effActId);
+      st.activities = acts.map((a) => {
+        if (a.id !== effActId) return a;
+        const nextPart = { ...(a.unitParticipation || {}) };
+        if (matchedUnit) nextPart[matchedUnit.id] = 'CHECKED_IN';
+        return {
+          ...a,
+          unitParticipation: nextPart,
+          checkedInUnits: Math.max(Number(a.checkedInUnits) || 0, actCis.length),
+          checkedInYouth: Math.max(
+            Number(a.checkedInYouth) || 0,
+            actCis.reduce((s, x) => s + (Number(x.youthCount) || 0), 0)
+          ),
+          checkedInAdults: Math.max(
+            Number(a.checkedInAdults) || 0,
+            actCis.reduce((s, x) => s + (Number(x.adultCount) || 0), 0)
+          ),
+        };
+      });
+      return {
+        recognized: true,
+        kind: 'GATE_PASS',
+        bannerMessage: `✅ Gate Express Checked In: ${unitLabel} (${rec.youthCount}Y / ${rec.adultCount}A) → ${targetAct?.title || 'Gate Check-In'}`,
+      };
+    }
+
+    if (kindCode === 'CAR') {
+      const carNum = String(parts[2] || '').trim().replace(/^#/, '');
+      const unitLab = String(parts[3] || '').trim();
+      const rankLab = String(parts[4] || '').trim() || 'Open';
+      if (carNum) {
+        return applyWebDerbyCarScan(st, carNum, unitLab, rankLab, nowEpochMs);
+      }
+    }
+
+    if (kindCode === 'TOTE') {
+      const toteToken = String(parts[2] || '').trim();
+      const labelHint = String(parts[3] || '').trim();
+      return applyWebToteQrScan(st, toteToken, labelHint, fallbackActivityId, nowEpochMs);
+    }
+
+    if (kindCode === 'LOAN') {
+      const loanToken = String(parts[2] || '').trim();
+      const loans = Array.isArray(st.gearLoans) ? st.gearLoans : [];
+      const target = loans.find(
+        (l) =>
+          String(l.id || '').toLowerCase() === loanToken.toLowerCase() ||
+          (!l.returnedDate && String(l.gearName || '').toLowerCase().includes(loanToken.toLowerCase()))
+      );
+      if (!target) {
+        return { recognized: false, kind: 'GEAR_LOAN', bannerMessage: `No active gear loan matched "${loanToken}".` };
+      }
+      st.gearLoans = loans.map((l) => (l.id === target.id ? { ...l, returnedDate: todayIso } : l));
+      return {
+        recognized: true,
+        kind: 'GEAR_LOAN',
+        bannerMessage: `🔄 Gear Loan Returned ✓: ${target.gearName} from ${target.borrowerUnit}`,
+      };
+    }
+
+    if (kindCode === 'VOLCLOCK') {
+      const memId = String(parts[2] || '').trim();
+      const memName = String(parts[3] || '').trim();
+      const actId = String(parts[4] || '').trim() || fallbackActivityId;
+      const msg = toggleWebVolunteerClockSession(st, memId, memName, actId, nowEpochMs);
+      return { recognized: true, kind: 'VOL_TIMECLOCK', bannerMessage: msg };
+    }
+  }
+
+  const carMatch = normalized.match(/^(?:CAR[-#\s]*)?(\d{1,4})$/i);
+  if (carMatch) {
+    return applyWebDerbyCarScan(st, carMatch[1], '', 'Open', nowEpochMs);
+  }
+
+  const directTote = (st.gearTotes || []).find(
+    (t) =>
+      String(t.id || '').toLowerCase() === normalized.toLowerCase() ||
+      String(t.label || '').toLowerCase() === normalized.toLowerCase()
+  );
+  if (directTote) {
+    return applyWebToteQrScan(st, directTote.id, directTote.label, fallbackActivityId, nowEpochMs);
+  }
+
+  return {
+    recognized: false,
+    kind: 'UNKNOWN',
+    bannerMessage: `Unrecognized QR/barcode: ${raw.slice(0, 48)}`,
+  };
+}
+
+function applyWebDerbyCarScan(st, carNumber, unitLabel, rankLabel, nowEpochMs) {
+  const cleanNum = String(carNumber || '').trim().replace(/^#/, '');
+  st.derbyAndCheckIn = st.derbyAndCheckIn || { unitCheckIns: [], derbyCars: [], perfectNHeats: [] };
+  const cars = Array.isArray(st.derbyAndCheckIn.derbyCars) ? [...st.derbyAndCheckIn.derbyCars] : [];
+  const idx = cars.findIndex((c) => String(c.carNumber || '').toLowerCase() === cleanNum.toLowerCase());
+  if (idx >= 0) {
+    cars[idx] = {
+      ...cars[idx],
+      unitLabel: unitLabel || cars[idx].unitLabel,
+      rankLabel: rankLabel && rankLabel !== 'Open' ? rankLabel : cars[idx].rankLabel,
+      passedInspection: true,
+    };
+  } else {
+    cars.push({
+      id: `car-${nowEpochMs}`,
+      carNumber: cleanNum,
+      unitLabel: unitLabel || 'Frontier Pack',
+      rankLabel: rankLabel || 'Open',
+      weightOz: 5.0,
+      passedInspection: true,
+    });
+  }
+  st.derbyAndCheckIn.derbyCars = cars;
+  const passedCount = cars.filter((c) => c.passedInspection !== false).length;
+  st.derbyAndCheckIn.carsPassedInspection = Math.max(Number(st.derbyAndCheckIn.carsPassedInspection) || 0, passedCount);
+
+  if (Array.isArray(st.derbyPitQueue)) {
+    st.derbyPitQueue = st.derbyPitQueue.map((p) =>
+      String(p.carNumber || '').toLowerCase() === cleanNum.toLowerCase()
+        ? { ...p, status: 'PASSED_INSPECTION', updatedAtLabel: formatWebEpochClock(nowEpochMs) }
+        : p
+    );
+  }
+  return {
+    recognized: true,
+    kind: 'DERBY_CAR',
+    bannerMessage: `🏎️ Craft/Car #${cleanNum} Passed Tech Inspection (${passedCount} passed) ✓`,
+  };
+}
+
+function applyWebToteQrScan(st, toteToken, labelHint, fallbackActivityId, nowEpochMs) {
+  const totes = Array.isArray(st.gearTotes) ? [...st.gearTotes] : [];
+  const matched = totes.find(
+    (t) =>
+      String(t.id || '').toLowerCase() === toteToken.toLowerCase() ||
+      (labelHint && String(t.label || '').toLowerCase() === labelHint.toLowerCase())
+  );
+  const toteId = matched?.id || toteToken || `tote-${nowEpochMs}`;
+  const toteLabel = matched?.label || labelHint || `Equipment Tote ${toteToken}`;
+
+  const manifest = Array.isArray(st.vehicleLoadManifest) ? [...st.vehicleLoadManifest] : [];
+  const mIdx = manifest.findIndex(
+    (m) =>
+      (m.toteId && String(m.toteId).toLowerCase() === String(toteId).toLowerCase()) ||
+      String(m.itemName || '').toLowerCase() === String(toteLabel).toLowerCase()
+  );
+  const nextStageOf = (cur) => (cur === 'STAGED' ? 'LOADED_IN' : cur === 'LOADED_IN' ? 'PACKED_OUT' : 'STAGED');
+  let nextStage = 'LOADED_IN';
+  if (mIdx >= 0) {
+    nextStage = nextStageOf(manifest[mIdx].loadStage);
+    manifest[mIdx] = { ...manifest[mIdx], loadStage: nextStage, updatedAtLabel: formatWebEpochClock(nowEpochMs) };
+  } else {
+    manifest.push({
+      id: `vlm-${nowEpochMs}`,
+      activityId: fallbackActivityId || '',
+      toteId,
+      itemName: toteLabel,
+      vehicleZone: 'TRACK_TRAILER',
+      loadStage: nextStage,
+      updatedAtLabel: formatWebEpochClock(nowEpochMs),
+    });
+  }
+  st.vehicleLoadManifest = manifest;
+
+  if (matched) {
+    st.gearTotes = totes.map((t) =>
+      t.id === matched.id
+        ? {
+            ...t,
+            status:
+              nextStage === 'LOADED_IN'
+                ? 'On-Site Active'
+                : nextStage === 'PACKED_OUT'
+                  ? 'Stored Ready'
+                  : 'Staged / Packed',
+          }
+        : t
+    );
+  }
+  const human =
+    nextStage === 'LOADED_IN'
+      ? 'Loaded into Trailer ✓'
+      : nextStage === 'PACKED_OUT'
+        ? 'Packed Out & Accounted For ✓'
+        : 'Staged ✓';
+  return {
+    recognized: true,
+    kind: 'GEAR_TOTE',
+    bannerMessage: `🧰 Tote Scanned: ${toteLabel} → ${human}`,
+  };
+}
+
+export function buildWebUnitExpressGatePasses(appState = {}, activity = null) {
+  const act =
+    activity ||
+    (appState.activities || []).find((a) => Number(a.cycleYear) === Number(appState.selectedCycleYear)) ||
+    (appState.activities || [])[0] ||
+    null;
+  const actId = act?.id || '';
+  const eventTitle = act?.title || 'Frontier District Activity';
+  const eventDate = act?.targetDate || 'Event Day';
+  const venue = act?.venue || 'Frontier District Venue';
+
+  const siteByUnit = new Map();
+  (appState.siteCapacityZones || []).forEach((z) => {
+    (z.assignedUnits || []).forEach((u) => {
+      const uLab = typeof u === 'string' ? u : u?.unitLabel;
+      if (uLab) siteByUnit.set(String(uLab).toLowerCase(), z.zoneName || z.label || '');
+    });
+  });
+
+  const checkIns = (appState.derbyAndCheckIn?.unitCheckIns || []).filter(
+    (c) => !actId || !c.activityId || c.activityId === actId
+  );
+  const ciByUnit = new Map(checkIns.map((c) => [String(c.unitLabel || '').toLowerCase(), c]));
+
+  const specs = [];
+  (appState.frontierUnits || [])
+    .filter((u) => ['REGISTERED', 'CHECKED_IN'].includes((act?.unitParticipation || {})[u.id]))
+    .forEach((u) => {
+      const unitLabel = String(u.unitLabel || u.label || '').trim();
+      if (!unitLabel) return;
+      const ci = ciByUnit.get(unitLabel.toLowerCase());
+      const prePaidYouth = Number(ci?.youthCount) || 0;
+      const prePaidAdults = Math.max(2, Number(ci?.adultCount) || 2);
+      const assignedSite = siteByUnit.get(unitLabel.toLowerCase()) || '';
+      specs.push({
+        activityId: actId,
+        eventTitle,
+        eventDate,
+        venue,
+        unitLabel,
+        prePaidYouth,
+        prePaidAdults,
+        assignedSite,
+        qrPayload: buildWebUnitGatePassQrPayload(actId, unitLabel, prePaidYouth, prePaidAdults, assignedSite),
+      });
+    });
+
+  checkIns.forEach((ci) => {
+    const unitLabel = String(ci.unitLabel || '').trim();
+    if (!unitLabel || specs.some((s) => s.unitLabel.toLowerCase() === unitLabel.toLowerCase())) return;
+    const assignedSite = siteByUnit.get(unitLabel.toLowerCase()) || '';
+    const y = Number(ci.youthCount) || 0;
+    const a = Math.max(2, Number(ci.adultCount) || 2);
+    specs.push({
+      activityId: actId,
+      eventTitle,
+      eventDate,
+      venue,
+      unitLabel,
+      prePaidYouth: y,
+      prePaidAdults: a,
+      assignedSite,
+      qrPayload: buildWebUnitGatePassQrPayload(actId, unitLabel, y, a, assignedSite),
+    });
+  });
+
+  return specs;
+}
+
+export function buildWebAvery5160DerbyTagSpecs(appState = {}, startNumber = 101, totalTags = 30) {
+  const count = Math.min(90, Math.max(1, Number(totalTags) || 30));
+  const cars = appState.derbyAndCheckIn?.derbyCars || [];
+  const specs = [];
+  cars.slice(0, count).forEach((c) => {
+    const num = String(c.carNumber || '').trim().replace(/^#/, '');
+    if (!num) return;
+    specs.push({
+      carNumber: num,
+      unitLabel: c.unitLabel || 'Pack ____',
+      rankLabel: c.rankLabel || 'Open',
+      qrPayload: buildWebDerbyCarTagQrPayload(num, c.unitLabel || '', c.rankLabel || 'Open'),
+    });
+  });
+  const used = new Set(specs.map((s) => s.carNumber.toLowerCase()));
+  let nextN = Math.max(1, Number(startNumber) || 101);
+  while (specs.length < count) {
+    const cand = String(nextN++);
+    if (used.has(cand.toLowerCase())) continue;
+    used.add(cand.toLowerCase());
+    specs.push({
+      carNumber: cand,
+      unitLabel: 'Pack ____',
+      rankLabel: 'Open',
+      qrPayload: buildWebDerbyCarTagQrPayload(cand, '', 'Open'),
+    });
+  }
+  return specs;
+}
+
+export function buildWebUnitExpressGatePassesPrintHtml(appState = {}, activity = null) {
+  const studio = appState.crestStudio || {};
+  const pal = resolveWebCrestPalette(studio.accentPalette);
+  const rawPasses = buildWebUnitExpressGatePasses(appState, activity);
+  const passes = rawPasses.length
+    ? rawPasses
+    : [
+        {
+          eventTitle: activity?.title || 'Frontier District Event',
+          eventDate: activity?.targetDate || 'Date TBD',
+          venue: activity?.venue || 'Hawk Mountain Council',
+          unitLabel: 'Sample Pack / Troop',
+          prePaidYouth: 12,
+          prePaidAdults: 3,
+          assignedSite: 'HQ Check-In Canopy',
+          qrPayload: buildWebUnitGatePassQrPayload(activity?.id || '', 'Sample Unit', 12, 3, 'HQ Check-In Canopy'),
+        },
+      ];
+
+  return `<!doctype html><html><head><meta charset="utf-8"/><title>Frontier Unit Express Gate-Pass Tickets</title>
+  <style>
+    @page { size: letter portrait; margin: 0.35in; }
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: #fff; color: #0f172a; }
+    .grid { display: grid; gap: 12px; }
+    .ticket { display: flex; align-items: center; justify-content: space-between; gap: 14px; border: 2px solid ${pal.accentHex}; border-left: 8px solid ${pal.headerHex}; border-radius: 12px; padding: 12px 16px; page-break-inside: avoid; }
+    .qr svg { width: 108px; height: 108px; display: block; }
+  </style></head><body>
+    ${renderWebBrandedHeaderHtml(
+      studio,
+      'UNIT EXPRESS GATE-PASS CHECK-IN TICKETS (ZERO YOUTH PII)',
+      'Scan at HQ Registration Table for <1-Second Camera Check-In',
+      studio.headerMotto
+    )}
+    <div class="grid">
+      ${passes
+        .map(
+          (p) => `
+        <div class="ticket">
+          <div>
+            <div style="font-size:17px;font-weight:900;color:${pal.headerHex};">${escapeWave2Html(p.unitLabel)} • EXPRESS GATE PASS</div>
+            <div style="font-size:12px;margin-top:3px;"><strong>Event:</strong> ${escapeWave2Html(p.eventTitle)} (${escapeWave2Html(p.eventDate)} @ ${escapeWave2Html(p.venue)})</div>
+            <div style="font-size:12px;margin-top:2px;"><strong>Pre-Paid Roster:</strong> ${p.prePaidYouth} Youth / ${p.prePaidAdults} Two-Deep Adults • <strong>Zone/Site:</strong> ${escapeWave2Html(p.assignedSite || 'Assigned at HQ Canopy')}</div>
+            <div style="font-size:10.5px;color:#475569;margin-top:6px;">☐ AHMR Health Forms Held by Unit &nbsp;&nbsp; ☐ 21+ Two-Deep Verified &nbsp;&nbsp; ✓ Zero Youth PII</div>
+          </div>
+          <div class="qr">${renderWebQrSvg(p.qrPayload, 108)}</div>
+        </div>`
+        )
+        .join('')}
+    </div>
+  </body></html>`;
+}
+
+export function buildWebAvery5160DerbyQrTagSheetPrintHtml(appState = {}, startNumber = 101, totalTags = 30) {
+  const tags = buildWebAvery5160DerbyTagSpecs(appState, startNumber, totalTags);
+  return `<!doctype html><html><head><meta charset="utf-8"/><title>30-Up Avery 5160 Derby & Craft QR Inspection Labels</title>
+  <style>
+    @page { size: letter portrait; margin: 0.5in 0.1875in; }
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: #fff; color: #0f172a; }
+    .sheet { display: grid; grid-template-columns: repeat(3, 2.625in); column-gap: 0.125in; grid-auto-rows: 1in; }
+    .lbl { border: 1px dashed #cbd5e1; border-radius: 5px; padding: 4px 6px; display: flex; align-items: center; gap: 7px; overflow: hidden; page-break-inside: avoid; }
+    .qr svg { width: 58px; height: 58px; display: block; flex-shrink: 0; }
+  </style></head><body>
+    <div class="sheet">
+      ${tags
+        .map(
+          (t) => `
+        <div class="lbl">
+          <div class="qr">${renderWebQrSvg(t.qrPayload, 58)}</div>
+          <div style="min-width:0;">
+            <div style="font-size:13px;font-weight:900;color:#0c222a;">CRAFT #${escapeWave2Html(t.carNumber)}</div>
+            <div style="font-size:9.5px;color:#334155;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeWave2Html(t.unitLabel)} • ${escapeWave2Html(t.rankLabel)}</div>
+            <div style="font-size:8.5px;color:#475569;margin-top:2px;">☐ ≤5.00 oz &nbsp; ☐ Clearance</div>
+            <div style="font-size:8px;color:#64748b;">Frontier Tech Pass</div>
+          </div>
+        </div>`
+        )
+        .join('')}
+    </div>
+  </body></html>`;
+}
+
+export function buildWebVolunteerTimeclockSheetPrintHtml(appState = {}, activity = null) {
+  const studio = appState.crestStudio || {};
+  const pal = resolveWebCrestPalette(studio.accentPalette);
+  const actId = activity?.id || '';
+  const actTitle = activity?.title || 'Frontier District Support Team Timeclock';
+  const members = (appState.teamMembers || []).length
+    ? appState.teamMembers
+    : [{ id: 'vol-hq', name: 'Support Team Volunteer', roleTitle: 'Station Lead', serviceHours: 0 }];
+
+  return `<!doctype html><html><head><meta charset="utf-8"/><title>Frontier Volunteer Shift QR Timeclock Sheet</title>
+  <style>
+    @page { size: letter portrait; margin: 0.4in; }
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: #fff; color: #0f172a; }
+    .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+    .card { border: 2px solid ${pal.accentHex}; border-radius: 12px; padding: 12px; display: flex; align-items: center; gap: 12px; page-break-inside: avoid; }
+    .qr svg { width: 96px; height: 96px; display: block; flex-shrink: 0; }
+  </style></head><body>
+    ${renderWebBrandedHeaderHtml(
+      studio,
+      'VOLUNTEER SHIFT QR TIMECLOCK SHEET',
+      `${actTitle} • Scan on Arrival & Departure to Auto-Credit Annual Dinner Hours`,
+      studio.headerMotto
+    )}
+    <div class="grid">
+      ${members
+        .map((m) => {
+          const payload = buildWebVolunteerTimeclockQrPayload(m.id, m.name, actId);
+          return `
+          <div class="card">
+            <div class="qr">${renderWebQrSvg(payload, 96)}</div>
+            <div>
+              <div style="font-size:14px;font-weight:900;color:${pal.headerHex};">${escapeWave2Html(m.name)}</div>
+              <div style="font-size:11px;color:#334155;">${escapeWave2Html(m.roleTitle || 'Activities Support Team')}</div>
+              <div style="font-size:10.5px;color:#64748b;margin-top:4px;">YTD Logged: ${Number(m.serviceHours) || 0}h • Scan In / Scan Out</div>
+            </div>
+          </div>`;
+        })
+        .join('')}
+    </div>
+  </body></html>`;
+}
+
+
 
 
 

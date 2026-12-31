@@ -479,6 +479,22 @@ fun OrganizationSectionsHost(
 
                     EventLifecycleStage.LIVE -> {
                         LifecycleAccordionCard(
+                            cardId = "cub-qr-express",
+                            title = "📷 Express QR Gate, Gate Passes & 30-Up Car Stickers",
+                            subtitle = "<1s camera check-in for Unit Gate Passes, Avery 5160 Car # QR tags & totes",
+                            badge = "QR Express",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1810ExpressQrGateAndAvery5160Card(
+                                state = state,
+                                trackScope = ActivityTrack.CUB_SCOUTS,
+                                includeAvery5160Tags = true,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
                             cardId = "cub-derby",
                             title = "🏎️ Pinewood Derby 4-Lane Heats & Gate Check-In",
                             subtitle = "Perfect-N 4-lane heat generator, electronic timer parser & PA announcer",
@@ -856,6 +872,22 @@ fun OrganizationSectionsHost(
                     }
 
                     EventLifecycleStage.LIVE -> {
+                        LifecycleAccordionCard(
+                            cardId = "bsa-qr-express",
+                            title = "📷 Express QR Gate & Tote Scanner + Gate-Pass Tickets",
+                            subtitle = "<1s camera check-in for Troop Gate Passes, First Aid QRs & equipment totes",
+                            badge = "QR Express",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1810ExpressQrGateAndAvery5160Card(
+                                state = state,
+                                trackScope = ActivityTrack.SCOUTS_BSA,
+                                includeAvery5160Tags = false,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
                         LifecycleAccordionCard(
                             cardId = "bsa-first-aid",
                             title = "🩹 First Aid Meet Judge Room & Patrol Scoring",
@@ -1723,6 +1755,20 @@ fun OrganizationSectionsHost(
                                     onShowToast = onShowToast,
                                 )
                             }
+                        }
+                        LifecycleAccordionCard(
+                            cardId = "dist-qr-timeclock",
+                            title = "📷 Universal Field QR Scanner & Volunteer Timeclock",
+                            subtitle = "Scan tote/loan QRs & volunteer arrival/departure QRs to auto-log service hours",
+                            badge = "${state.volunteerTimeclock.count { it.isActive }} On Shift",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1810UniversalScannerAndVolunteerTimeclockCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
                         }
                         LifecycleAccordionCard(
                             cardId = "dist-parking-night",

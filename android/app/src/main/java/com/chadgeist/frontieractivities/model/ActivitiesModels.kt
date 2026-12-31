@@ -451,6 +451,7 @@ data class ActivitiesHubState(
     val crestStudio: com.chadgeist.frontieractivities.util.EventCrestStudioConfig =
         com.chadgeist.frontieractivities.util.EventCrestStudioConfig(),
     val hallOfHonorArchives: List<com.chadgeist.frontieractivities.util.HallOfHonorYearArchive> = emptyList(),
+    val volunteerTimeclock: List<com.chadgeist.frontieractivities.util.VolunteerTimeclockSession> = emptyList(),
     val dayCampSupport: List<DayCampSupportItem> = emptyList(),
     val meetingNotes: List<MeetingNote> = emptyList(),
     val actionItems: List<CommitteeActionItem> = emptyList(),

@@ -722,6 +722,15 @@ fun FrontierPixelWatch4App() {
         return
     }
 
+    var showWristQrPass by remember { mutableStateOf(false) }
+    if (showWristQrPass) {
+        WatchScannableQrPassOverlay(
+            snapshot = snapshot,
+            onClose = { showWristQrPass = false },
+        )
+        return
+    }
+
     // Deliverable 6: Ultra-Low-Power 14-Hour Saturday Camporee Always-On Display (AOD) HUD
     if (camporeeAodEnabled) {
         val batteryPct = remember(currentClockLabel) {
@@ -969,15 +978,27 @@ fun FrontierPixelWatch4App() {
                         CompactChip(
                             onClick = {
                                 WatchHaptics.tick(context)
+                                showWristQrPass = true
+                            },
+                            label = { Text("📱 QR", fontSize = 10.sp) },
+                            colors = ChipDefaults.secondaryChipColors(
+                                backgroundColor = activeChipBg,
+                                contentColor = Color.White,
+                            ),
+                            modifier = Modifier.weight(0.9f),
+                        )
+                        CompactChip(
+                            onClick = {
+                                WatchHaptics.tick(context)
                                 camporeeAodEnabled = true
                                 persistClockPrefs()
                             },
-                            label = { Text("🔋 14h AOD", fontSize = 10.sp) },
+                            label = { Text("🔋 AOD", fontSize = 10.sp) },
                             colors = ChipDefaults.secondaryChipColors(
                                 backgroundColor = activeChipBg,
                                 contentColor = activeAccent,
                             ),
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(0.95f),
                         )
                     }
                     Row(

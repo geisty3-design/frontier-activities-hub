@@ -1371,6 +1371,7 @@ object ActivitiesSeedAndCodec {
         root.put("vanityBaseUrl", state.vanityBaseUrl)
         root.put("crestStudio", com.chadgeist.frontieractivities.util.V1800CommandSuite.encodeCrestStudioJson(state.crestStudio))
         root.put("hallOfHonorArchives", com.chadgeist.frontieractivities.util.V1800CommandSuite.encodeHallOfHonorArray(state.hallOfHonorArchives))
+        root.put("volunteerTimeclock", com.chadgeist.frontieractivities.util.V1810CommandSuite.encodeVolunteerTimeclockArray(state.volunteerTimeclock))
 
         return root.toString(2)
     }
@@ -2781,6 +2782,9 @@ object ActivitiesSeedAndCodec {
             ),
             hallOfHonorArchives = com.chadgeist.frontieractivities.util.V1800CommandSuite.decodeHallOfHonorArray(
                 root.optJSONArray("hallOfHonorArchives")
+            ),
+            volunteerTimeclock = com.chadgeist.frontieractivities.util.V1810CommandSuite.decodeVolunteerTimeclockArray(
+                root.optJSONArray("volunteerTimeclock")
             ),
             dayCampSupport = dayCampSupport,
             meetingNotes = meetingNotes,

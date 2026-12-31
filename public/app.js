@@ -531,6 +531,7 @@ function buildDefaultState() {
       patchArtDataUrl: '',
     },
     hallOfHonorArchives: [],
+    volunteerTimeclock: [],
   };
 }
 
@@ -1299,6 +1300,7 @@ async function initFirebase() {
                 vanityBaseUrl: typeof parsed.vanityBaseUrl === 'string' ? parsed.vanityBaseUrl : '',
                 crestStudio: { ...def.crestStudio, ...(parsed.crestStudio || {}) },
                 hallOfHonorArchives: Array.isArray(parsed.hallOfHonorArchives) ? parsed.hallOfHonorArchives : [],
+                volunteerTimeclock: Array.isArray(parsed.volunteerTimeclock) ? parsed.volunteerTimeclock : [],
                 klondikeDerby: { ...def.klondikeDerby, ...(parsed.klondikeDerby || {}) },
                 cubSpringDerby: { ...def.cubSpringDerby, ...(parsed.cubSpringDerby || {}) },
                 unitBoardSubmissions: Array.isArray(parsed.unitBoardSubmissions) ? parsed.unitBoardSubmissions : [],
@@ -5272,6 +5274,95 @@ function render() {
     );
   };
 
+  const renderExpressQrGateAndAveryDrawerHtml = (drawerId, candidateActs = [], includeAvery5160 = true) => {
+    const acts = candidateActs.length ? candidateActs : (appState.activities || []);
+    const selId = window.__fahV1810ActId && acts.some((a) => a.id === window.__fahV1810ActId)
+      ? window.__fahV1810ActId
+      : (acts[0]?.id || '');
+    const selAct = acts.find((a) => a.id === selId) || acts[0] || null;
+    const passes = V700.buildWebUnitExpressGatePasses(appState, selAct);
+    const body = `
+      <div class="muted">Sub-second camera or USB-barcode check-in for <strong>Unit Express Gate Passes</strong>, <strong>30-Up Avery 5160 Craft/Car # QR stickers</strong>, and <strong>Equipment Totes</strong> (<code>?tote=...</code>) — strictly Zero Youth PII.</div>
+      <div class="inline-form" style="margin-top:8px;">
+        <select data-v1810-act-sel="${escapeHtml(drawerId)}" aria-label="Target event for Express Gate Passes" style="flex:1;min-width:210px;">
+          ${acts.length
+            ? acts.map((a) => `<option value="${escapeHtml(a.id)}" ${a.id === selAct?.id ? 'selected' : ''}>${escapeHtml(a.title)} (${escapeHtml(a.targetDate || 'Date TBD')})</option>`).join('')
+            : `<option value="">(Add or sync an event to target check-ins)</option>`}
+        </select>
+        <button type="button" class="primary" data-v1810-open-cam="${escapeHtml(drawerId)}">📷 Launch Camera QR / Barcode Scanner</button>
+      </div>
+      <div class="inline-form" style="margin-top:8px;">
+        <input data-v1810-quick-token="${escapeHtml(drawerId)}" aria-label="Quick Car # or FAH1 QR token" placeholder="Quick Car # (e.g. 104) or paste FAH1|GATE|..." style="flex:1;min-width:220px;" />
+        <button type="button" data-v1810-run-token="${escapeHtml(drawerId)}">Process Scan ✓</button>
+        <button type="button" data-v1810-print-passes="${escapeHtml(drawerId)}">🎫 Print Unit Express Gate Passes (${passes.length})</button>
+        <button type="button" data-v1810-email-passes="${escapeHtml(drawerId)}">✉️ Email Gate Tickets</button>
+      </div>
+      ${includeAvery5160 ? `
+        <div class="inline-form" style="margin-top:8px;align-items:center;">
+          <span class="muted" style="font-weight:700;">30-Up Avery 5160 Craft/Derby QR Labels:</span>
+          <input id="v1810AveryStartInput" type="number" min="1" max="9999" value="${Number(window.__fahV1810AveryStart) || 101}" aria-label="Start Craft/Car Number" style="width:92px;" />
+          <input id="v1810AveryCountInput" type="number" min="1" max="90" value="${Number(window.__fahV1810AveryCount) || 30}" aria-label="Number of Avery 5160 labels" style="width:84px;" />
+          <button type="button" id="v1810PrintAvery5160Btn">🏷️ Print 30-Up Avery 5160 QR Sheet</button>
+        </div>
+      ` : ''}
+    `;
+    return drawerHtml(
+      drawerId,
+      includeAvery5160
+        ? '📷 Express QR Gate Scanner, Gate Passes &amp; 30-Up Avery 5160 Stickers'
+        : '📷 Express QR Gate &amp; Tote Scanner + Unit Gate-Pass Tickets',
+      `<span class="pill good">${passes.length} Gate Pass(es)</span>`,
+      body
+    );
+  };
+
+  const renderUniversalQrAndVolunteerTimeclockDrawerHtml = (drawerId) => {
+    const sessions = Array.isArray(appState.volunteerTimeclock) ? appState.volunteerTimeclock : [];
+    const activeSessions = sessions.filter((s) => !(Number(s.clockOutEpochMs) > 0));
+    const recentClosed = sessions.filter((s) => Number(s.clockOutEpochMs) > 0).slice(0, 5);
+    const members = appState.teamMembers || [];
+    const body = `
+      <div class="muted">Scan Equipment Tote QRs (<code>?tote=...</code>), Gear Loan return QRs, Unit Gate Passes, or <strong>Volunteer Shift Timeclock Badges</strong> on arrival &amp; departure to auto-log service hours for Annual Dinner recognition.</div>
+      <div class="inline-form" style="margin-top:8px;">
+        <button type="button" class="primary" data-v1810-open-cam="${escapeHtml(drawerId)}">📷 Scan Tote / Loan / Volunteer QR</button>
+        <button type="button" id="v1810PrintTimeclockSheetBtn">🖨️ Print Volunteer QR Timeclock Sheet</button>
+      </div>
+      ${members.length ? `
+        <div class="inline-form" style="margin-top:8px;">
+          ${members.map((m) => {
+            const onShift = activeSessions.some((s) => s.memberId === m.id);
+            return `<button type="button" data-v1810-toggle-vol="${escapeHtml(m.id)}" class="${onShift ? 'emerald' : ''}">${onShift ? `🟢 ${escapeHtml(m.name)} (Clock Out)` : `⏱️ ${escapeHtml(m.name)} (${Number(m.serviceHours) || 0}h)`}</button>`;
+          }).join('')}
+        </div>
+      ` : ''}
+      <div class="inline-form" style="margin-top:8px;">
+        <input id="v1810WalkUpVolNameInput" aria-label="Walk-up adult volunteer name" placeholder="Walk-up Adult Volunteer Name (Clock In / Out)" style="flex:1;min-width:220px;" />
+        <button type="button" id="v1810ToggleWalkUpVolBtn">⏱️ Toggle Shift Clock</button>
+      </div>
+      ${activeSessions.length ? `
+        <div style="display:grid;gap:6px;margin-top:8px;">
+          ${activeSessions.map((s) => `
+            <div class="subtile row-between">
+              <span>🟢 <strong>${escapeHtml(s.memberName)}</strong> — Clocked in at ${escapeHtml(V700.formatWebEpochClock(s.clockInEpochMs))}</span>
+              <button type="button" data-v1810-clockout-name="${escapeHtml(s.memberName)}">Clock Out ✓</button>
+            </div>
+          `).join('')}
+        </div>
+      ` : ''}
+      ${recentClosed.length ? `
+        <div class="muted" style="margin-top:8px;font-size:12px;">
+          Recent Logged Shifts: ${recentClosed.map((s) => `${escapeHtml(s.memberName)} (+${s.creditedHours}h)`).join(' • ')}
+        </div>
+      ` : ''}
+    `;
+    return drawerHtml(
+      drawerId,
+      '📷 Universal Field QR Audit &amp; Volunteer Shift QR Timeclock',
+      `<span class="pill ${activeSessions.length ? 'good' : ''}">${activeSessions.length} On Shift</span>`,
+      body
+    );
+  };
+
 
   // =========================================================================
   // 1. CUB SCOUTS (PACKS) WORKSPACE
@@ -5404,6 +5495,7 @@ function render() {
       `;
     } else if (activeStage === 'LIVE') {
       cubStageHtml = `
+        ${renderExpressQrGateAndAveryDrawerHtml('cub-qr-express', cubActs, true)}
         ${drawerHtml('cub-derby', '🏎️ Pinewood Derby Perfect-N 4-Lane Engine &amp; Electronic Timer', `<span class="pill good">${cars.length} Cars • ${dc.heatsCompleted || 0}/${heats.length} Heats</span>`, derbyDrawerBody)}
         ${renderDerbyPitQueueDrawerHtml('cub-w4-pit', cubActs)}
         ${drawerHtml('cub-spring', '⛵ Raingutter Regatta, Space Rocket &amp; Fishing Derby Scorer', `<span class="pill">${(cubSpring.entries || []).length} Entries</span>`, springDrawerBody)}
@@ -5561,6 +5653,7 @@ function render() {
       `;
     } else if (activeStage === 'LIVE') {
       bsaStageHtml = `
+        ${renderExpressQrGateAndAveryDrawerHtml('bsa-qr-express', bsaActs, false)}
         ${drawerHtml('bsa-first-aid', '🩺 Live Multi-Judge Room &amp; 100-Pt First Aid Meet Scorer', `<span class="pill ${room.isOpen ? 'good' : ''}">${room.roomCode ? `${room.isOpen ? 'LIVE' : 'LOCKED'} • ${escapeHtml(room.roomCode)}` : `${standings.length} Patrols`}</span>`, firstAidBody)}
         ${drawerHtml('bsa-klondike', '🛷 Klondike Derby &amp; Camporee Scorer (Sled + 6 Towns + Sprint)', `<span class="pill good">${klondikeStandings.length} Patrols</span>`, klondikeBody)}
         ${renderOrienteeringGridDrawerHtml('bsa-w4-ort', bsaActs)}
@@ -6203,8 +6296,9 @@ function render() {
       `;
     } else if (curStage === 'LIVE') {
       stageHtml = `
-        <div class="org-section-label">3. Live Ops &amp; Scoring — Unit Live Board, Parking Ticker &amp; Gym-TV Bell, Watch 4 Command, Mesh Sync &amp; Shelter Roll-Call</div>
+        <div class="org-section-label">3. Live Ops &amp; Scoring — Unit Live Board, Express QR &amp; Timeclock, Parking Ticker, Watch 4 Command, Mesh Sync &amp; Shelter Roll-Call</div>
         ${drawerHtml('dist-live', '📻 Two-Way Unit Leader Live Board, 30m Weather Hold &amp; Radio Dispatch', `<span class="pill ${board.isLive ? 'good' : ''}">${board.isLive && board.boardCode ? `LIVE • ${escapeHtml(board.boardCode)}` : `${activeDispatches.length} Dispatches`}</span>`, liveOpsBody)}
+        ${renderUniversalQrAndVolunteerTimeclockDrawerHtml('dist-qr-timeclock')}
         ${renderParkingBellNightDrawerHtml('dist-parking-night')}
         ${renderFieldWatchAndQuickLfDrawerHtml('dist-watch-field', yrActs)}
         ${renderMeshSyncDrawerHtml('dist-w4-mesh', yrActs)}
@@ -6925,7 +7019,7 @@ function render() {
     const dlFahBtn = document.getElementById('downloadFahBackupBtn');
     if (dlFahBtn) {
       dlFahBtn.onclick = () => {
-        const json = V700.encodeWebFahBackupBundle(appState, '18.0.0');
+        const json = V700.encodeWebFahBackupBundle(appState, '18.1.0');
         const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
@@ -6948,7 +7042,7 @@ function render() {
           onConfirm: async () => {
             setSheetsBackupNotice('Uploading .fahbackup snapshot to Google Drive...');
             try {
-              const bundle = V700.encodeWebFahBackupBundle(appState, '18.0.0');
+              const bundle = V700.encodeWebFahBackupBundle(appState, '18.1.0');
               const uploaded = await V700.uploadFahBackupToGoogleDrive(mapsServerConfig?.googleClientId || '', fileName, bundle);
               setSheetsBackupNotice(
                 uploaded?.webViewLink
@@ -11094,7 +11188,302 @@ function render() {
       showBanner(res.summaryMessage);
     };
   }
+
+  // v18.1.0 — Express Camera QR/Barcode Scanner, Unit Gate-Pass Tickets, 30-Up Avery 5160 Tags & Volunteer Shift Timeclock
+  document.querySelectorAll('[data-v1810-act-sel]').forEach((sel) => {
+    sel.onchange = () => {
+      const dId = sel.getAttribute('data-v1810-act-sel') || 'cub-qr-express';
+      window.__fahV1810ActId = sel.value;
+      openDrawers.clear();
+      openDrawers.add(dId);
+      render();
+    };
+  });
+
+  document.querySelectorAll('[data-v1810-open-cam]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.getAttribute('data-v1810-open-cam') || '';
+      if (dId) {
+        openDrawers.clear();
+        openDrawers.add(dId);
+      }
+      openExpressQrCameraScannerDialog(dId);
+    };
+  });
+
+  document.querySelectorAll('[data-v1810-run-token]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.getAttribute('data-v1810-run-token') || 'cub-qr-express';
+      const inp = document.querySelector(`[data-v1810-quick-token="${dId}"]`);
+      const token = inp?.value.trim() || '';
+      if (!token) return;
+      openDrawers.clear();
+      openDrawers.add(dId);
+      handleExpressQrDetected(token);
+      if (inp) inp.value = '';
+    };
+  });
+
+  document.querySelectorAll('[data-v1810-quick-token]').forEach((inp) => {
+    inp.onkeydown = (ev) => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        const dId = inp.getAttribute('data-v1810-quick-token') || 'cub-qr-express';
+        const token = inp.value.trim();
+        if (!token) return;
+        openDrawers.clear();
+        openDrawers.add(dId);
+        handleExpressQrDetected(token);
+        inp.value = '';
+      }
+    };
+  });
+
+  document.querySelectorAll('[data-v1810-print-passes]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.getAttribute('data-v1810-print-passes') || 'cub-qr-express';
+      const actId = document.querySelector(`[data-v1810-act-sel="${dId}"]`)?.value || window.__fahV1810ActId || '';
+      const act = (appState.activities || []).find((a) => a.id === actId) || (appState.activities || [])[0] || null;
+      openDrawers.clear();
+      openDrawers.add(dId);
+      const html = V700.buildWebUnitExpressGatePassesPrintHtml(appState, act);
+      openPrintWindow(html, 'Allow popups to print Unit Express Gate-Pass Tickets PDF.');
+    };
+  });
+
+  document.querySelectorAll('[data-v1810-email-passes]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.getAttribute('data-v1810-email-passes') || 'cub-qr-express';
+      const actId = document.querySelector(`[data-v1810-act-sel="${dId}"]`)?.value || window.__fahV1810ActId || '';
+      const act = (appState.activities || []).find((a) => a.id === actId) || (appState.activities || [])[0] || null;
+      const passes = V700.buildWebUnitExpressGatePasses(appState, act);
+      const lines = [
+        'FRONTIER DISTRICT • UNIT EXPRESS GATE-PASS CHECK-IN TICKETS (ZERO YOUTH PII)',
+        `Event: ${act?.title || 'Frontier District Event'} (${act?.targetDate || 'Date TBD'})`,
+        '',
+        ...(passes.length
+          ? passes.map((p) => `• ${p.unitLabel}: ${p.prePaidYouth}Y / ${p.prePaidAdults}A • Zone: ${p.assignedSite || 'HQ Canopy'} • Token: ${p.qrPayload}`)
+          : ['• Mark Packs/Troops Registered on your event card to issue Express Gate Passes.']),
+      ].join('\n');
+      navigator.clipboard?.writeText(lines).catch(() => {});
+      window.open(
+        `mailto:?subject=${encodeURIComponent(`${act?.title || 'Frontier Event'} — Express Gate Check-In Passes`)}&body=${encodeURIComponent(lines)}`,
+        '_blank'
+      );
+      showBanner('✉️ Opened Express Gate-Pass Email (copied summary to clipboard) ✓');
+    };
+  });
+
+  onId('v1810PrintAvery5160Btn', () => {
+    const startN = Math.max(1, Number(document.getElementById('v1810AveryStartInput')?.value) || 101);
+    const countN = Math.min(90, Math.max(1, Number(document.getElementById('v1810AveryCountInput')?.value) || 30));
+    window.__fahV1810AveryStart = startN;
+    window.__fahV1810AveryCount = countN;
+    openDrawers.clear();
+    openDrawers.add('cub-qr-express');
+    const html = V700.buildWebAvery5160DerbyQrTagSheetPrintHtml(appState, startN, countN);
+    openPrintWindow(html, 'Allow popups to print the 30-Up Avery 5160 QR Sticker Sheet.');
+  });
+
+  onId('v1810PrintTimeclockSheetBtn', () => {
+    const act = (appState.activities || []).find((a) => Number(a.cycleYear) === Number(appState.selectedCycleYear)) || (appState.activities || [])[0] || null;
+    openDrawers.clear();
+    openDrawers.add('dist-qr-timeclock');
+    const html = V700.buildWebVolunteerTimeclockSheetPrintHtml(appState, act);
+    openPrintWindow(html, 'Allow popups to print the Volunteer Shift QR Timeclock Sheet.');
+  });
+
+  document.querySelectorAll('[data-v1810-toggle-vol]').forEach((btn) => {
+    btn.onclick = () => {
+      const memId = btn.getAttribute('data-v1810-toggle-vol') || '';
+      if (!memId) return;
+      openDrawers.clear();
+      openDrawers.add('dist-qr-timeclock');
+      playWebQrAckBeep();
+      let msg = '';
+      ensureSignedInAndSave((st) => {
+        const actId = (st.activities || []).find((a) => Number(a.cycleYear) === Number(st.selectedCycleYear))?.id || '';
+        msg = V700.toggleWebVolunteerClockSession(st, memId, '', actId);
+      });
+      showBanner(msg);
+    };
+  });
+
+  onId('v1810ToggleWalkUpVolBtn', () => {
+    const nm = document.getElementById('v1810WalkUpVolNameInput')?.value.trim() || '';
+    if (!nm) return;
+    openDrawers.clear();
+    openDrawers.add('dist-qr-timeclock');
+    playWebQrAckBeep();
+    let msg = '';
+    ensureSignedInAndSave((st) => {
+      const actId = (st.activities || []).find((a) => Number(a.cycleYear) === Number(st.selectedCycleYear))?.id || '';
+      msg = V700.toggleWebVolunteerClockSession(st, '', nm, actId);
+    });
+    showBanner(msg);
+  });
+
+  document.querySelectorAll('[data-v1810-clockout-name]').forEach((btn) => {
+    btn.onclick = () => {
+      const nm = btn.getAttribute('data-v1810-clockout-name') || '';
+      if (!nm) return;
+      openDrawers.clear();
+      openDrawers.add('dist-qr-timeclock');
+      playWebQrAckBeep();
+      let msg = '';
+      ensureSignedInAndSave((st) => {
+        msg = V700.toggleWebVolunteerClockSession(st, '', nm, '');
+      });
+      showBanner(msg);
+    };
+  });
 }
+
+let expressQrMediaStream = null;
+let expressQrScanTimer = null;
+
+function playWebQrAckBeep() {
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    const ctx = new Ctx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = 1046.5;
+    gain.gain.value = 0.12;
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.11);
+    setTimeout(() => { try { ctx.close(); } catch (_) {} }, 220);
+  } catch (_) {}
+}
+
+function stopExpressQrCameraScanner() {
+  if (expressQrScanTimer) {
+    clearInterval(expressQrScanTimer);
+    expressQrScanTimer = null;
+  }
+  if (expressQrMediaStream) {
+    expressQrMediaStream.getTracks().forEach((t) => { try { t.stop(); } catch (_) {} });
+    expressQrMediaStream = null;
+  }
+  const vid = document.getElementById('expressQrVideo');
+  if (vid) {
+    vid.srcObject = null;
+    vid.style.display = 'none';
+  }
+}
+
+function handleExpressQrDetected(rawToken) {
+  const actFallback =
+    window.__fahV1810ActId ||
+    (appState.activities || []).find((a) => Number(a.cycleYear) === Number(appState.selectedCycleYear))?.id ||
+    (appState.activities || [])[0]?.id ||
+    '';
+  const probe = JSON.parse(JSON.stringify(appState));
+  const preview = V700.processWebScannedQrOrBarcode(probe, rawToken, actFallback);
+  const resBox = document.getElementById('expressQrLastResult');
+  if (resBox) {
+    resBox.style.display = 'flex';
+    resBox.textContent = preview.bannerMessage;
+  }
+  if (preview.recognized) {
+    playWebQrAckBeep();
+    ensureSignedInAndSave((st) => {
+      V700.processWebScannedQrOrBarcode(st, rawToken, actFallback);
+    });
+  }
+  showBanner(preview.bannerMessage);
+  return preview;
+}
+
+async function openExpressQrCameraScannerDialog(returnDrawerId = '') {
+  document.getElementById('quickToolsPopover')?.hidePopover?.();
+  const dlg = document.getElementById('expressQrScannerDialog');
+  const vid = document.getElementById('expressQrVideo');
+  const statusEl = document.getElementById('expressQrCameraStatus');
+  const manualInp = document.getElementById('expressQrManualInput');
+  if (!dlg) return;
+  if (returnDrawerId) window.__fahV1810ReturnDrawer = returnDrawerId;
+  if (!dlg.open) dlg.showModal();
+  setTimeout(() => manualInp?.focus(), 60);
+
+  stopExpressQrCameraScanner();
+  if (!navigator.mediaDevices?.getUserMedia) {
+    if (statusEl) statusEl.textContent = 'Camera stream unavailable in this browser — use a USB barcode gun or paste a QR token below.';
+    return;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' } },
+      audio: false,
+    });
+    expressQrMediaStream = stream;
+    if (vid) {
+      vid.srcObject = stream;
+      vid.style.display = 'block';
+      await vid.play().catch(() => {});
+    }
+    if ('BarcodeDetector' in window) {
+      const detector = new window.BarcodeDetector({
+        formats: ['qr_code', 'code_128', 'code_39', 'ean_13', 'upc_a'],
+      });
+      if (statusEl) statusEl.textContent = '🟢 Live Camera QR & Barcode Detector active — aim at any Gate Pass, Car #, Tote, or Volunteer QR.';
+      let lastHit = '';
+      let lastHitAt = 0;
+      expressQrScanTimer = setInterval(async () => {
+        if (!vid || vid.readyState < 2) return;
+        try {
+          const codes = await detector.detect(vid);
+          const hit = codes?.[0]?.rawValue?.trim();
+          if (hit && (hit !== lastHit || Date.now() - lastHitAt > 2500)) {
+            lastHit = hit;
+            lastHitAt = Date.now();
+            handleExpressQrDetected(hit);
+          }
+        } catch (_) {}
+      }, 240);
+    } else if (statusEl) {
+      statusEl.textContent = 'Camera preview active (use Chrome/Android/Pixel for native BarcodeDetector, or scan via USB barcode gun below).';
+    }
+  } catch (err) {
+    if (statusEl) statusEl.textContent = `Camera permission not granted (${String(err?.message || 'use USB scanner or manual field below')}).`;
+  }
+}
+
+const qrScannerTopBtn = document.getElementById('qrScannerTopBtn');
+if (qrScannerTopBtn) qrScannerTopBtn.onclick = () => openExpressQrCameraScannerDialog();
+
+const closeExpressQrBtn = document.getElementById('closeExpressQrDialogBtn');
+if (closeExpressQrBtn) {
+  closeExpressQrBtn.onclick = () => {
+    stopExpressQrCameraScanner();
+    document.getElementById('expressQrScannerDialog')?.close();
+  };
+}
+document.getElementById('expressQrScannerDialog')?.addEventListener('close', stopExpressQrCameraScanner);
+
+const expressQrManualBtn = document.getElementById('expressQrProcessManualBtn');
+if (expressQrManualBtn) {
+  expressQrManualBtn.onclick = () => {
+    const inp = document.getElementById('expressQrManualInput');
+    const val = inp?.value.trim() || '';
+    if (!val) return;
+    handleExpressQrDetected(val);
+    if (inp) {
+      inp.value = '';
+      inp.focus();
+    }
+  };
+}
+document.getElementById('expressQrManualInput')?.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Enter') {
+    ev.preventDefault();
+    expressQrManualBtn?.click();
+  }
+});
 
 function toggleRedNightVisionMode() {
   redNightVisionActive = !redNightVisionActive;

@@ -84,8 +84,10 @@ object PhoneWearSyncManager {
         root.put("daysUntilRoundtable", rt.daysUntil)
         root.put(
             "eventBoardCode",
-            if (state.publicEventBoard.isLive) state.publicEventBoard.boardCode else "",
+            if (state.publicEventBoard.isLive) state.publicEventBoard.boardCode else state.publicEventBoard.boardCode,
         )
+        root.put("volunteerBoardCode", state.volunteerShiftBoard.boardCode)
+        root.put("vanityBaseUrl", state.vanityBaseUrl)
 
         root.put("firstAid", JSONObject().apply {
             put("stationName", state.firstAidMeet.stationName)

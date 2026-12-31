@@ -2208,7 +2208,137 @@ class ActivitiesDomainAndCodecTest {
         assertEquals(com.chadgeist.frontieractivities.util.CrestPalettePreset.PINE_EMERALD, fullDecoded.crestStudio.accentPalette)
         assertEquals(1, fullDecoded.hallOfHonorArchives.size)
     }
+
+    @Test
+    fun v1810QrGateExpressToteScannerAvery5160AndTimeclockTest() {
+        val act = com.chadgeist.frontieractivities.model.DistrictActivity(
+            id = "act-pwd-2027",
+            title = "Frontier District Pinewood Derby",
+            track = com.chadgeist.frontieractivities.model.ActivityTrack.CUB_SCOUTS,
+            categoryKey = "PINEWOOD_DERBY",
+            cycleYear = 2027,
+            seasonLabel = "Winter",
+            targetDate = "2027-03-06",
+            venue = "Gymnasium",
+            unitParticipation = mapOf("u-412" to com.chadgeist.frontieractivities.model.UnitParticipationStage.REGISTERED),
+        )
+        val tote = com.chadgeist.frontieractivities.model.EventGearTote(
+            id = "tote-scale-1",
+            label = "5.00 oz Digital Scale Tote",
+            category = "Derby",
+        )
+        val loan = com.chadgeist.frontieractivities.util.GearLoanEntry(
+            id = "loan-track-1",
+            gearName = "District 4-Lane Aluminum Track",
+            borrowerUnit = "Pack 412",
+            checkoutDate = "2027-02-20",
+            dueBackDate = "2027-03-01",
+        )
+        val vol = com.chadgeist.frontieractivities.model.SupportTeamMember(
+            id = "tm-scale",
+            name = "Mandy Diana Hinkel",
+            focusTrack = com.chadgeist.frontieractivities.model.ActivityTrack.CUB_SCOUTS,
+            roleTitle = "District Vice-Chair",
+            serviceHours = 5,
+        )
+        var st = com.chadgeist.frontieractivities.model.ActivitiesHubState(
+            selectedCycleYear = 2027,
+            activities = listOf(act),
+            frontierUnits = listOf(
+                com.chadgeist.frontieractivities.model.DistrictUnitEntry("u-412", "Pack 412", "PACK"),
+            ),
+            gearTotes = listOf(tote),
+            gearLoans = listOf(loan),
+            teamMembers = listOf(vol),
+        )
+
+        // 1. Unit Express Gate-Pass QR scan checks in Pack 412 (Zero Youth PII)
+        val passes = com.chadgeist.frontieractivities.util.V1810CommandSuite.buildUnitExpressGatePasses(st, act)
+        assertEquals(1, passes.size)
+        val gatePayload = com.chadgeist.frontieractivities.util.V1810CommandSuite.buildUnitGatePassQrPayload(
+            activityId = act.id,
+            unitLabel = "Pack 412",
+            youthCount = 18,
+            adultCount = 4,
+            assignedSite = "Pit Table B",
+        )
+        val gateRes = com.chadgeist.frontieractivities.util.V1810CommandSuite.processScannedQrOrBarcode(
+            state = st,
+            rawScan = gatePayload,
+            fallbackActivityId = act.id,
+            nowEpochMs = 1_000_000L,
+        )
+        assertTrue(gateRes.recognized)
+        assertEquals("GATE_PASS", gateRes.kind)
+        st = gateRes.updatedState
+        assertEquals(18, st.activities.first().checkedInYouth)
+        assertEquals(
+            com.chadgeist.frontieractivities.model.UnitParticipationStage.CHECKED_IN,
+            st.activities.first().unitParticipation["u-412"],
+        )
+
+        // 2. 30-Up Avery 5160 Derby Car QR Tag generation & tech-inspection scan
+        val tags = com.chadgeist.frontieractivities.util.V1810CommandSuite.buildAvery5160DerbyTagSpecs(st, startNumber = 101, totalTags = 30)
+        assertEquals(30, tags.size)
+        val carRes = com.chadgeist.frontieractivities.util.V1810CommandSuite.processScannedQrOrBarcode(
+            state = st,
+            rawScan = tags.first().qrPayload,
+            nowEpochMs = 1_001_000L,
+        )
+        assertTrue(carRes.recognized)
+        assertEquals("DERBY_CAR", carRes.kind)
+        st = carRes.updatedState
+        assertEquals(1, st.derbyAndCheckIn.derbyCars.count { it.passedInspection })
+
+        // 3. v17.0 URL Tote QR sticker (?tote=tote-scale-1) & Gear Loan return QR
+        val toteRes = com.chadgeist.frontieractivities.util.V1810CommandSuite.processScannedQrOrBarcode(
+            state = st,
+            rawScan = "https://frontier-activities-hub.cloud.run/?tote=tote-scale-1",
+            fallbackActivityId = act.id,
+            nowEpochMs = 1_002_000L,
+        )
+        assertTrue(toteRes.recognized)
+        assertEquals("GEAR_TOTE", toteRes.kind)
+        st = toteRes.updatedState
+        assertEquals(1, st.vehicleLoadManifest.size)
+
+        val loanQr = com.chadgeist.frontieractivities.util.V1810CommandSuite.buildGearLoanQrPayload(loan.id, loan.gearName)
+        val loanRes = com.chadgeist.frontieractivities.util.V1810CommandSuite.processScannedQrOrBarcode(
+            state = st,
+            rawScan = loanQr,
+            todayIso = "2027-03-07",
+        )
+        assertTrue(loanRes.recognized)
+        st = loanRes.updatedState
+        assertTrue(st.gearLoans.first().isReturned)
+
+        // 4. Volunteer Shift QR Timeclock (Arrival -> Departure +3h service credit + JSON codec roundtrip)
+        val volQr = com.chadgeist.frontieractivities.util.V1810CommandSuite.buildVolunteerTimeclockQrPayload(vol.id, vol.name, act.id)
+        val clockInRes = com.chadgeist.frontieractivities.util.V1810CommandSuite.processScannedQrOrBarcode(
+            state = st,
+            rawScan = volQr,
+            nowEpochMs = 10_000_000L,
+        )
+        assertTrue(clockInRes.recognized)
+        st = clockInRes.updatedState
+        assertEquals(1, st.volunteerTimeclock.count { it.isActive })
+
+        val clockOutRes = com.chadgeist.frontieractivities.util.V1810CommandSuite.processScannedQrOrBarcode(
+            state = st,
+            rawScan = volQr,
+            nowEpochMs = 10_000_000L + 3L * 3_600_000L,
+        )
+        st = clockOutRes.updatedState
+        assertEquals(0, st.volunteerTimeclock.count { it.isActive })
+        assertEquals(8, st.teamMembers.first().serviceHours) // 5 + 3h credited
+
+        val encoded = com.chadgeist.frontieractivities.data.ActivitiesSeedAndCodec.encodeToJson(st)
+        val decoded = com.chadgeist.frontieractivities.data.ActivitiesSeedAndCodec.decodeFromJson(encoded)
+        assertEquals(1, decoded.volunteerTimeclock.size)
+        assertEquals(3, decoded.volunteerTimeclock.first().creditedHours)
+    }
 }
+
 
 
 
