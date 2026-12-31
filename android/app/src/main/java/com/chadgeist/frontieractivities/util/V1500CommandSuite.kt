@@ -49,8 +49,14 @@ data class WatchGateUnitSummary(
 
 object V1500CommandSuite {
 
-    private val EMAIL_PII_REGEX = Regex("""\S+@\S+\.\S+""")
-    private val PHONE_PII_REGEX = Regex("""\b(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}\b""")
+    private val EMAIL_PII_REGEX = Regex(
+        """(?:(?:\b(?:or|and)\s+)?\b(?:please\s+)?(?:call|text|phone|email|contact|reach)(?:\s+me)?(?:\s+at)?\s+)?\S+@\S+\.\S+""",
+        RegexOption.IGNORE_CASE
+    )
+    private val PHONE_PII_REGEX = Regex(
+        """(?:(?:\b(?:or|and)\s+)?\b(?:please\s+)?(?:call|text|phone|email|contact|reach)(?:\s+me)?(?:\s+at)?\s+)?\b(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}\b""",
+        RegexOption.IGNORE_CASE
+    )
     private val LEADING_LF_VERB_REGEX =
         Regex("""^(?:lost\s+and\s+found|lost|found|missing|dropped|left\s+behind|post|log)\s+""", RegexOption.IGNORE_CASE)
     private val ZONE_SPLITTER_REGEX =

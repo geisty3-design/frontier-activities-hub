@@ -975,8 +975,14 @@ object WatchStoreAndSync {
 
     fun parseWristLostAndFoundSpeech(rawTranscript: String): Pair<String, String>? {
         var cleaned = rawTranscript
-            .replace(Regex("""\S+@\S+\.\S+"""), "")
-            .replace(Regex("""\b(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}\b"""), "")
+            .replace(
+                Regex("""(?:(?:\b(?:or|and)\s+)?\b(?:please\s+)?(?:call|text|phone|email|contact|reach)(?:\s+me)?(?:\s+at)?\s+)?\S+@\S+\.\S+""", RegexOption.IGNORE_CASE),
+                ""
+            )
+            .replace(
+                Regex("""(?:(?:\b(?:or|and)\s+)?\b(?:please\s+)?(?:call|text|phone|email|contact|reach)(?:\s+me)?(?:\s+at)?\s+)?\b(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}\b""", RegexOption.IGNORE_CASE),
+                ""
+            )
             .replace(Regex("""\s+"""), " ")
             .trim()
             .trim('.', ',', ';', '!', '?')

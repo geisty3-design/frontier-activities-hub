@@ -5534,8 +5534,8 @@ export function buildWebReimbursementVoucherPrintHtml(st = {}, volunteerName = '
 
 export function parseWebVoiceLostAndFoundTranscript(rawTranscript = '') {
   let cleaned = String(rawTranscript || '')
-    .replace(/\S+@\S+\.\S+/g, '')
-    .replace(/\b(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}\b/g, '')
+    .replace(/(?:(?:\b(?:or|and)\s+)?\b(?:please\s+)?(?:call|text|phone|email|contact|reach)(?:\s+me)?(?:\s+at)?\s+)?\S+@\S+\.\S+/gi, '')
+    .replace(/(?:(?:\b(?:or|and)\s+)?\b(?:please\s+)?(?:call|text|phone|email|contact|reach)(?:\s+me)?(?:\s+at)?\s+)?\b(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}\b/gi, '')
     .replace(/\s+/g, ' ')
     .trim()
     .replace(/^[.,;!?]+|[.,;!?]+$/g, '')
