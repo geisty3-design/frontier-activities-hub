@@ -347,7 +347,7 @@ object V1600CommandSuite {
             .filter { matchedVenue == null || it.venueId == matchedVenue.id }
             .take(4)
             .map { "• ${it.label} (${it.category})".take(34) }
-        val shelterLine = matchedVenue?.rainShelter?.takeIf { it.isNotBlank() }?.let { "⛈️ Shelter: ${it.take(28)}" }
+        val shelterLine = matchedVenue?.rainBackup?.takeIf { it.isNotBlank() }?.let { "⛈️ Shelter: ${it.take(28)}" }
         val siteLines = (listOfNotNull(shelterLine) + pins).take(4).ifEmpty {
             listOf("⛈️ Shelter & First Aid at HQ Canopy")
         }
