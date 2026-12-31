@@ -17,7 +17,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.chadgeist.frontieractivities.model.ActivitiesHubState
-import com.chadgeist.frontieractivities.model.ActivityTrack
 import com.chadgeist.frontieractivities.model.HorizonVerdictTone
 import com.chadgeist.frontieractivities.ui.components.BentoCard
 import com.chadgeist.frontieractivities.ui.components.SectionHeaderRow
@@ -68,7 +67,7 @@ fun V1810ExpressQrGateAndAvery5160Card(
     state: ActivitiesHubState,
     trackScope: String = "",
     includeAvery5160Tags: Boolean = true,
-    onUpdateState: ((ActivitiesHubState) -> ActivitiesHubState) -> Unit,
+    onUpdateState: (ActivitiesHubState) -> Unit,
     onShowToast: (String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -105,13 +104,7 @@ fun V1810ExpressQrGateAndAvery5160Card(
                 )
                 if (res.recognized) {
                     playQrConfirmBeep()
-                    onUpdateState { cur ->
-                        V1810CommandSuite.processScannedQrOrBarcode(
-                            state = cur,
-                            rawScan = payload,
-                            fallbackActivityId = activeAct?.id.orEmpty(),
-                        ).updatedState
-                    }
+                    onUpdateState(res.updatedState)
                 }
                 lastScanBanner = res.bannerMessage
                 onShowToast(res.bannerMessage)
@@ -122,15 +115,15 @@ fun V1810ExpressQrGateAndAvery5160Card(
 
     BentoCard {
         SectionHeaderRow(
-            eyebrow = "Sub-Second Field Camera Check-In • Zero Youth PII",
             title = if (includeAvery5160Tags) {
                 "Express QR Gate Scanner, Gate Passes & 30-Up Avery 5160 Tags"
             } else {
                 "Express QR Gate & Tote Scanner + Unit Express Gate Passes"
             },
+            subtitle = "Sub-second field camera check-in • Strictly Zero Youth PII",
             trailing = {
                 StatusPill(
-                    text = "${gatePasses.size} Passes",
+                    label = "${gatePasses.size} Passes",
                     tone = HorizonVerdictTone.GOOD,
                 )
             },
@@ -196,24 +189,18 @@ fun V1810ExpressQrGateAndAvery5160Card(
                 onClick = {
                     val token = manualToken.trim()
                     if (token.isNotBlank()) {
-                        val preview = V1810CommandSuite.processScannedQrOrBarcode(
+                        val res = V1810CommandSuite.processScannedQrOrBarcode(
                             state = state,
                             rawScan = token,
                             fallbackActivityId = activeAct?.id.orEmpty(),
                         )
-                        if (preview.recognized) {
+                        if (res.recognized) {
                             playQrConfirmBeep()
-                            onUpdateState { cur ->
-                                V1810CommandSuite.processScannedQrOrBarcode(
-                                    state = cur,
-                                    rawScan = token,
-                                    fallbackActivityId = activeAct?.id.orEmpty(),
-                                ).updatedState
-                            }
+                            onUpdateState(res.updatedState)
                             manualToken = ""
                         }
-                        lastScanBanner = preview.bannerMessage
-                        onShowToast(preview.bannerMessage)
+                        lastScanBanner = res.bannerMessage
+                        onShowToast(res.bannerMessage)
                     }
                 },
             ) {
@@ -341,7 +328,7 @@ fun V1810ExpressQrGateAndAvery5160Card(
 @Composable
 fun V1810UniversalScannerAndVolunteerTimeclockCard(
     state: ActivitiesHubState,
-    onUpdateState: ((ActivitiesHubState) -> ActivitiesHubState) -> Unit,
+    onUpdateState: (ActivitiesHubState) -> Unit,
     onShowToast: (String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -365,23 +352,17 @@ fun V1810UniversalScannerAndVolunteerTimeclockCard(
             subtitle = "Scan Volunteer Timeclock QRs (Arrival/Departure), Equipment Totes (?tote=...), Gear Loans, Unit Gate Passes, or Derby Car Tags.",
             onQrDetected = { payload ->
                 showCameraScanner = false
-                val preview = V1810CommandSuite.processScannedQrOrBarcode(
+                val res = V1810CommandSuite.processScannedQrOrBarcode(
                     state = state,
                     rawScan = payload,
                     fallbackActivityId = focusedAct?.id.orEmpty(),
                 )
-                if (preview.recognized) {
+                if (res.recognized) {
                     playQrConfirmBeep()
-                    onUpdateState { cur ->
-                        V1810CommandSuite.processScannedQrOrBarcode(
-                            state = cur,
-                            rawScan = payload,
-                            fallbackActivityId = focusedAct?.id.orEmpty(),
-                        ).updatedState
-                    }
+                    onUpdateState(res.updatedState)
                 }
-                lastStatus = preview.bannerMessage
-                onShowToast(preview.bannerMessage)
+                lastStatus = res.bannerMessage
+                onShowToast(res.bannerMessage)
             },
             onDismiss = { showCameraScanner = false },
         )
@@ -389,11 +370,11 @@ fun V1810UniversalScannerAndVolunteerTimeclockCard(
 
     BentoCard {
         SectionHeaderRow(
-            eyebrow = "Totes • Gear Loans • Volunteer Arrival/Departure Timeclock",
             title = "Universal Field QR Audit & Volunteer Shift Timeclock",
+            subtitle = "Scan totes, gear loans & volunteer arrival/departure QRs to auto-credit Annual Dinner hours",
             trailing = {
                 StatusPill(
-                    text = "${activeSessions.size} On Shift",
+                    label = "${activeSessions.size} On Shift",
                     tone = if (activeSessions.isNotEmpty()) HorizonVerdictTone.GOOD else HorizonVerdictTone.NEUTRAL,
                 )
             },
@@ -447,7 +428,6 @@ fun V1810UniversalScannerAndVolunteerTimeclockCard(
             }
         }
 
-        // 1-Tap Clock In / Clock Out chips for Support Team roster
         if (state.teamMembers.isNotEmpty()) {
             Text(
                 text = "1-Tap Support Team Shift Clock-In / Clock-Out:",
@@ -466,19 +446,15 @@ fun V1810UniversalScannerAndVolunteerTimeclockCard(
                         selected = clockedIn,
                         onClick = {
                             playQrConfirmBeep()
-                            var msg = ""
-                            onUpdateState { cur ->
-                                val (next, summary) = V1810CommandSuite.toggleVolunteerClockSession(
-                                    state = cur,
-                                    memberId = m.id,
-                                    memberNameOverride = m.name,
-                                    activityId = focusedAct?.id.orEmpty(),
-                                )
-                                msg = summary
-                                next
-                            }
-                            lastStatus = msg
-                            onShowToast(msg)
+                            val (next, summary) = V1810CommandSuite.toggleVolunteerClockSession(
+                                state = state,
+                                memberId = m.id,
+                                memberNameOverride = m.name,
+                                activityId = focusedAct?.id.orEmpty(),
+                            )
+                            onUpdateState(next)
+                            lastStatus = summary
+                            onShowToast(summary)
                         },
                         label = {
                             Text(if (clockedIn) "🟢 ${m.name} (Clock Out)" else "⏱️ ${m.name} (${m.serviceHours}h)")
@@ -506,20 +482,16 @@ fun V1810UniversalScannerAndVolunteerTimeclockCard(
                     val nm = quickVolName.trim()
                     if (nm.isNotBlank()) {
                         playQrConfirmBeep()
-                        var msg = ""
-                        onUpdateState { cur ->
-                            val (next, summary) = V1810CommandSuite.toggleVolunteerClockSession(
-                                state = cur,
-                                memberId = "",
-                                memberNameOverride = nm,
-                                activityId = focusedAct?.id.orEmpty(),
-                            )
-                            msg = summary
-                            next
-                        }
+                        val (next, summary) = V1810CommandSuite.toggleVolunteerClockSession(
+                            state = state,
+                            memberId = "",
+                            memberNameOverride = nm,
+                            activityId = focusedAct?.id.orEmpty(),
+                        )
+                        onUpdateState(next)
                         quickVolName = ""
-                        lastStatus = msg
-                        onShowToast(msg)
+                        lastStatus = summary
+                        onShowToast(summary)
                     }
                 },
             ) {
@@ -547,19 +519,15 @@ fun V1810UniversalScannerAndVolunteerTimeclockCard(
                     TextButton(
                         onClick = {
                             playQrConfirmBeep()
-                            var msg = ""
-                            onUpdateState { cur ->
-                                val (next, summary) = V1810CommandSuite.toggleVolunteerClockSession(
-                                    state = cur,
-                                    memberId = s.memberId,
-                                    memberNameOverride = s.memberName,
-                                    activityId = s.activityId,
-                                )
-                                msg = summary
-                                next
-                            }
-                            lastStatus = msg
-                            onShowToast(msg)
+                            val (next, summary) = V1810CommandSuite.toggleVolunteerClockSession(
+                                state = state,
+                                memberId = s.memberId,
+                                memberNameOverride = s.memberName,
+                                activityId = s.activityId,
+                            )
+                            onUpdateState(next)
+                            lastStatus = summary
+                            onShowToast(summary)
                         },
                     ) {
                         Text("Clock Out ✓")
