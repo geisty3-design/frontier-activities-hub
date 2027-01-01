@@ -2420,6 +2420,107 @@ class ActivitiesDomainAndCodecTest {
         assertEquals(2, dec.campfireProgram.size)
         assertEquals(1, dec.conservationLogs.size)
     }
+
+    @Test
+    fun v1830DayCampWeekParityHydrationRationsAndNcapTest() {
+        var week = com.chadgeist.frontieractivities.util.DayCampWeekPlanConfig(
+            campTitle = "Frontier Twilight & Day Camp",
+            activeDayCode = com.chadgeist.frontieractivities.util.CampWeekday.WED,
+        )
+        val wedPlan = week.planFor("WED").copy(
+            dailyTheme = "Archery & Rocket Pioneers",
+            denWalkerAssignments = listOf(
+                com.chadgeist.frontieractivities.util.DenWalkerAssignment(
+                    id = "dw-1",
+                    denGroupLabel = "Den 1 (Wolves • Pack 412)",
+                    walkerAdultName = "Mandy Diana Hinkel",
+                    twoDeepPartnerName = "Elizabeth Jane Witters",
+                    yptVerified = true,
+                )
+            ),
+        )
+        week = com.chadgeist.frontieractivities.util.V1830CommandSuite.upsertDayPlan(week, wedPlan)
+        assertEquals("Archery & Rocket Pioneers", week.planFor("WED").dailyTheme)
+        assertEquals(1, week.planFor("WED").denWalkerAssignments.size)
+
+        // Daily Den Headcount Parity (Morning == Early Release + Afternoon Dismissal)
+        val parityRows = listOf(
+            com.chadgeist.frontieractivities.util.DailyDenParityRecord(
+                id = "p1",
+                dayCode = "WED",
+                denOrPackLabel = "Den 1 • Pack 412",
+                morningYouthCount = 14,
+                morningAdultCount = 3,
+                earlyReleaseYouthCount = 2,
+                earlyReleaseLogNote = "1:45 PM Parent Sign-Out @ HQ",
+                afternoonDismissedYouthCount = 12,
+                afternoonAdultsPresent = 3,
+                healthOfficerVerified = true,
+            )
+        )
+        val parityEval = com.chadgeist.frontieractivities.util.V1830CommandSuite.evaluateDailyDenParity(parityRows, "WED")
+        assertTrue(parityEval.allAccountedFor)
+        assertEquals(12, parityEval.totalExpectedAfternoonYouth)
+
+        // NOAA Heat Index & GTSS Hydration Tier (88°F @ 50% RH = ~91°F HI -> AMBER_90F)
+        val amberEval = com.chadgeist.frontieractivities.util.V1830CommandSuite.evaluateHeatIndexHydrationTier(88, 50)
+        assertTrue(amberEval.heatIndexF in 90..94)
+        assertEquals(
+            com.chadgeist.frontieractivities.util.HeatHydrationTier.AMBER_90F,
+            amberEval.tier,
+        )
+        val redEval = com.chadgeist.frontieractivities.util.V1830CommandSuite.evaluateHeatIndexHydrationTier(92, 65)
+        assertEquals(
+            com.chadgeist.frontieractivities.util.HeatHydrationTier.RED_95F,
+            redEval.tier,
+        )
+
+        // 5-Day Supply Rationing Overburn Guardrail
+        var bbItem = com.chadgeist.frontieractivities.util.DailySupplyRationItem(
+            id = "rat-bb",
+            itemName = "Copperhead BBs",
+            category = com.chadgeist.frontieractivities.util.SupplyRationCategory.RANGE_AMMO,
+            unitOfMeasure = "boxes",
+            totalWeekStock = 50, // 10/day
+        )
+        bbItem = com.chadgeist.frontieractivities.util.V1830CommandSuite.recordDailyRationUsage(bbItem, "MON", 18)
+        val evalRations = com.chadgeist.frontieractivities.util.V1830CommandSuite.evaluateWeeklySupplyRations(listOf(bbItem), "MON")
+        assertTrue(evalRations.first().isEarlyWeekOverburn)
+        assertEquals(32, evalRations.first().remainingStock)
+        assertEquals(8, evalRations.first().safeRemainingPerFutureDay) // 32 / 4 remaining days (Tue-Fri)
+
+        // NCAP Short-Term Camp Readiness
+        val ncapCfg = com.chadgeist.frontieractivities.util.NcapShortTermCampConfig(
+            stcaLeadName = "Chad D. Geist",
+            stcaCertNumber = "STCA-2027-HMC",
+            campHealthOfficerName = "Volunteer EMT Lead",
+            councilAuthorizationStatus = com.chadgeist.frontieractivities.util.NcapAuthStatus.COUNCIL_AUTHORIZED,
+            checkedStandardIds = com.chadgeist.frontieractivities.util.V1830CommandSuite.NCAP_SHORT_TERM_STANDARDS.map { it.id },
+        )
+        val ncapEval = com.chadgeist.frontieractivities.util.V1830CommandSuite.evaluateNcapReadiness(ncapCfg)
+        assertTrue(ncapEval.isFullyReadyForCouncilSignOff)
+        assertEquals(100, ncapEval.pctReady)
+
+        // Full State JSON Round-Trip
+        val fullState = com.chadgeist.frontieractivities.model.ActivitiesHubState(
+            dayCampWeekPlan = week,
+            dayCampParityLogs = parityRows,
+            hydrationBellConfig = com.chadgeist.frontieractivities.util.HydrationBellConfig(
+                observedTempF = 88,
+                observedHumidityPct = 60,
+                bellsLoggedToday = 3,
+            ),
+            campSupplyRations = listOf(bbItem),
+            ncapReadiness = ncapCfg,
+        )
+        val raw = com.chadgeist.frontieractivities.data.ActivitiesSeedAndCodec.encodeToJson(fullState)
+        val dec = com.chadgeist.frontieractivities.data.ActivitiesSeedAndCodec.decodeFromJson(raw)
+        assertEquals("Archery & Rocket Pioneers", dec.dayCampWeekPlan.planFor("WED").dailyTheme)
+        assertEquals(1, dec.dayCampParityLogs.size)
+        assertEquals(3, dec.hydrationBellConfig.bellsLoggedToday)
+        assertEquals(18, dec.campSupplyRations.first().consumedByDay["MON"])
+        assertEquals(10, dec.ncapReadiness.checkedStandardIds.size)
+    }
 }
 
 

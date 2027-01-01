@@ -871,6 +871,20 @@ fun OrganizationSectionsHost(
                             )
                         }
                         LifecycleAccordionCard(
+                            cardId = "bsa-ncap",
+                            title = "🏕️ NCAP Short-Term Camp Readiness Vault (STCA_5YR)",
+                            subtitle = "Written camp plans, Health Officer, range certs & ext. 1218 / 1225 authorization PDF",
+                            badge = "${state.ncapReadiness.checkedStandardIds.size}/10 NCAP",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1830NcapShortTermCampVaultCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
                             cardId = "bsa-range-ratio",
                             title = "🏹 Shooting Sports Ratio & Bay Throughput",
                             subtitle = "Firing-line Rangemaster ratio & hourly Scout capacity calculator",
@@ -1282,6 +1296,34 @@ fun OrganizationSectionsHost(
                                 onShowToast = onShowToast,
                             )
                         }
+                        LifecycleAccordionCard(
+                            cardId = "camp-5day-plan",
+                            title = "📰 5-Day (Mon–Fri) Den-Walker Matrix & Camp Crier PDF",
+                            subtitle = "Daily themes, 2-deep Den Walkers, lunch shifts & 1-page morning staff briefing PDF",
+                            badge = CampWeekday.shortLabel(state.dayCampWeekPlan.activeDayCode),
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1830FiveDayCampPlanAndCrierCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
+                            cardId = "camp-rations",
+                            title = "🎨 5-Day Craft Kit & Range Ammo Daily Rationing",
+                            subtitle = "Split BBs, targets & craft kits across Mon–Fri so Thu/Fri never run short",
+                            badge = "${state.campSupplyRations.size} Rationed",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1830FiveDaySupplyRationingCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
                     }
 
                     EventLifecycleStage.SAFETY -> {
@@ -1296,6 +1338,20 @@ fun OrganizationSectionsHost(
                             V900LiveNwsVenueWeatherCard(
                                 state = state,
                                 trackScope = ActivityTrack.DAY_CAMP,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
+                            cardId = "camp-ncap",
+                            title = "🏕️ NCAP Day & Short-Term Camp Readiness Vault",
+                            subtitle = "STCA_5YR, Camp Health Officer, 10-pt NCAP checklist & ext. 1218 / 1225 packet PDF",
+                            badge = "${state.ncapReadiness.checkedStandardIds.size}/10 NCAP",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1830NcapShortTermCampVaultCard(
+                                state = state,
                                 onUpdateState = onUpdateState,
                                 onShowToast = onShowToast,
                             )
@@ -1375,9 +1431,37 @@ fun OrganizationSectionsHost(
 
                     EventLifecycleStage.LIVE -> {
                         LifecycleAccordionCard(
+                            cardId = "camp-hydration-bell",
+                            title = "💧 Heat-Index Hydration & Shade-Break PA Bell",
+                            subtitle = "NOAA 80°F/90°F/95°F+ GTSS tiers + automated 30m water-break chime & PA",
+                            badge = "${state.hydrationBellConfig.bellsLoggedToday} Bells",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1830HeatIndexHydrationBellCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
+                            cardId = "camp-den-parity",
+                            title = "✅ Zero-PII Daily Den Headcount Parity Audit",
+                            subtitle = "Verify Morning Check-In == Early Release + Afternoon Dismissal per Den/Pack",
+                            badge = "${state.dayCampParityLogs.count { it.dayCode == state.dayCampWeekPlan.activeDayCode }} Dens",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1830DailyDenHeadcountParityCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
                             cardId = "camp-orienteering",
                             title = "🧭 Nature Trail & Compass Staggered Stopwatch",
-                            subtitle = "Launch Dens at staggered wave intervals & score trail checkpoints",
+                            subtitle = "Launch Dens at staggered intervals & score trail checkpoints",
                             badge = "${state.orienteeringRuns.size} Dens",
                             openCardId = openCardKey,
                             onToggle = ::toggleCard,
@@ -2265,6 +2349,20 @@ fun OrganizationSectionsHost(
                             onToggle = ::toggleCard,
                         ) {
                             V1100SafeAndRangePreflightCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
+                            cardId = "hmc-ncap",
+                            title = "🏕️ Scouting America NCAP Short-Term & Day Camp Vault",
+                            subtitle = "STCA_5YR, Health Officer, 10-pt NCAP checklist & ext. 1218 / 1225 authorization PDF",
+                            badge = "${state.ncapReadiness.checkedStandardIds.size}/10 NCAP",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1830NcapShortTermCampVaultCard(
                                 state = state,
                                 onUpdateState = onUpdateState,
                                 onShowToast = onShowToast,

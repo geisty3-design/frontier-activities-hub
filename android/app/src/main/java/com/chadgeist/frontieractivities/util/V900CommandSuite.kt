@@ -423,7 +423,7 @@ object V900CommandSuite {
      */
     fun encodeFahBackupBundle(
         state: ActivitiesHubState,
-        appVersion: String = "18.2.0",
+        appVersion: String = "18.3.0",
         nowEpochMs: Long = System.currentTimeMillis(),
     ): String {
         val workspaceRaw = ActivitiesSeedAndCodec.encodeToJson(state)

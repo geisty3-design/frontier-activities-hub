@@ -263,6 +263,7 @@ data class WatchSnapshot(
     val vanityBaseUrl: String = "",
     val springBracket: WatchSpringBracketStub = WatchSpringBracketStub(),
     val campfireCue: WatchCampfireCueStub = WatchCampfireCueStub(),
+    val dayCampDirector: WatchDayCampDirectorStub = WatchDayCampDirectorStub(),
 )
 
 data class WatchSpringBracketStub(
@@ -287,6 +288,20 @@ data class WatchCampfireCueStub(
     val currentKind: String = "",
     val nextTitle: String = "",
     val screened: Boolean = true,
+)
+
+data class WatchDayCampDirectorStub(
+    val activeDayCode: String = "MON",
+    val activeDayLabel: String = "Mon",
+    val dailyTheme: String = "",
+    val heatIndexF: Int = 82,
+    val hydrationTierBadge: String = "🟡 80°F+ Caution Hydration",
+    val intervalMinutes: Int = 30,
+    val bellsLoggedToday: Int = 0,
+    val lastBellRangAtLabel: String = "",
+    val paritySummaryBadge: String = "No Mon Dens Logged",
+    val allDensAccountedFor: Boolean = false,
+    val ncapReadyPct: Int = 0,
 )
 
 object WatchStoreAndSync {
@@ -752,6 +767,21 @@ object WatchStoreAndSync {
                     screened = cf.optBoolean("screened", true),
                 )
             } ?: WatchCampfireCueStub(),
+            dayCampDirector = root.optJSONObject("dayCampDirector")?.let { dcd ->
+                WatchDayCampDirectorStub(
+                    activeDayCode = dcd.optString("activeDayCode", "MON"),
+                    activeDayLabel = dcd.optString("activeDayLabel", "Mon"),
+                    dailyTheme = dcd.optString("dailyTheme", ""),
+                    heatIndexF = dcd.optInt("heatIndexF", 82),
+                    hydrationTierBadge = dcd.optString("hydrationTierBadge", "🟡 80°F+ Caution Hydration"),
+                    intervalMinutes = dcd.optInt("intervalMinutes", 30),
+                    bellsLoggedToday = dcd.optInt("bellsLoggedToday", 0),
+                    lastBellRangAtLabel = dcd.optString("lastBellRangAtLabel", ""),
+                    paritySummaryBadge = dcd.optString("paritySummaryBadge", "No Mon Dens Logged"),
+                    allDensAccountedFor = dcd.optBoolean("allDensAccountedFor", false),
+                    ncapReadyPct = dcd.optInt("ncapReadyPct", 0),
+                )
+            } ?: WatchDayCampDirectorStub(),
         )
     }
 
@@ -786,6 +816,19 @@ object WatchStoreAndSync {
             put("currentKind", s.campfireCue.currentKind)
             put("nextTitle", s.campfireCue.nextTitle)
             put("screened", s.campfireCue.screened)
+        })
+        put("dayCampDirector", JSONObject().apply {
+            put("activeDayCode", s.dayCampDirector.activeDayCode)
+            put("activeDayLabel", s.dayCampDirector.activeDayLabel)
+            put("dailyTheme", s.dayCampDirector.dailyTheme)
+            put("heatIndexF", s.dayCampDirector.heatIndexF)
+            put("hydrationTierBadge", s.dayCampDirector.hydrationTierBadge)
+            put("intervalMinutes", s.dayCampDirector.intervalMinutes)
+            put("bellsLoggedToday", s.dayCampDirector.bellsLoggedToday)
+            put("lastBellRangAtLabel", s.dayCampDirector.lastBellRangAtLabel)
+            put("paritySummaryBadge", s.dayCampDirector.paritySummaryBadge)
+            put("allDensAccountedFor", s.dayCampDirector.allDensAccountedFor)
+            put("ncapReadyPct", s.dayCampDirector.ncapReadyPct)
         })
         put("firstAid", JSONObject().apply {
             put("stationName", s.firstAid.stationName)

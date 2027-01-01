@@ -457,6 +457,31 @@ object PhoneWearSyncManager {
             put("screened", curFire?.screenedApproved ?: true)
         })
 
+        val dcCode = state.dayCampWeekPlan.activeDayCode
+        val dcDayPlan = state.dayCampWeekPlan.planFor(dcCode)
+        val hydEval = com.chadgeist.frontieractivities.util.V1830CommandSuite.evaluateHeatIndexHydrationTier(
+            state.hydrationBellConfig.observedTempF,
+            state.hydrationBellConfig.observedHumidityPct,
+        )
+        val dcParity = com.chadgeist.frontieractivities.util.V1830CommandSuite.evaluateDailyDenParity(
+            state.dayCampParityLogs,
+            dcCode,
+        )
+        val ncapEval = com.chadgeist.frontieractivities.util.V1830CommandSuite.evaluateNcapReadiness(state.ncapReadiness)
+        root.put("dayCampDirector", JSONObject().apply {
+            put("activeDayCode", dcCode)
+            put("activeDayLabel", com.chadgeist.frontieractivities.util.CampWeekday.shortLabel(dcCode))
+            put("dailyTheme", dcDayPlan.dailyTheme)
+            put("heatIndexF", hydEval.heatIndexF)
+            put("hydrationTierBadge", hydEval.badge)
+            put("intervalMinutes", state.hydrationBellConfig.intervalMinutes)
+            put("bellsLoggedToday", state.hydrationBellConfig.bellsLoggedToday)
+            put("lastBellRangAtLabel", state.hydrationBellConfig.lastBellRangAtLabel)
+            put("paritySummaryBadge", dcParity.statusBadge)
+            put("allDensAccountedFor", dcParity.allAccountedFor)
+            put("ncapReadyPct", ncapEval.pctReady)
+        })
+
         return root.toString()
     }
 
@@ -1106,6 +1131,34 @@ object PhoneWearSyncManager {
                     updatedState = state.copy(campfireProgram = nextFire),
                     stateChanged = nextFire != state.campfireProgram,
                     summaryLabel = "🔥 Campfire act marked complete from Watch 4 ✓",
+                )
+            }
+
+            "RING_HYDRATION_BELL" -> {
+                val speakPa = obj.optBoolean("speakPa", true)
+                val updatedHyd = com.chadgeist.frontieractivities.util.V1830CommandSuite
+                    .ringHydrationBellAndRecord(state.hydrationBellConfig)
+                val pa = if (speakPa) {
+                    com.chadgeist.frontieractivities.util.V1830CommandSuite
+                        .buildHydrationBellPaCallout(updatedHyd)
+                } else null
+                WatchCommandOutcome(
+                    updatedState = state.copy(hydrationBellConfig = updatedHyd),
+                    stateChanged = true,
+                    paAnnouncementToSpeak = pa,
+                    summaryLabel = "💧 Hydration & Shade-Break Bell (#${updatedHyd.bellsLoggedToday}) triggered from Watch 4 ✓",
+                )
+            }
+
+            "CYCLE_DAY_CAMP_DAY" -> {
+                val ordered = com.chadgeist.frontieractivities.util.CampWeekday.ordered
+                val curIdx = ordered.indexOf(state.dayCampWeekPlan.activeDayCode).coerceAtLeast(0)
+                val nextCode = ordered[(curIdx + 1) % ordered.size]
+                val nextWeek = state.dayCampWeekPlan.copy(activeDayCode = nextCode)
+                WatchCommandOutcome(
+                    updatedState = state.copy(dayCampWeekPlan = nextWeek),
+                    stateChanged = true,
+                    summaryLabel = "☀️ Camp Day → ${com.chadgeist.frontieractivities.util.CampWeekday.fullLabel(nextCode)} (Watch 4)",
                 )
             }
 

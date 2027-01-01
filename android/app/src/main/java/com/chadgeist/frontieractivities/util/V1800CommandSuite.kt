@@ -315,7 +315,7 @@ object V1800CommandSuite {
         }
         return JSONObject().apply {
             put("format", TEMPLATE_FORMAT_V18)
-            put("appVersion", "18.2.0")
+            put("appVersion", "18.3.0")
             put("exportedAtIso", Instant.now().toString())
             put("originDistrict", "Frontier District • Hawk Mountain Council")
             put("zeroWorkspaceDataVerified", true)
@@ -542,7 +542,7 @@ object V1800CommandSuite {
         val aarInsights = V1700CommandSuite.analyzeMultiYearAarPatterns(state)
         return JSONObject().apply {
             put("format", HANDOVER_FORMAT_V18)
-            put("appVersion", "18.2.0")
+            put("appVersion", "18.3.0")
             put("exportedAtIso", Instant.now().toString())
             put("preparedBy", state.profile.name)
             put("incomingLeadName", incomingLeadName.trim().ifBlank { "Incoming Frontier Activities Lead" })

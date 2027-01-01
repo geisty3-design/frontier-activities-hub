@@ -2006,6 +2006,79 @@ fun FrontierPixelWatch4App() {
                 }
             }
 
+            // 5A-4. 5-Day Day Camp Hydration Bell & Den Headcount Parity Deck (Day Camp)
+            if (activeOrgFilter in setOf("DAY_CAMP", "ALL")) {
+                item {
+                    val dcw = snapshot.dayCampDirector
+                    WatchDeckCard(
+                        eyebrow = "☀️ CAMP (${dcw.activeDayLabel.uppercase(Locale.US)}) • HI ${dcw.heatIndexF}°F",
+                        accent = if (dcw.heatIndexF >= 90) WatchAmber else WatchEmerald,
+                    ) {
+                        Text(
+                            text = dcw.hydrationTierBadge,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = WatchTextPrimary,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text(
+                            text = "${dcw.paritySummaryBadge} • NCAP ${dcw.ncapReadyPct}%",
+                            fontSize = 9.5.sp,
+                            color = if (dcw.allDensAccountedFor) WatchEmerald else WatchTextMuted,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            CompactChip(
+                                onClick = {
+                                    WatchHaptics.rotationBellChime(context)
+                                    val nextDc = dcw.copy(bellsLoggedToday = dcw.bellsLoggedToday + 1)
+                                    snapshot = WatchStoreAndSync.saveSnapshotObject(
+                                        context,
+                                        snapshot.copy(dayCampDirector = nextDc),
+                                    )
+                                    scope.launch {
+                                        val ok = WatchStoreAndSync.sendCommandToPhone(
+                                            context,
+                                            JSONObject()
+                                                .put("action", "RING_HYDRATION_BELL")
+                                                .put("speakPa", true),
+                                        )
+                                        showWristFeedback(if (ok) "💧 Hydration Bell + PA ✓" else "💧 Hydration Chime!")
+                                    }
+                                },
+                                label = { Text("💧 Bell (${dcw.bellsLoggedToday})", fontSize = 9.5.sp) },
+                                colors = ChipDefaults.primaryChipColors(backgroundColor = WatchEmerald, contentColor = Color.Black),
+                                modifier = Modifier.weight(1.25f),
+                            )
+                            CompactChip(
+                                onClick = {
+                                    WatchHaptics.tick(context)
+                                    scope.launch {
+                                        val ok = WatchStoreAndSync.sendCommandToPhone(
+                                            context,
+                                            JSONObject().put("action", "CYCLE_DAY_CAMP_DAY"),
+                                        )
+                                        showWristFeedback(if (ok) "☀️ Next Camp Day ✓" else "Connect Pixel")
+                                    }
+                                },
+                                label = { Text("${dcw.activeDayLabel} ↻", fontSize = 9.5.sp) },
+                                colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                                modifier = Modifier.weight(0.85f),
+                            )
+                        }
+                    }
+                }
+            }
+
             // 5B. Tactical Radio Dispatch (Frontier District) — cleanly separated from Scouts BSA Klondike!
             if (activeOrgFilter in setOf("FRONTIER_DISTRICT", "ALL")) {
                 item {

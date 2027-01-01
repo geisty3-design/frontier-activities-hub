@@ -456,6 +456,14 @@ data class ActivitiesHubState(
     val midwayClassrooms: List<com.chadgeist.frontieractivities.util.MidwayClassroomEntry> = emptyList(),
     val campfireProgram: List<com.chadgeist.frontieractivities.util.CampfireProgramItem> = emptyList(),
     val conservationLogs: List<com.chadgeist.frontieractivities.util.ConservationServiceEntry> = emptyList(),
+    val dayCampWeekPlan: com.chadgeist.frontieractivities.util.DayCampWeekPlanConfig =
+        com.chadgeist.frontieractivities.util.DayCampWeekPlanConfig(),
+    val dayCampParityLogs: List<com.chadgeist.frontieractivities.util.DailyDenParityRecord> = emptyList(),
+    val hydrationBellConfig: com.chadgeist.frontieractivities.util.HydrationBellConfig =
+        com.chadgeist.frontieractivities.util.HydrationBellConfig(),
+    val campSupplyRations: List<com.chadgeist.frontieractivities.util.DailySupplyRationItem> = emptyList(),
+    val ncapReadiness: com.chadgeist.frontieractivities.util.NcapShortTermCampConfig =
+        com.chadgeist.frontieractivities.util.NcapShortTermCampConfig(),
     val dayCampSupport: List<DayCampSupportItem> = emptyList(),
     val meetingNotes: List<MeetingNote> = emptyList(),
     val actionItems: List<CommitteeActionItem> = emptyList(),

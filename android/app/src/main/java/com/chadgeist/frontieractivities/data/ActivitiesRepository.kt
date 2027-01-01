@@ -1376,6 +1376,11 @@ object ActivitiesSeedAndCodec {
         root.put("midwayClassrooms", com.chadgeist.frontieractivities.util.V1820CommandSuite.encodeMidwayClassroomsArray(state.midwayClassrooms))
         root.put("campfireProgram", com.chadgeist.frontieractivities.util.V1820CommandSuite.encodeCampfireProgramArray(state.campfireProgram))
         root.put("conservationLogs", com.chadgeist.frontieractivities.util.V1820CommandSuite.encodeConservationArray(state.conservationLogs))
+        root.put("dayCampWeekPlan", com.chadgeist.frontieractivities.util.V1830CommandSuite.encodeDayCampWeekPlanJson(state.dayCampWeekPlan))
+        root.put("dayCampParityLogs", com.chadgeist.frontieractivities.util.V1830CommandSuite.encodeDayCampParityArray(state.dayCampParityLogs))
+        root.put("hydrationBellConfig", com.chadgeist.frontieractivities.util.V1830CommandSuite.encodeHydrationBellJson(state.hydrationBellConfig))
+        root.put("campSupplyRations", com.chadgeist.frontieractivities.util.V1830CommandSuite.encodeCampSupplyRationsArray(state.campSupplyRations))
+        root.put("ncapReadiness", com.chadgeist.frontieractivities.util.V1830CommandSuite.encodeNcapReadinessJson(state.ncapReadiness))
 
         return root.toString(2)
     }
@@ -2801,6 +2806,21 @@ object ActivitiesSeedAndCodec {
             ),
             conservationLogs = com.chadgeist.frontieractivities.util.V1820CommandSuite.decodeConservationArray(
                 root.optJSONArray("conservationLogs")
+            ),
+            dayCampWeekPlan = com.chadgeist.frontieractivities.util.V1830CommandSuite.decodeDayCampWeekPlanJson(
+                root.optJSONObject("dayCampWeekPlan")
+            ),
+            dayCampParityLogs = com.chadgeist.frontieractivities.util.V1830CommandSuite.decodeDayCampParityArray(
+                root.optJSONArray("dayCampParityLogs")
+            ),
+            hydrationBellConfig = com.chadgeist.frontieractivities.util.V1830CommandSuite.decodeHydrationBellJson(
+                root.optJSONObject("hydrationBellConfig")
+            ),
+            campSupplyRations = com.chadgeist.frontieractivities.util.V1830CommandSuite.decodeCampSupplyRationsArray(
+                root.optJSONArray("campSupplyRations")
+            ),
+            ncapReadiness = com.chadgeist.frontieractivities.util.V1830CommandSuite.decodeNcapReadinessJson(
+                root.optJSONObject("ncapReadiness")
             ),
             dayCampSupport = dayCampSupport,
             meetingNotes = meetingNotes,

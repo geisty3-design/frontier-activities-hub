@@ -536,6 +536,31 @@ function buildDefaultState() {
     midwayClassrooms: [],
     campfireProgram: [],
     conservationLogs: [],
+    dayCampWeekPlan: V700.buildDefaultWebDayCampWeekPlan(),
+    dayCampParityLogs: [],
+    hydrationBellConfig: {
+      observedTempF: 82,
+      observedHumidityPct: 55,
+      intervalMinutes: 30,
+      shadeBreakMinutes: 10,
+      autoChimeEnabled: false,
+      waterStationsNote: '5-Gal Igloos @ HQ Canopy, Archery Pavilion & Craft Shelter',
+      lastBellRangAtLabel: '',
+      bellsLoggedToday: 0,
+    },
+    campSupplyRations: [],
+    ncapReadiness: {
+      campClassification: 'DAY_CAMP',
+      stcaLeadName: '',
+      stcaCertNumber: '',
+      stcaExpiresDate: '',
+      campHealthOfficerName: '',
+      healthOfficerCredential: 'EMT / RN / Physician / WFA',
+      rangeDirectorSummary: '',
+      councilAuthorizationStatus: 'IN_PREP',
+      checkedStandardIds: [],
+      writtenPlanNotes: '',
+    },
   };
 }
 
@@ -1309,6 +1334,11 @@ async function initFirebase() {
                 midwayClassrooms: Array.isArray(parsed.midwayClassrooms) ? parsed.midwayClassrooms : [],
                 campfireProgram: Array.isArray(parsed.campfireProgram) ? parsed.campfireProgram : [],
                 conservationLogs: Array.isArray(parsed.conservationLogs) ? parsed.conservationLogs : [],
+                dayCampWeekPlan: { ...def.dayCampWeekPlan, ...(parsed.dayCampWeekPlan || {}), days: Array.isArray(parsed.dayCampWeekPlan?.days) ? parsed.dayCampWeekPlan.days : def.dayCampWeekPlan.days },
+                dayCampParityLogs: Array.isArray(parsed.dayCampParityLogs) ? parsed.dayCampParityLogs : [],
+                hydrationBellConfig: { ...def.hydrationBellConfig, ...(parsed.hydrationBellConfig || {}) },
+                campSupplyRations: Array.isArray(parsed.campSupplyRations) ? parsed.campSupplyRations : [],
+                ncapReadiness: { ...def.ncapReadiness, ...(parsed.ncapReadiness || {}), checkedStandardIds: Array.isArray(parsed.ncapReadiness?.checkedStandardIds) ? parsed.ncapReadiness.checkedStandardIds : [] },
                 klondikeDerby: { ...def.klondikeDerby, ...(parsed.klondikeDerby || {}) },
                 cubSpringDerby: { ...def.cubSpringDerby, ...(parsed.cubSpringDerby || {}) },
                 unitBoardSubmissions: Array.isArray(parsed.unitBoardSubmissions) ? parsed.unitBoardSubmissions : [],
@@ -2706,16 +2736,27 @@ function render() {
       const rotSlots = generateStationRotationGrid(appState.rotationConfig);
       const curP = Number(appState.rotationConfig?.activePeriodNumber) || 1;
       const curSlot = rotSlots.find((s) => s.periodNumber === curP) || rotSlots[0] || null;
+      const week = appState.dayCampWeekPlan || V700.buildDefaultWebDayCampWeekPlan();
+      const dayPlan = V700.getWebCampDayPlan(week, week.activeDayCode);
+      const hydCfg = appState.hydrationBellConfig || {};
+      const hydEval = V700.evaluateWebHeatIndexHydrationTier(hydCfg.observedTempF ?? 82, hydCfg.observedHumidityPct ?? 55);
+      const parity = V700.evaluateWebDailyDenParity(appState.dayCampParityLogs || [], week.activeDayCode);
       tvTitle = curSlot
-        ? `🔔 Active Station Rotation • Period ${curSlot.periodNumber} (${escapeHtml(curSlot.startClock)} – ${escapeHtml(curSlot.endClock)})`
-        : '🔔 District Station Rotation Matrix';
-      rowsHtml = curSlot && Array.isArray(curSlot.assignments) && curSlot.assignments.length
+        ? `🔔 ${escapeHtml(V700.labelWebCampWeekday(week.activeDayCode, true))} Rotation • Period ${curSlot.periodNumber} (${escapeHtml(curSlot.startClock)} – ${escapeHtml(curSlot.endClock)})`
+        : '🔔 District & Day Camp Station Rotation Matrix';
+      const campBanner = `
+        <div class="tv-row" style="border:2px solid var(--copper);">
+          <span>💧 ${escapeHtml(hydEval.badge)} (HI ${hydEval.heatIndexF}°F • ${hydCfg.intervalMinutes ?? 30}m Water Bell • ${hydCfg.bellsLoggedToday || 0} Rang)</span>
+          <span style="color:var(--emerald);">${dayPlan.dailyTheme ? `Theme: ${escapeHtml(dayPlan.dailyTheme)} • ` : ''}${escapeHtml(parity.statusBadge)}</span>
+        </div>`;
+      const assignRows = curSlot && Array.isArray(curSlot.assignments) && curSlot.assignments.length
         ? curSlot.assignments.map((a) => `
             <div class="tv-row">
               <span><strong>${escapeHtml(a.group)}</strong></span>
               <span style="color:var(--emerald);">→ ${escapeHtml(a.station)}</span>
             </div>`).join('')
         : `<div class="tv-row"><span>Open Station Rotation Active</span><span>${appState.rotationConfig?.blockMinutes || 25}m Blocks</span></div>`;
+      rowsHtml = campBanner + assignRows;
     } else if (gymTvMode === 'RUN_OF_SHOW') {
       const tvAct =
         (appState.activities || []).find((a) => a.id === appState.publicEventBoard?.focusedActivityId) ||
@@ -5684,6 +5725,266 @@ function render() {
     );
   };
 
+  // =========================================================================
+  // v18.3.0 — 5-DAY DISTRICT DAY CAMP DIRECTOR & SHORT-TERM CAMP (NCAP) DRAWERS
+  // =========================================================================
+  const renderFiveDayCampPlanAndCrierDrawerHtml = (drawerId) => {
+    const week = appState.dayCampWeekPlan || V700.buildDefaultWebDayCampWeekPlan();
+    const activeCode = String(week.activeDayCode || 'MON').toUpperCase();
+    const dayPlan = V700.getWebCampDayPlan(week, activeCode);
+    const body = `
+      <div class="row-between" style="flex-wrap:wrap;gap:8px;">
+        <div class="muted">Extend station rotations across a 5-day (Mon–Fri) camp week with per-day themes, 2-deep Den Walkers, Trading Post windows, lunch shifts, range relays &amp; a printable <strong>1-Page Daily &ldquo;Camp Crier&rdquo; Staff Morning Briefing PDF</strong>.</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="emerald" id="v1830PrintCampCrierBtn" data-v1830-drawer="${escapeHtml(drawerId)}">📰 Print 1-Page Camp Crier PDF</button>
+          <button type="button" id="v1830Print5DayMatrixBtn" data-v1830-drawer="${escapeHtml(drawerId)}">🗓️ Print 5-Day Master Matrix PDF</button>
+        </div>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        ${V700.WEB_CAMP_WEEKDAYS.map(([code, shortLbl]) => {
+          const dp = V700.getWebCampDayPlan(week, code);
+          return `<button type="button" class="${activeCode === code ? 'primary' : ''}" data-v1830-camp-day="${escapeHtml(code)}" data-v1830-drawer="${escapeHtml(drawerId)}">${escapeHtml(shortLbl)}${dp.dailyTheme ? ' ✓' : ''}</button>`;
+        }).join('')}
+      </div>
+      <div class="subtile" style="display:grid;gap:8px;">
+        <div style="display:grid;grid-template-columns:1fr 1.2fr;gap:8px;">
+          <input id="v1830CampTitleInput" aria-label="Camp Program Title" value="${escapeHtml(week.campTitle || 'Frontier District Day Camp')}" placeholder="Camp Program Title" />
+          <input id="v1830CampThemeInput" aria-label="Daily Theme" value="${escapeHtml(dayPlan.dailyTheme || '')}" placeholder="${escapeHtml(V700.labelWebCampWeekday(activeCode, true))} Daily Theme (e.g. Archery &amp; Rocket Pioneers)" />
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr 1.3fr;gap:8px;">
+          <input id="v1830CampTradingInput" aria-label="Trading Post Window" value="${escapeHtml(dayPlan.tradingPostWindow)}" placeholder="Trading Post Window" />
+          <input id="v1830CampLunchInput" aria-label="Lunch Shifts Plan" value="${escapeHtml(dayPlan.lunchShiftPlan)}" placeholder="Lunch Shifts" />
+          <input id="v1830CampRangeInput" aria-label="Range Relays Focus" value="${escapeHtml(dayPlan.rangeRelayFocus)}" placeholder="Range Relays Focus" />
+        </div>
+        <div style="display:grid;grid-template-columns:1fr auto;gap:8px;">
+          <input id="v1830CampNotesInput" aria-label="Morning Staff Circle Notes" value="${escapeHtml(dayPlan.specialNotes || '')}" placeholder="Morning Staff Circle / Special Notes (Zero Youth PII)..." />
+          <button type="button" class="primary" id="v1830SaveDayPlanBtn" data-v1830-drawer="${escapeHtml(drawerId)}">💾 Save ${escapeHtml(V700.labelWebCampWeekday(activeCode))} Plan</button>
+        </div>
+      </div>
+      <div class="subtile" style="display:grid;gap:8px;">
+        <strong>2-Deep Adult Den Walkers for ${escapeHtml(V700.labelWebCampWeekday(activeCode, true))} (Zero Youth PII)</strong>
+        <div style="display:grid;grid-template-columns:1.1fr 0.6fr 1fr 1fr auto auto;gap:8px;align-items:center;">
+          <input id="v1830DwGroupInput" aria-label="Den Group Label" placeholder="Den Group (e.g. Den 1 Wolves • Pack 412)" />
+          <input id="v1830DwColorInput" aria-label="Color Band" value="Gold" placeholder="Band Color" />
+          <input id="v1830DwAdult1Input" aria-label="Lead Adult Den Walker" placeholder="Lead Adult Den Walker" />
+          <input id="v1830DwAdult2Input" aria-label="2nd Adult Partner" placeholder="2nd Adult Partner" />
+          <label class="muted" style="display:inline-flex;align-items:center;gap:4px;font-size:12px;">
+            <input type="checkbox" id="v1830DwYptChk" checked /> YPT ✓
+          </label>
+          <button type="button" class="primary" id="v1830AddDenWalkerBtn" data-v1830-drawer="${escapeHtml(drawerId)}">+ Den Walker</button>
+        </div>
+        ${dayPlan.denWalkerAssignments.length ? `
+          <div style="display:grid;gap:6px;">
+            ${dayPlan.denWalkerAssignments.map((w) => `
+              <div class="row-between">
+                <span><strong>${escapeHtml(w.denGroupLabel)}</strong> [${escapeHtml(w.colorBand || 'Gold')}] — ${escapeHtml(w.walkerAdultName)}${w.twoDeepPartnerName ? ` + ${escapeHtml(w.twoDeepPartnerName)}` : ''} (${w.yptVerified !== false ? 'YPT ✓' : 'Verify YPT'})</span>
+                <button type="button" data-v1830-del-walker="${escapeHtml(w.id)}" data-v1830-drawer="${escapeHtml(drawerId)}">✕</button>
+              </div>
+            `).join('')}
+          </div>
+        ` : `<div class="muted">No Den Walkers assigned for ${escapeHtml(V700.labelWebCampWeekday(activeCode, true))} yet.</div>`}
+      </div>
+    `;
+    return drawerHtml(
+      drawerId,
+      '📰 5-Day (Mon–Fri) Master Den-Walker Matrix &amp; 1-Page Camp Crier PDF',
+      `<span class="pill good">${escapeHtml(V700.labelWebCampWeekday(activeCode))} • ${dayPlan.denWalkerAssignments.length} Den(s)</span>`,
+      body
+    );
+  };
+
+  const renderDailyDenParityDrawerHtml = (drawerId) => {
+    const activeCode = String(appState.dayCampWeekPlan?.activeDayCode || 'MON').toUpperCase();
+    const parity = V700.evaluateWebDailyDenParity(appState.dayCampParityLogs || [], activeCode);
+    const body = `
+      <div class="row-between" style="flex-wrap:wrap;gap:8px;">
+        <div class="muted">Verifies aggregate Morning Check-In == Early-Release Sign-Out + Afternoon Dismissal per Den/Pack group (Strictly Zero Youth PII).</div>
+        <button type="button" id="v1830PrintParityBtn" data-v1830-drawer="${escapeHtml(drawerId)}">🖨️ Print Den Parity Audit PDF</button>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        ${V700.WEB_CAMP_WEEKDAYS.map(([code, shortLbl]) => `<button type="button" class="${activeCode === code ? 'primary' : ''}" data-v1830-camp-day="${escapeHtml(code)}" data-v1830-drawer="${escapeHtml(drawerId)}">${escapeHtml(shortLbl)}</button>`).join('')}
+      </div>
+      <div class="subtile" style="display:grid;gap:8px;">
+        <div style="display:grid;grid-template-columns:1.4fr repeat(4,0.65fr);gap:8px;align-items:end;">
+          <label class="muted" style="font-size:11.5px;">Den / Pack Group<input id="v1830ParDenInput" placeholder="e.g. Den 2 Bears • Pack 412" /></label>
+          <label class="muted" style="font-size:11.5px;">AM Youth<input id="v1830ParAmY" type="number" min="0" value="12" /></label>
+          <label class="muted" style="font-size:11.5px;">AM Adults<input id="v1830ParAmA" type="number" min="0" value="2" /></label>
+          <label class="muted" style="font-size:11.5px;">Early Out<input id="v1830ParEarlyY" type="number" min="0" value="0" /></label>
+          <label class="muted" style="font-size:11.5px;">PM Out<input id="v1830ParPmY" type="number" min="0" value="12" /></label>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr auto;gap:8px;">
+          <input id="v1830ParNoteInput" aria-label="Health Officer Early-Release Timestamp Note" placeholder="Early-Release Timestamp Note (No youth names — e.g. 1:30 PM Parent Handoff @ HQ)" />
+          <button type="button" class="primary" id="v1830AddParityBtn" data-v1830-drawer="${escapeHtml(drawerId)}">+ Save Den Parity</button>
+        </div>
+      </div>
+      ${parity.records.length ? `
+        <div style="display:grid;gap:6px;">
+          ${parity.records.map((r) => `
+            <div class="subtile row-between" style="flex-wrap:wrap;gap:8px;">
+              <div>
+                <strong>${escapeHtml(r.denOrPackLabel)}</strong> — AM: ${r.morningYouthCount}Y/${r.morningAdultCount}A • Early Out: ${r.earlyReleaseYouthCount}Y • PM Dismissed: ${r.afternoonDismissedYouthCount}/${r.expectedAfternoonYouth}Y
+                ${r.earlyReleaseLogNote ? `<div class="muted">Health Lodge Note: ${escapeHtml(r.earlyReleaseLogNote)}</div>` : ''}
+              </div>
+              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                <span class="pill ${r.isParityMatched ? 'good' : 'urgent'}">${r.isParityMatched ? `Matched (${r.expectedAfternoonYouth}Y ✓)` : `Diff ${r.youthVariance >= 0 ? `+${r.youthVariance}` : r.youthVariance}`}</span>
+                ${!r.isParityMatched ? `<button type="button" class="emerald" data-v1830-par-match="${escapeHtml(r.id)}" data-v1830-drawer="${escapeHtml(drawerId)}">✓ Match PM (${r.expectedAfternoonYouth}Y)</button>` : ''}
+                <button type="button" data-v1830-par-del="${escapeHtml(r.id)}" data-v1830-drawer="${escapeHtml(drawerId)}">✕</button>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      ` : `<div class="muted">No Den/Pack headcount parity rows logged for ${escapeHtml(V700.labelWebCampWeekday(activeCode, true))} yet.</div>`}
+    `;
+    return drawerHtml(
+      drawerId,
+      '✅ Zero-PII Daily Den Headcount Parity &amp; Health-Officer Release Audit',
+      `<span class="pill ${parity.pillCls}">${escapeHtml(parity.statusBadge)}</span>`,
+      body
+    );
+  };
+
+  const renderHeatIndexHydrationBellDrawerHtml = (drawerId) => {
+    const cfg = appState.hydrationBellConfig || {};
+    const evalHi = V700.evaluateWebHeatIndexHydrationTier(cfg.observedTempF ?? 82, cfg.observedHumidityPct ?? 55);
+    const timerActive = Boolean(window.__fahHydrationTimerId);
+    const remSec = Number(window.__fahHydrationRemSec) || ((cfg.intervalMinutes || 30) * 60);
+    const body = `
+      <div class="subtile">
+        <div class="row-between" style="flex-wrap:wrap;gap:6px;">
+          <strong>${escapeHtml(evalHi.badge)} • Heat Index ${evalHi.heatIndexF}°F</strong>
+          <span class="pill ${evalHi.pillCls}">Every ${cfg.intervalMinutes || 30}m • ${cfg.bellsLoggedToday || 0} Bell(s) Today</span>
+        </div>
+        <div class="muted" style="margin-top:4px;">${escapeHtml(evalHi.gtssDirective)}</div>
+        ${cfg.lastBellRangAtLabel ? `<div class="muted" style="margin-top:3px;">Last Hydration Bell Rang @ <strong>${escapeHtml(cfg.lastBellRangAtLabel)}</strong></div>` : ''}
+      </div>
+      <div style="display:grid;grid-template-columns:0.65fr 0.65fr 1.6fr auto;gap:8px;align-items:end;">
+        <label class="muted" style="font-size:11.5px;">Temp °F<input id="v1830HiTempInput" type="number" min="-10" max="125" value="${cfg.observedTempF ?? 82}" /></label>
+        <label class="muted" style="font-size:11.5px;">Humidity %<input id="v1830HiHumInput" type="number" min="5" max="100" value="${cfg.observedHumidityPct ?? 55}" /></label>
+        <label class="muted" style="font-size:11.5px;">Water &amp; Shade Stations<input id="v1830HiStationsInput" value="${escapeHtml(cfg.waterStationsNote || '5-Gal Igloos @ HQ Canopy, Archery Pavilion & Craft Shelter')}" /></label>
+        <button type="button" class="primary" id="v1830ApplyHiBtn" data-v1830-drawer="${escapeHtml(drawerId)}">Apply HI</button>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="emerald" id="v1830RingHydrationNowBtn" data-v1830-drawer="${escapeHtml(drawerId)}">💧 Ring Hydration Bell + Web PA Now</button>
+        <button type="button" id="v1830ToggleHydrationTimerBtn" data-v1830-drawer="${escapeHtml(drawerId)}">${timerActive ? `⏸ Pause Timer (${V700.formatWebDurationMmSs(remSec)})` : `▶ Start ${cfg.intervalMinutes || 30}m Hydration Bell Timer`}</button>
+      </div>
+    `;
+    return drawerHtml(
+      drawerId,
+      '💧 Live Heat-Index Hydration Bell &amp; Mandatory Shade/Water-Break Timer',
+      `<span class="pill ${evalHi.pillCls}">HI ${evalHi.heatIndexF}°F • ${cfg.bellsLoggedToday || 0} Bells</span>`,
+      body
+    );
+  };
+
+  const renderFiveDaySupplyRationingDrawerHtml = (drawerId) => {
+    const activeCode = String(appState.dayCampWeekPlan?.activeDayCode || 'MON').toUpperCase();
+    const rows = V700.evaluateWebWeeklySupplyRations(appState.campSupplyRations || [], activeCode);
+    const overburnCnt = rows.filter((r) => r.isEarlyWeekOverburn).length;
+    const body = `
+      <div class="muted">Splits craft kits, range BBs, paper targets &amp; ice across Monday–Friday and recalculates remaining daily safe allowances so Thursday/Friday rotations never run short.</div>
+      <div style="display:grid;grid-template-columns:1.1fr 1.3fr 0.65fr 0.65fr auto;gap:8px;align-items:center;">
+        <select id="v1830RatCatSel" aria-label="Supply category">${V700.WEB_SUPPLY_RATION_CATEGORIES.map(([k, lbl]) => `<option value="${escapeHtml(k)}">${escapeHtml(lbl)}</option>`).join('')}</select>
+        <input id="v1830RatNameInput" aria-label="Consumable supply name" placeholder="Consumable (e.g. Copperhead BBs / Leathercraft Kits)" />
+        <input id="v1830RatQtyInput" type="number" min="1" value="100" aria-label="Total 5-day week stock" title="Total week stock" />
+        <input id="v1830RatUnitInput" aria-label="Unit of measure" value="kits" placeholder="Unit" />
+        <button type="button" class="primary" id="v1830AddRationBtn" data-v1830-drawer="${escapeHtml(drawerId)}">+ Add Stock</button>
+      </div>
+      ${rows.length ? `
+        <div style="display:grid;gap:8px;">
+          ${rows.map((r) => `
+            <div class="subtile" style="display:grid;gap:6px;">
+              <div class="row-between" style="flex-wrap:wrap;gap:6px;">
+                <div>
+                  <strong>${escapeHtml(r.item.itemName)}</strong>
+                  <span class="muted"> — Week Stock: ${r.item.totalWeekStock} ${escapeHtml(r.item.unitOfMeasure)} • Used: ${r.consumedTotal} • Remaining: <strong>${r.remainingStock}</strong> (Safe Future/Day: ${r.safeRemainingPerFutureDay})</span>
+                </div>
+                <div style="display:flex;gap:6px;align-items:center;">
+                  <span class="pill ${r.pillCls}">${escapeHtml(r.statusBadge)}</span>
+                  <button type="button" data-v1830-rat-del="${escapeHtml(r.item.id)}" data-v1830-drawer="${escapeHtml(drawerId)}">✕</button>
+                </div>
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:6px;">
+                ${V700.WEB_CAMP_WEEKDAYS.map(([dCode, shortLbl]) => {
+                  const used = Number((r.item.consumedByDay || {})[dCode]) || 0;
+                  return `<label class="muted" style="font-size:11.5px;">${escapeHtml(shortLbl)} (/${r.baseDailyAllowance})
+                    <input type="number" min="0" value="${used}" data-v1830-rat-use="${escapeHtml(r.item.id)}" data-v1830-day="${escapeHtml(dCode)}" data-v1830-drawer="${escapeHtml(drawerId)}" />
+                  </label>`;
+                }).join('')}
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      ` : `<div class="muted">No 5-day rationed consumables added yet.</div>`}
+    `;
+    return drawerHtml(
+      drawerId,
+      '🎨 5-Day Craft Kit, Range Ammo &amp; Program Supply Daily Rationing Tracker',
+      `<span class="pill ${overburnCnt ? 'warn' : rows.length ? 'good' : ''}">${rows.length} Rationed${overburnCnt ? ` • ${overburnCnt} Overburn` : ''}</span>`,
+      body
+    );
+  };
+
+  const renderNcapShortTermCampVaultDrawerHtml = (drawerId) => {
+    const cfg = appState.ncapReadiness || {};
+    const evalNcap = V700.evaluateWebNcapReadiness(cfg);
+    const checkedSet = new Set(cfg.checkedStandardIds || []);
+    const contacts = appState.leadershipContacts || [];
+    const coleEmail = contacts.find((c) => c.id === 'hmc-camping-support')?.email || '';
+    const andrewEmail = contacts.find((c) => c.id === 'hmc-ceo')?.email || '';
+    const toEmails = [coleEmail, andrewEmail].filter(Boolean).join(',');
+    const gmailUrl = V700.buildGmailComposeUrl({
+      to: toEmails,
+      subject: `[Frontier District] NCAP Short-Term & Day Camp Readiness Packet`,
+      body: V700.buildWebNcapCouncilEmailBody(appState),
+    });
+
+    const body = `
+      <div class="row-between" style="flex-wrap:wrap;gap:8px;">
+        <div class="muted">Tracks Scouting America <code>NCAP</code> Short-Term &amp; Day Camp standards (<code>STCA_5YR</code>, Camp Health Officer, Rangemasters, written EAP &amp; Council sign-off) for <strong>Cole Mitchell (ext. 1218)</strong> &amp; <strong>Andrew Nam (ext. 1225)</strong>.</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button type="button" data-v1830-ncap-print="${escapeHtml(drawerId)}">🖨️ Print NCAP Readiness PDF</button>
+          <a class="btn-link primary" href="${escapeHtml(gmailUrl)}" target="_blank" rel="noopener noreferrer">✉️ Gmail Packet (1218 / 1225)</a>
+        </div>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        ${V700.WEB_NCAP_AUTH_STATUSES.map(([code, lbl]) => `<button type="button" class="${(cfg.councilAuthorizationStatus || 'IN_PREP') === code ? 'primary' : ''}" data-v1830-ncap-status="${escapeHtml(code)}" data-v1830-drawer="${escapeHtml(drawerId)}">${escapeHtml(lbl)}</button>`).join('')}
+      </div>
+      <div class="subtile" style="display:grid;gap:8px;">
+        <div style="display:grid;grid-template-columns:1.2fr 0.8fr 0.8fr;gap:8px;">
+          <input data-v1830-ncap-stca="${escapeHtml(drawerId)}" aria-label="STCA or Camp Director Name" value="${escapeHtml(cfg.stcaLeadName || '')}" placeholder="STCA / Camp Director (SQ-403)" />
+          <input data-v1830-ncap-cert="${escapeHtml(drawerId)}" aria-label="STCA Certificate Number" value="${escapeHtml(cfg.stcaCertNumber || '')}" placeholder="STCA Cert #" />
+          <input data-v1830-ncap-exp="${escapeHtml(drawerId)}" aria-label="STCA Expiration Date" value="${escapeHtml(cfg.stcaExpiresDate || '')}" placeholder="Expires (YYYY-MM-DD)" />
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr 1.2fr;gap:8px;">
+          <input data-v1830-ncap-health="${escapeHtml(drawerId)}" aria-label="Camp Health Officer Name" value="${escapeHtml(cfg.campHealthOfficerName || '')}" placeholder="Camp Health Officer (HS-503)" />
+          <input data-v1830-ncap-hcred="${escapeHtml(drawerId)}" aria-label="Health Officer Credential" value="${escapeHtml(cfg.healthOfficerCredential || 'EMT / RN / Physician / WFA')}" placeholder="EMT / RN / WFA Credential" />
+          <input data-v1830-ncap-range="${escapeHtml(drawerId)}" aria-label="Shooting Sports Rangemasters Summary" value="${escapeHtml(cfg.rangeDirectorSummary || '')}" placeholder="Rangemasters &amp; 1:8 Ratio Summary (PS-214)" />
+        </div>
+        <div style="display:grid;grid-template-columns:1fr auto;gap:8px;">
+          <input data-v1830-ncap-notes="${escapeHtml(drawerId)}" aria-label="Written Camp Plan Notes" value="${escapeHtml(cfg.writtenPlanNotes || '')}" placeholder="Written Camp Plan &amp; Site Notes (Zero Youth PII)..." />
+          <button type="button" class="primary" data-v1830-ncap-save="${escapeHtml(drawerId)}">💾 Save NCAP Roster</button>
+        </div>
+      </div>
+      <div class="grid-2">
+        ${V700.WEB_NCAP_STANDARDS.map((st) => `
+          <label class="subtile" style="display:flex;gap:8px;align-items:flex-start;cursor:pointer;">
+            <input type="checkbox" data-v1830-ncap-chk="${escapeHtml(st.id)}" data-v1830-drawer="${escapeHtml(drawerId)}" ${checkedSet.has(st.id) ? 'checked' : ''} style="margin-top:3px;" />
+            <div>
+              <strong>${escapeHtml(st.code)} • ${escapeHtml(st.title)}</strong>
+              <div class="muted" style="font-size:11.5px;">${escapeHtml(st.detail)}</div>
+            </div>
+          </label>
+        `).join('')}
+      </div>
+    `;
+    return drawerHtml(
+      drawerId,
+      '🏕️ Scouting America NCAP Short-Term &amp; Day Camp Readiness Vault (ext. 1218 &amp; 1225)',
+      `<span class="pill ${evalNcap.pillCls}">${evalNcap.completedStandards}/${evalNcap.totalStandards} NCAP (${evalNcap.pctReady}%)</span>`,
+      body
+    );
+  };
+
 
   // =========================================================================
   // 1. CUB SCOUTS (PACKS) WORKSPACE
@@ -5930,6 +6231,7 @@ function render() {
       bsaStageHtml = `
         ${renderNwsWeatherDrawerHtml('SCOUTS_BSA', 'bsa-weather', bsaActs)}
         ${renderSafeAndRangeDrawerHtml('SCOUTS_BSA', 'bsa-w3-safe', bsaActs)}
+        ${renderNcapShortTermCampVaultDrawerHtml('bsa-ncap')}
         ${drawerHtml('bsa-scenarios', '📋 12 Sealed First Aid Medical Scenarios &amp; Moulage Vault', `<span class="pill">12 Scenarios</span>`, scenariosBody)}
         ${renderStationPlacardsDrawerHtml('bsa-placards', bsaActs, 'FIRST_AID')}
       `;
@@ -6047,6 +6349,8 @@ function render() {
     if (activeStage === 'PLAN') {
       campStageHtml = `
         ${drawerHtml('camp-plan-events', `📅 ${yr} Day Camp Schedule &amp; Supplemental Station Staffing`, `<span class="pill good">${filledRoles}/${neededRoles} Filled</span>`, campPlanBody)}
+        ${renderFiveDayCampPlanAndCrierDrawerHtml('camp-5day-plan')}
+        ${renderFiveDaySupplyRationingDrawerHtml('camp-rations')}
         ${renderLeaderGuideDrawerHtml('DAY_CAMP', 'camp-v13-guide', dayCampActs)}
         ${renderAdvancementDrawerHtml('DAY_CAMP', 'camp-v13-adv', dayCampActs)}
         ${drawerHtml('camp-hosp', '🧊 Camp Hospitality, 5-Gal Water Igloo &amp; Allergy Calculator', `<span class="pill good">${hospPlan.waterGallons} gal • $${hospPlan.estimatedCostUsd.toFixed(2)}</span>`, hospDrawerBody)}
@@ -6055,12 +6359,15 @@ function render() {
     } else if (activeStage === 'SAFETY') {
       campStageHtml = `
         ${renderNwsWeatherDrawerHtml('DAY_CAMP', 'camp-weather', dayCampActs)}
+        ${renderNcapShortTermCampVaultDrawerHtml('camp-ncap')}
         ${renderSafeAndRangeDrawerHtml('DAY_CAMP', 'camp-w3-safe', dayCampActs)}
         ${drawerHtml('camp-rotation', '🔔 Day Camp Den Bell Rotation Schedule', `<span class="pill">Period ${appState.rotationConfig?.activePeriodNumber || 1}</span>`, renderRotationBodyHtml())}
         ${renderStationPlacardsDrawerHtml('camp-placards', dayCampActs, 'ROTATIONS')}
       `;
     } else if (activeStage === 'LIVE') {
       campStageHtml = `
+        ${renderHeatIndexHydrationBellDrawerHtml('camp-hydration-bell')}
+        ${renderDailyDenParityDrawerHtml('camp-den-parity')}
         ${renderOrienteeringGridDrawerHtml('camp-w4-ort', dayCampActs)}
         ${renderCustomCompDrawerHtml('DAY_CAMP', 'camp-custom-comp')}
         ${renderMeshSyncDrawerHtml('camp-w4-mesh', dayCampActs)}
@@ -7173,8 +7480,9 @@ function render() {
       `;
     } else if (curStage === 'SAFETY') {
       stageHtml = `
-        <div class="org-section-label">2. Safety &amp; Setup — Council SAFE &amp; Range Ratios, Zero-PII Health Log &amp; Station QR Placards</div>
+        <div class="org-section-label">2. Safety &amp; Setup — Council SAFE &amp; Range Ratios, NCAP Short-Term Camp Vault, Zero-PII Health Log &amp; Station QR Placards</div>
         ${renderSafeAndRangeDrawerHtml('HAWK_MOUNTAIN_COUNCIL', 'hmc-w3-safe', yrActs)}
+        ${renderNcapShortTermCampVaultDrawerHtml('hmc-ncap')}
         ${drawerHtml('hmc-safety', '🩺 Zero-PII Council Event Health Officer &amp; Near-Miss Log (ext. 1233)', `<span class="pill">${incidents.length} Cases</span>`, safetyBody)}
         ${renderStationPlacardsDrawerHtml('hmc-placards', yrActs, 'ROTATIONS')}
       `;
@@ -7305,7 +7613,7 @@ function render() {
     const dlFahBtn = document.getElementById('downloadFahBackupBtn');
     if (dlFahBtn) {
       dlFahBtn.onclick = () => {
-        const json = V700.encodeWebFahBackupBundle(appState, '18.2.0');
+        const json = V700.encodeWebFahBackupBundle(appState, '18.3.0');
         const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
@@ -7328,7 +7636,7 @@ function render() {
           onConfirm: async () => {
             setSheetsBackupNotice('Uploading .fahbackup snapshot to Google Drive...');
             try {
-              const bundle = V700.encodeWebFahBackupBundle(appState, '18.2.0');
+              const bundle = V700.encodeWebFahBackupBundle(appState, '18.3.0');
               const uploaded = await V700.uploadFahBackupToGoogleDrive(mapsServerConfig?.googleClientId || '', fileName, bundle);
               setSheetsBackupNotice(
                 uploaded?.webViewLink
@@ -11978,6 +12286,342 @@ function render() {
     btn.onclick = () => {
       const html = V700.buildWebConservationCertificatesPrintHtml(appState);
       openPrintWindow(html, 'Allow popups to print Unit Conservation & Good-Turn Service Certificates PDF.');
+    };
+  });
+
+  // =========================================================================
+  // v18.3.0 — 5-DAY DISTRICT DAY CAMP DIRECTOR & SHORT-TERM CAMP (NCAP) HANDLERS
+  // =========================================================================
+  document.querySelectorAll('[data-v1830-camp-day]').forEach((btn) => {
+    btn.onclick = () => {
+      const code = btn.getAttribute('data-v1830-camp-day') || 'MON';
+      keepOnlyDrawerOpen(btn.getAttribute('data-v1830-drawer') || 'camp-5day-plan');
+      ensureSignedInAndSave((st) => {
+        st.dayCampWeekPlan = { ...(st.dayCampWeekPlan || V700.buildDefaultWebDayCampWeekPlan()), activeDayCode: code };
+      });
+    };
+  });
+
+  onId('v1830SaveDayPlanBtn', () => {
+    const campTitle = document.getElementById('v1830CampTitleInput')?.value.trim() || 'Frontier District Day Camp';
+    const dailyTheme = document.getElementById('v1830CampThemeInput')?.value.trim() || '';
+    const tradingPostWindow = document.getElementById('v1830CampTradingInput')?.value.trim() || '11:30 AM – 12:30 PM';
+    const lunchShiftPlan = document.getElementById('v1830CampLunchInput')?.value.trim() || 'Shift A 11:45 AM • Shift B 12:15 PM';
+    const rangeRelayFocus = document.getElementById('v1830CampRangeInput')?.value.trim() || 'Archery Bays 1–4 • BB Bays 1–4 • Slingshot';
+    const specialNotes = V700.scrubWebZeroPiiText(document.getElementById('v1830CampNotesInput')?.value || '');
+    keepOnlyDrawerOpen('camp-5day-plan');
+    let dayLbl = 'Monday';
+    ensureSignedInAndSave((st) => {
+      const base = st.dayCampWeekPlan || V700.buildDefaultWebDayCampWeekPlan();
+      const code = base.activeDayCode || 'MON';
+      dayLbl = V700.labelWebCampWeekday(code, true);
+      const curDay = V700.getWebCampDayPlan(base, code);
+      st.dayCampWeekPlan = V700.upsertWebDayCampDailyPlan(
+        { ...base, campTitle },
+        { ...curDay, dailyTheme, tradingPostWindow, lunchShiftPlan, rangeRelayFocus, specialNotes }
+      );
+    });
+    showBanner(`Saved ${dayLbl} Day Camp Plan ✓`);
+  });
+
+  onId('v1830AddDenWalkerBtn', () => {
+    const denGroupLabel = V700.scrubWebZeroPiiText(document.getElementById('v1830DwGroupInput')?.value || '');
+    const colorBand = document.getElementById('v1830DwColorInput')?.value.trim() || 'Gold';
+    const walkerAdultName = document.getElementById('v1830DwAdult1Input')?.value.trim() || '';
+    const twoDeepPartnerName = document.getElementById('v1830DwAdult2Input')?.value.trim() || '';
+    const yptVerified = document.getElementById('v1830DwYptChk')?.checked !== false;
+    if (!denGroupLabel || !walkerAdultName) {
+      showBanner('Enter Den Group and Lead Adult Den Walker (Zero Youth PII).', true);
+      return;
+    }
+    keepOnlyDrawerOpen('camp-5day-plan');
+    ensureSignedInAndSave((st) => {
+      const base = st.dayCampWeekPlan || V700.buildDefaultWebDayCampWeekPlan();
+      const code = base.activeDayCode || 'MON';
+      const curDay = V700.getWebCampDayPlan(base, code);
+      st.dayCampWeekPlan = V700.upsertWebDayCampDailyPlan(base, {
+        ...curDay,
+        denWalkerAssignments: [
+          ...curDay.denWalkerAssignments,
+          {
+            id: `dw-${Date.now()}`,
+            denGroupLabel,
+            walkerAdultName,
+            twoDeepPartnerName,
+            yptVerified,
+            colorBand,
+          },
+        ],
+      });
+    });
+    showBanner(`Assigned 2-Deep Den Walker for ${denGroupLabel} ✓`);
+  });
+
+  document.querySelectorAll('[data-v1830-del-walker]').forEach((btn) => {
+    btn.onclick = () => {
+      const id = btn.getAttribute('data-v1830-del-walker') || '';
+      keepOnlyDrawerOpen(btn.getAttribute('data-v1830-drawer') || 'camp-5day-plan');
+      ensureSignedInAndSave((st) => {
+        const base = st.dayCampWeekPlan || V700.buildDefaultWebDayCampWeekPlan();
+        const code = base.activeDayCode || 'MON';
+        const curDay = V700.getWebCampDayPlan(base, code);
+        st.dayCampWeekPlan = V700.upsertWebDayCampDailyPlan(base, {
+          ...curDay,
+          denWalkerAssignments: curDay.denWalkerAssignments.filter((w) => w.id !== id),
+        });
+      });
+    };
+  });
+
+  onId('v1830PrintCampCrierBtn', () => {
+    const html = V700.buildWebDailyCampCrierBriefingPrintHtml(
+      appState,
+      generateStationRotationGrid(appState.rotationConfig)
+    );
+    openPrintWindow(html, 'Allow popups to print the 1-Page Daily Camp Crier Staff Morning Briefing PDF.');
+  });
+
+  onId('v1830Print5DayMatrixBtn', () => {
+    const html = V700.buildWeb5DayMasterCampMatrixPrintHtml(
+      appState,
+      generateStationRotationGrid(appState.rotationConfig)
+    );
+    openPrintWindow(html, 'Allow popups to print the 5-Day Master Den-Walker & Theme Matrix PDF.');
+  });
+
+  onId('v1830AddParityBtn', () => {
+    const denOrPackLabel = V700.scrubWebZeroPiiText(document.getElementById('v1830ParDenInput')?.value || '');
+    if (!denOrPackLabel) {
+      showBanner('Enter a Den or Pack group label (Zero Youth PII).', true);
+      return;
+    }
+    const morningYouthCount = Math.max(0, Math.round(Number(document.getElementById('v1830ParAmY')?.value) || 0));
+    const morningAdultCount = Math.max(0, Math.round(Number(document.getElementById('v1830ParAmA')?.value) || 0));
+    const earlyReleaseYouthCount = Math.max(0, Math.round(Number(document.getElementById('v1830ParEarlyY')?.value) || 0));
+    const afternoonDismissedYouthCount = Math.max(0, Math.round(Number(document.getElementById('v1830ParPmY')?.value) || 0));
+    const earlyReleaseLogNote = V700.scrubWebZeroPiiText(document.getElementById('v1830ParNoteInput')?.value || '');
+    keepOnlyDrawerOpen('camp-den-parity');
+    ensureSignedInAndSave((st) => {
+      const code = String(st.dayCampWeekPlan?.activeDayCode || 'MON').toUpperCase();
+      st.dayCampParityLogs = (st.dayCampParityLogs || []).filter(
+        (x) => !(String(x.dayCode).toUpperCase() === code && String(x.denOrPackLabel).toLowerCase() === denOrPackLabel.toLowerCase())
+      );
+      st.dayCampParityLogs.unshift({
+        id: `par-${Date.now()}`,
+        dayCode: code,
+        denOrPackLabel,
+        morningYouthCount,
+        morningAdultCount,
+        earlyReleaseYouthCount,
+        earlyReleaseLogNote,
+        afternoonDismissedYouthCount,
+        afternoonAdultsPresent: morningAdultCount,
+        healthOfficerVerified: earlyReleaseYouthCount === 0 || Boolean(earlyReleaseLogNote),
+        updatedAtLabel: new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }),
+      });
+    });
+    showBanner(`Saved Den Headcount Parity for ${denOrPackLabel} ✓`);
+  });
+
+  document.querySelectorAll('[data-v1830-par-match]').forEach((btn) => {
+    btn.onclick = () => {
+      const id = btn.getAttribute('data-v1830-par-match') || '';
+      keepOnlyDrawerOpen(btn.getAttribute('data-v1830-drawer') || 'camp-den-parity');
+      ensureSignedInAndSave((st) => {
+        st.dayCampParityLogs = (st.dayCampParityLogs || []).map((r) => {
+          if (r.id !== id) return r;
+          const exp = Math.max(0, (Number(r.morningYouthCount) || 0) - (Number(r.earlyReleaseYouthCount) || 0));
+          return {
+            ...r,
+            afternoonDismissedYouthCount: exp,
+            updatedAtLabel: new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }),
+          };
+        });
+      });
+      showBanner('Afternoon dismissal headcount verified in parity ✓');
+    };
+  });
+
+  document.querySelectorAll('[data-v1830-par-del]').forEach((btn) => {
+    btn.onclick = () => {
+      const id = btn.getAttribute('data-v1830-par-del') || '';
+      keepOnlyDrawerOpen(btn.getAttribute('data-v1830-drawer') || 'camp-den-parity');
+      ensureSignedInAndSave((st) => {
+        st.dayCampParityLogs = (st.dayCampParityLogs || []).filter((r) => r.id !== id);
+      });
+    };
+  });
+
+  onId('v1830PrintParityBtn', () => {
+    const html = V700.buildWebDailyDenParityAuditPrintHtml(appState);
+    openPrintWindow(html, 'Allow popups to print the Daily Den Headcount Parity Audit PDF.');
+  });
+
+  const fireWebHydrationBellNow = () => {
+    V700.ringWebPeriodBellChime();
+    let speech = '';
+    ensureSignedInAndSave((st) => {
+      const nextCfg = V700.ringWebHydrationBellAndRecord(st.hydrationBellConfig || {});
+      st.hydrationBellConfig = nextCfg;
+      speech = V700.buildWebHydrationBellPaCallout(nextCfg);
+    });
+    if (speech) speakBrowserPa(speech);
+    showBanner('💧 Rang Mandatory Hydration & Shade-Break Bell + Web PA Callout ✓');
+  };
+
+  onId('v1830ApplyHiBtn', () => {
+    const observedTempF = Math.min(125, Math.max(-10, Math.round(Number(document.getElementById('v1830HiTempInput')?.value) || 82)));
+    const observedHumidityPct = Math.min(100, Math.max(5, Math.round(Number(document.getElementById('v1830HiHumInput')?.value) || 55)));
+    const waterStationsNote = document.getElementById('v1830HiStationsInput')?.value.trim() || '5-Gal Igloos @ HQ Canopy, Archery Pavilion & Craft Shelter';
+    const evalHi = V700.evaluateWebHeatIndexHydrationTier(observedTempF, observedHumidityPct);
+    window.__fahHydrationRemSec = evalHi.recommendedIntervalMin * 60;
+    keepOnlyDrawerOpen('camp-hydration-bell');
+    ensureSignedInAndSave((st) => {
+      st.hydrationBellConfig = {
+        ...(st.hydrationBellConfig || {}),
+        observedTempF,
+        observedHumidityPct,
+        intervalMinutes: evalHi.recommendedIntervalMin,
+        shadeBreakMinutes: evalHi.mandatoryShadeMin,
+        waterStationsNote,
+      };
+    });
+    showBanner(`Heat Index ${evalHi.heatIndexF}°F (${evalHi.badge}) → ${evalHi.recommendedIntervalMin}m water-break bell ✓`);
+  });
+
+  onId('v1830RingHydrationNowBtn', () => {
+    keepOnlyDrawerOpen('camp-hydration-bell');
+    fireWebHydrationBellNow();
+  });
+
+  onId('v1830ToggleHydrationTimerBtn', () => {
+    keepOnlyDrawerOpen('camp-hydration-bell');
+    if (window.__fahHydrationTimerId) {
+      clearInterval(window.__fahHydrationTimerId);
+      window.__fahHydrationTimerId = null;
+      render();
+      return;
+    }
+    const intervalMin = Math.max(10, Number(appState.hydrationBellConfig?.intervalMinutes) || 30);
+    if (!window.__fahHydrationRemSec || window.__fahHydrationRemSec <= 0) {
+      window.__fahHydrationRemSec = intervalMin * 60;
+    }
+    window.__fahHydrationTimerId = setInterval(() => {
+      window.__fahHydrationRemSec = Math.max(0, (Number(window.__fahHydrationRemSec) || 1) - 1);
+      if (window.__fahHydrationRemSec <= 0) {
+        window.__fahHydrationRemSec = (Math.max(10, Number(appState.hydrationBellConfig?.intervalMinutes) || 30)) * 60;
+        fireWebHydrationBellNow();
+      } else {
+        const btn = document.getElementById('v1830ToggleHydrationTimerBtn');
+        if (btn) btn.textContent = `⏸ Pause Timer (${V700.formatWebDurationMmSs(window.__fahHydrationRemSec)})`;
+      }
+    }, 1000);
+    render();
+  });
+
+  onId('v1830AddRationBtn', () => {
+    const category = document.getElementById('v1830RatCatSel')?.value || 'CRAFT_KITS';
+    const itemName = document.getElementById('v1830RatNameInput')?.value.trim() || '';
+    const totalWeekStock = Math.max(1, Math.round(Number(document.getElementById('v1830RatQtyInput')?.value) || 100));
+    const unitOfMeasure = document.getElementById('v1830RatUnitInput')?.value.trim() || 'kits';
+    if (!itemName) {
+      showBanner('Enter a craft kit, range target, or program supply name.', true);
+      return;
+    }
+    keepOnlyDrawerOpen('camp-rations');
+    ensureSignedInAndSave((st) => {
+      st.campSupplyRations = Array.isArray(st.campSupplyRations) ? st.campSupplyRations : [];
+      st.campSupplyRations.unshift({
+        id: `rat-${Date.now()}`,
+        itemName,
+        category,
+        unitOfMeasure,
+        totalWeekStock,
+        activeDays: ['MON', 'TUE', 'WED', 'THU', 'FRI'],
+        consumedByDay: {},
+      });
+    });
+    showBanner(`Added "${itemName}" (${Math.max(1, Math.round(totalWeekStock / 5))} ${unitOfMeasure}/day Mon–Fri) ✓`);
+  });
+
+  document.querySelectorAll('[data-v1830-rat-use]').forEach((inp) => {
+    inp.onchange = () => {
+      const id = inp.getAttribute('data-v1830-rat-use') || '';
+      const dayCode = inp.getAttribute('data-v1830-day') || 'MON';
+      const used = Math.max(0, Math.round(Number(inp.value) || 0));
+      keepOnlyDrawerOpen(inp.getAttribute('data-v1830-drawer') || 'camp-rations');
+      ensureSignedInAndSave((st) => {
+        st.campSupplyRations = (st.campSupplyRations || []).map((it) =>
+          it.id === id ? V700.recordWebDailyRationUsage(it, dayCode, used) : it
+        );
+      });
+    };
+  });
+
+  document.querySelectorAll('[data-v1830-rat-del]').forEach((btn) => {
+    btn.onclick = () => {
+      const id = btn.getAttribute('data-v1830-rat-del') || '';
+      keepOnlyDrawerOpen(btn.getAttribute('data-v1830-drawer') || 'camp-rations');
+      ensureSignedInAndSave((st) => {
+        st.campSupplyRations = (st.campSupplyRations || []).filter((it) => it.id !== id);
+      });
+    };
+  });
+
+  document.querySelectorAll('[data-v1830-ncap-status]').forEach((btn) => {
+    btn.onclick = () => {
+      const status = btn.getAttribute('data-v1830-ncap-status') || 'IN_PREP';
+      keepOnlyDrawerOpen(btn.getAttribute('data-v1830-drawer') || 'camp-ncap');
+      ensureSignedInAndSave((st) => {
+        st.ncapReadiness = { ...(st.ncapReadiness || {}), councilAuthorizationStatus: status };
+      });
+    };
+  });
+
+  document.querySelectorAll('[data-v1830-ncap-save]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.getAttribute('data-v1830-ncap-save') || 'camp-ncap';
+      const stcaLeadName = document.querySelector(`[data-v1830-ncap-stca="${dId}"]`)?.value.trim() || '';
+      const stcaCertNumber = document.querySelector(`[data-v1830-ncap-cert="${dId}"]`)?.value.trim() || '';
+      const stcaExpiresDate = document.querySelector(`[data-v1830-ncap-exp="${dId}"]`)?.value.trim() || '';
+      const campHealthOfficerName = document.querySelector(`[data-v1830-ncap-health="${dId}"]`)?.value.trim() || '';
+      const healthOfficerCredential = document.querySelector(`[data-v1830-ncap-hcred="${dId}"]`)?.value.trim() || 'EMT / RN / Physician / WFA';
+      const rangeDirectorSummary = document.querySelector(`[data-v1830-ncap-range="${dId}"]`)?.value.trim() || '';
+      const writtenPlanNotes = V700.scrubWebZeroPiiText(document.querySelector(`[data-v1830-ncap-notes="${dId}"]`)?.value || '');
+      keepOnlyDrawerOpen(dId);
+      ensureSignedInAndSave((st) => {
+        st.ncapReadiness = {
+          ...(st.ncapReadiness || {}),
+          stcaLeadName,
+          stcaCertNumber,
+          stcaExpiresDate,
+          campHealthOfficerName,
+          healthOfficerCredential,
+          rangeDirectorSummary,
+          writtenPlanNotes,
+        };
+      });
+      showBanner('Saved NCAP Short-Term & Day Camp Readiness Vault ✓');
+    };
+  });
+
+  document.querySelectorAll('[data-v1830-ncap-chk]').forEach((cb) => {
+    cb.onchange = () => {
+      const stdId = cb.getAttribute('data-v1830-ncap-chk') || '';
+      keepOnlyDrawerOpen(cb.getAttribute('data-v1830-drawer') || 'camp-ncap');
+      ensureSignedInAndSave((st) => {
+        const cur = new Set(st.ncapReadiness?.checkedStandardIds || []);
+        if (cb.checked) cur.add(stdId);
+        else cur.delete(stdId);
+        st.ncapReadiness = { ...(st.ncapReadiness || {}), checkedStandardIds: [...cur] };
+      });
+    };
+  });
+
+  document.querySelectorAll('[data-v1830-ncap-print]').forEach((btn) => {
+    btn.onclick = () => {
+      const html = V700.buildWebNcapReadinessPacketPrintHtml(appState);
+      openPrintWindow(html, 'Allow popups to print the Scouting America NCAP Readiness Packet PDF.');
     };
   });
 }

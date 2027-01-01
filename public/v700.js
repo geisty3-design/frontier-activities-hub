@@ -7015,7 +7015,7 @@ export function exportWebSanitizedCrossDistrictTemplateJson(appState = {}, activ
   return JSON.stringify(
     {
       format: WEB_TEMPLATE_FORMAT_V18,
-      appVersion: '18.2.0',
+      appVersion: '18.3.0',
       exportedAtIso: new Date().toISOString(),
       originDistrict: 'Frontier District • Hawk Mountain Council',
       zeroWorkspaceDataVerified: true,
@@ -7156,7 +7156,7 @@ export function encodeWebHandoverCapsuleJson(
   return JSON.stringify(
     {
       format: WEB_HANDOVER_FORMAT_V18,
-      appVersion: '18.2.0',
+      appVersion: '18.3.0',
       exportedAtIso: new Date().toISOString(),
       preparedBy: appState.profile?.name || 'Chad D. Geist',
       incomingLeadName: String(incomingLeadName || 'Incoming Frontier Activities Lead').trim(),
@@ -8532,3 +8532,537 @@ export function buildWebConservationCertificatesPrintHtml(appState = {}) {
 
 
 
+
+// =========================================================================
+// v18.3.0 — 5-DAY DISTRICT DAY CAMP DIRECTOR & SHORT-TERM CAMP (NCAP) SUITE
+// 1. 5-Day (Mon-Fri) Master Den-Walker & Daily Theme Rotation Matrix
+// 2. Zero-PII Daily Den Headcount Parity & Health-Officer Release Audit
+// 3. Live Heat-Index Hydration Bell & Mandatory Shade/Water-Break Timer
+// 4. 5-Day Craft Kit, Range Ammo & Program Supply Daily Rationing Tracker
+// 5. Scouting America NCAP Short-Term Camp Readiness Vault (STCA_5YR • ext. 1218 & 1225)
+// 6. 1-Page Daily "Camp Crier" Staff Morning Briefing PDF
+// =========================================================================
+
+export const WEB_CAMP_WEEKDAYS = [
+  ['MON', 'Mon', 'Monday'],
+  ['TUE', 'Tue', 'Tuesday'],
+  ['WED', 'Wed', 'Wednesday'],
+  ['THU', 'Thu', 'Thursday'],
+  ['FRI', 'Fri', 'Friday'],
+];
+
+export function labelWebCampWeekday(code = 'MON', full = false) {
+  const row = WEB_CAMP_WEEKDAYS.find(([k]) => k === String(code || 'MON').toUpperCase()) || WEB_CAMP_WEEKDAYS[0];
+  return full ? row[2] : row[1];
+}
+
+export const WEB_SUPPLY_RATION_CATEGORIES = [
+  ['CRAFT_KITS', '🎨 Daily Craft Kits'],
+  ['RANGE_AMMO', '🏹 Range Targets & BBs'],
+  ['HYDRATION_ICE', '🧊 Hydration, Cups & Ice'],
+  ['PROGRAM_GEAR', '⛺ STEM & Program Stock'],
+];
+
+export const WEB_NCAP_AUTH_STATUSES = [
+  ['IN_PREP', '📝 In Preparation'],
+  ['SUBMITTED_EXT_1218_1225', '📤 Submitted to Cole (1218) & Andrew (1225)'],
+  ['COUNCIL_AUTHORIZED', '✅ Council NCAP Authorized ✓'],
+];
+
+export function labelWebNcapAuthStatus(code = 'IN_PREP') {
+  return (WEB_NCAP_AUTH_STATUSES.find(([k]) => k === code) || WEB_NCAP_AUTH_STATUSES[0])[1];
+}
+
+export const WEB_NCAP_STANDARDS = [
+  { id: 'ncap-ao805', code: 'AO-805', title: 'Council Short-Term / Day Camp Authorization Packet', detail: 'Written camp plan & dates submitted to Cole Mitchell (ext. 1218) & Andrew Nam (ext. 1225).' },
+  { id: 'ncap-sq403', code: 'SQ-403', title: '5-Year Short-Term Camp Administrator (STCA) / Camp Director', detail: 'Current Scouting America National Camping School STCA_5YR or Day Camp Director certification verified.' },
+  { id: 'ncap-hs503', code: 'HS-503', title: 'Qualified Camp Health Officer & Locked Medication Log', detail: 'On-site EMT / RN / Physician / WFA designated on Ch 3 Medical with locked med box & first-aid log.' },
+  { id: 'ncap-hs504', code: 'HS-504', title: 'Annual Health & Medical Record (Parts A & B) Screening', detail: 'Unit leader Part A/B binder verification & anonymous allergy/epipen count briefed to staff.' },
+  { id: 'ncap-ps214', code: 'PS-214', title: 'Shooting Sports Rangemaster Certs & 1:8 Firing-Line Ratio', detail: 'Current Archery / BB / Slingshot Rangemaster credentials & range SOPs posted at firing line.' },
+  { id: 'ncap-fa701', code: 'FA-701', title: 'Potable Water, Shade Shelters, Handwashing & Latrines', detail: '5-gal potable water igloos sanitized, cup supply stocked & 1:15 restroom/handwash ratio met.' },
+  { id: 'ncap-ao808', code: 'AO-808', title: 'Written Severe-Weather, Fire, Missing-Person & Active-Hazard EAP', detail: 'Laminated WGS84 GPS, 911 EMS Gate-Drop & hard-topped thunder pavilion plan posted at HQ.' },
+  { id: 'ncap-sy901', code: 'SY-901', title: 'Adult YPT / PA Clearances & Camp Wristband Visitor Gate', detail: '100% of adult staff/Den Walkers YPT-verified; single check-in canopy with visitor ID wristbands.' },
+  { id: 'ncap-tr601', code: 'TR-601', title: 'Parent Drop-Off / Pickup Cone Lane & Pedestrian Separation', detail: 'One-way vehicle loop coned off from Den assembly meadow with dedicated Parking Marshal (Ch 5).' },
+  { id: 'ncap-pg301', code: 'PG-301', title: 'Daily Morning/Afternoon Den Headcount Parity & Early-Release Sign-Out', detail: 'Aggregate morning check-in equals early-release + afternoon dismissal before any Den clears camp.' },
+];
+
+export function buildDefaultWebDayCampWeekPlan() {
+  return {
+    campTitle: 'Frontier District Day Camp',
+    activeDayCode: 'MON',
+    days: WEB_CAMP_WEEKDAYS.map(([code]) => ({
+      dayCode: code,
+      dailyTheme: '',
+      tradingPostWindow: '11:30 AM – 12:30 PM',
+      lunchShiftPlan: 'Shift A 11:45 AM • Shift B 12:15 PM',
+      rangeRelayFocus: 'Archery Bays 1–4 • BB Bays 1–4 • Slingshot',
+      specialNotes: '',
+      denWalkerAssignments: [],
+    })),
+  };
+}
+
+export function getWebCampDayPlan(week = {}, dayCode = 'MON') {
+  const code = String(dayCode || week?.activeDayCode || 'MON').toUpperCase();
+  const found = (Array.isArray(week?.days) ? week.days : []).find((d) => String(d?.dayCode || '').toUpperCase() === code);
+  return {
+    dayCode: code,
+    dailyTheme: found?.dailyTheme || '',
+    tradingPostWindow: found?.tradingPostWindow || '11:30 AM – 12:30 PM',
+    lunchShiftPlan: found?.lunchShiftPlan || 'Shift A 11:45 AM • Shift B 12:15 PM',
+    rangeRelayFocus: found?.rangeRelayFocus || 'Archery Bays 1–4 • BB Bays 1–4 • Slingshot',
+    specialNotes: found?.specialNotes || '',
+    denWalkerAssignments: Array.isArray(found?.denWalkerAssignments) ? found.denWalkerAssignments : [],
+  };
+}
+
+export function upsertWebDayCampDailyPlan(week = {}, updatedDay = {}) {
+  const base = { ...buildDefaultWebDayCampWeekPlan(), ...(week || {}) };
+  const targetCode = String(updatedDay.dayCode || base.activeDayCode || 'MON').toUpperCase();
+  return {
+    ...base,
+    days: WEB_CAMP_WEEKDAYS.map(([code]) =>
+      code === targetCode ? { ...getWebCampDayPlan(base, code), ...updatedDay, dayCode: code } : getWebCampDayPlan(base, code)
+    ),
+  };
+}
+
+export function evaluateWebDailyDenParity(allRecords = [], dayCode = 'MON') {
+  const code = String(dayCode || 'MON').toUpperCase();
+  const records = (Array.isArray(allRecords) ? allRecords : [])
+    .filter((r) => String(r?.dayCode || 'MON').toUpperCase() === code)
+    .map((r) => {
+      const amY = Math.max(0, Number(r.morningYouthCount) || 0);
+      const amA = Math.max(0, Number(r.morningAdultCount) || 0);
+      const erY = Math.max(0, Number(r.earlyReleaseYouthCount) || 0);
+      const pmY = Math.max(0, Number(r.afternoonDismissedYouthCount) || 0);
+      const expPm = Math.max(0, amY - erY);
+      const variance = pmY - expPm;
+      const isParityMatched = amY > 0 && pmY === expPm;
+      return {
+        ...r,
+        dayCode: code,
+        morningYouthCount: amY,
+        morningAdultCount: amA,
+        earlyReleaseYouthCount: erY,
+        afternoonDismissedYouthCount: pmY,
+        expectedAfternoonYouth: expPm,
+        youthVariance: variance,
+        isParityMatched,
+      };
+    });
+
+  const totalMorningYouth = records.reduce((s, r) => s + r.morningYouthCount, 0);
+  const totalEarlyReleasedYouth = records.reduce((s, r) => s + r.earlyReleaseYouthCount, 0);
+  const totalExpectedAfternoonYouth = records.reduce((s, r) => s + r.expectedAfternoonYouth, 0);
+  const totalAfternoonDismissedYouth = records.reduce((s, r) => s + r.afternoonDismissedYouthCount, 0);
+  const matchedDenCount = records.filter((r) => r.isParityMatched).length;
+  const pendingOrVarianceDenCount = records.length - matchedDenCount;
+  const allAccountedFor = records.length > 0 && pendingOrVarianceDenCount === 0 && totalMorningYouth > 0;
+
+  let statusBadge = `No ${labelWebCampWeekday(code)} Dens Logged`;
+  let pillCls = '';
+  if (allAccountedFor) {
+    statusBadge = `Morning == Afternoon Parity ✓ (${totalMorningYouth} Youth)`;
+    pillCls = 'good';
+  } else if (records.some((r) => r.afternoonDismissedYouthCount > 0 && !r.isParityMatched)) {
+    statusBadge = `⚠️ Parity Discrepancy (${matchedDenCount}/${records.length} Dens Matched)`;
+    pillCls = 'urgent';
+  } else if (records.length > 0) {
+    statusBadge = `In Session • ${matchedDenCount}/${records.length} Dens Dismissed`;
+    pillCls = 'warn';
+  }
+
+  return {
+    dayCode: code,
+    records,
+    totalMorningYouth,
+    totalEarlyReleasedYouth,
+    totalExpectedAfternoonYouth,
+    totalAfternoonDismissedYouth,
+    matchedDenCount,
+    pendingOrVarianceDenCount,
+    allAccountedFor,
+    statusBadge,
+    pillCls,
+  };
+}
+
+export function computeWebNoaaHeatIndexF(tempF = 82, humidityPct = 55) {
+  const t = Number(tempF) || 82;
+  const r = Math.min(100, Math.max(5, Number(humidityPct) || 55));
+  if (t < 80) return Math.round(t);
+  let hi =
+    -42.379 +
+    2.04901523 * t +
+    10.14333127 * r -
+    0.22475541 * t * r -
+    0.00683783 * t * t -
+    0.05481717 * r * r +
+    0.00122874 * t * t * r +
+    0.00085282 * t * r * r -
+    0.00000199 * t * t * r * r;
+  if (r < 13 && t >= 80 && t <= 112) {
+    hi -= ((13 - r) / 4) * Math.sqrt((17 - Math.abs(t - 95)) / 17);
+  } else if (r > 85 && t >= 80 && t <= 87) {
+    hi += ((r - 85) / 10) * ((87 - t) / 5);
+  }
+  return Math.max(Math.round(t), Math.round(hi));
+}
+
+export function evaluateWebHeatIndexHydrationTier(tempF = 82, humidityPct = 55) {
+  const heatIndexF = computeWebNoaaHeatIndexF(tempF, humidityPct);
+  if (heatIndexF >= 95) {
+    return {
+      heatIndexF,
+      tier: 'RED_95F',
+      badge: '🔴 95°F+ Red Heat Hold',
+      recommendedIntervalMin: 20,
+      mandatoryShadeMin: 15,
+      pillCls: 'urgent',
+      gtssDirective: `GTSS Red Heat Hold (${heatIndexF}°F HI): Suspend open-field strenuous exertion, move all Dens to shaded pavilions, enforce 20m water + 15m shade rests & Health Officer watch.`,
+    };
+  }
+  if (heatIndexF >= 90) {
+    return {
+      heatIndexF,
+      tier: 'AMBER_90F',
+      badge: '🟠 90°F+ Amber Heat Advisory',
+      recommendedIntervalMin: 30,
+      mandatoryShadeMin: 10,
+      pillCls: 'warn',
+      gtssDirective: `GTSS Amber Heat Advisory (${heatIndexF}°F HI): Ring mandatory 30-minute Hydration & 10-minute Shade-Break Bell; verify ice & 5-gal igloos at Ranges and HQ.`,
+    };
+  }
+  if (heatIndexF >= 80) {
+    return {
+      heatIndexF,
+      tier: 'CAUTION_80F',
+      badge: '🟡 80°F+ Caution Hydration',
+      recommendedIntervalMin: 30,
+      mandatoryShadeMin: 5,
+      pillCls: 'warn',
+      gtssDirective: `GTSS 80°F+ Caution Tier (${heatIndexF}°F HI): Ring 30-minute Water-Break Chime between station blocks; every camper drinks 8 oz at water igloos.`,
+    };
+  }
+  return {
+    heatIndexF,
+    tier: 'STANDARD',
+    badge: '🟢 Standard Hydration (<80°F)',
+    recommendedIntervalMin: 45,
+    mandatoryShadeMin: 5,
+    pillCls: 'good',
+    gtssDirective: `Standard Camp Hydration (${heatIndexF}°F HI): Normal station & range rotation; water refill checks every 45 minutes.`,
+  };
+}
+
+export function buildWebHydrationBellPaCallout(cfg = {}) {
+  const evalHi = evaluateWebHeatIndexHydrationTier(cfg.observedTempF ?? 82, cfg.observedHumidityPct ?? 55);
+  const shade = Math.max(5, Number(cfg.shadeBreakMinutes) || evalHi.mandatoryShadeMin);
+  const stations = cfg.waterStationsNote || '5-Gal Igloos at HQ Canopy, Archery Pavilion and Craft Shelter';
+  return `Attention Frontier Camp Staff and Den Walkers! Mandatory Hydration and Shade Break Bell. Current Heat Index is ${evalHi.heatIndexF} degrees. All Dens pause for ${shade} minutes in shade and refill water bottles at ${stations}.`;
+}
+
+export function ringWebHydrationBellAndRecord(cfg = {}, clockLabel = '') {
+  const nowLbl = clockLabel || new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  return {
+    observedTempF: Number(cfg.observedTempF ?? 82),
+    observedHumidityPct: Number(cfg.observedHumidityPct ?? 55),
+    intervalMinutes: Math.max(10, Number(cfg.intervalMinutes) || 30),
+    shadeBreakMinutes: Math.max(5, Number(cfg.shadeBreakMinutes) || 10),
+    autoChimeEnabled: Boolean(cfg.autoChimeEnabled),
+    waterStationsNote: cfg.waterStationsNote || '5-Gal Igloos @ HQ Canopy, Archery Pavilion & Craft Shelter',
+    lastBellRangAtLabel: nowLbl,
+    bellsLoggedToday: (Number(cfg.bellsLoggedToday) || 0) + 1,
+  };
+}
+
+export function evaluateWebWeeklySupplyRations(items = [], activeDayCode = 'MON') {
+  const orderedCodes = WEB_CAMP_WEEKDAYS.map(([k]) => k);
+  const dayIdx = Math.max(0, orderedCodes.indexOf(String(activeDayCode || 'MON').toUpperCase()));
+  return (Array.isArray(items) ? items : []).map((item) => {
+    const activeDays = Array.isArray(item.activeDays) && item.activeDays.length ? item.activeDays : orderedCodes;
+    const totalWeekStock = Math.max(0, Number(item.totalWeekStock) || 0);
+    const baseDailyAllowance = Math.max(1, Math.round(totalWeekStock / activeDays.length));
+    const consumedMap = item.consumedByDay || {};
+    const consumedTotal = Object.values(consumedMap).reduce((s, n) => s + Math.max(0, Number(n) || 0), 0);
+    const remainingStock = Math.max(0, totalWeekStock - consumedTotal);
+    const todayConsumed = Math.max(0, Number(consumedMap[orderedCodes[dayIdx]]) || 0);
+    const futureActiveDays = activeDays.filter((d) => orderedCodes.indexOf(d) > dayIdx).length;
+    const safeRemainingPerFutureDay = futureActiveDays > 0 ? Math.floor(remainingStock / futureActiveDays) : remainingStock;
+    const overburnAnyDay = Object.entries(consumedMap).some(
+      ([d, used]) => activeDays.includes(d) && Number(used) > Math.round(baseDailyAllowance * 1.1)
+    );
+    const lowLateWeek = futureActiveDays > 0 && safeRemainingPerFutureDay < Math.round(baseDailyAllowance * 0.75);
+    const isEarlyWeekOverburn = overburnAnyDay || lowLateWeek;
+
+    let statusBadge = `On Ration (${baseDailyAllowance} ${item.unitOfMeasure || 'kits'}/day ✓)`;
+    let pillCls = 'good';
+    if (remainingStock === 0 && futureActiveDays > 0) {
+      statusBadge = '🚨 Stock Depleted Early!';
+      pillCls = 'urgent';
+    } else if (isEarlyWeekOverburn) {
+      statusBadge = `⚠️ Overburn (Thu/Fri Safe: ${safeRemainingPerFutureDay}/${item.unitOfMeasure || 'kits'})`;
+      pillCls = 'warn';
+    }
+
+    return {
+      item,
+      baseDailyAllowance,
+      consumedTotal,
+      remainingStock,
+      todayConsumed,
+      safeRemainingPerFutureDay,
+      isEarlyWeekOverburn,
+      statusBadge,
+      pillCls,
+    };
+  });
+}
+
+export function recordWebDailyRationUsage(item = {}, dayCode = 'MON', usedCount = 0) {
+  const code = String(dayCode || 'MON').toUpperCase();
+  const nextConsumed = { ...(item.consumedByDay || {}), [code]: Math.max(0, Math.round(Number(usedCount) || 0)) };
+  return { ...item, consumedByDay: nextConsumed };
+}
+
+export function evaluateWebNcapReadiness(cfg = {}) {
+  const validIds = new Set(WEB_NCAP_STANDARDS.map((s) => s.id));
+  const checked = (Array.isArray(cfg?.checkedStandardIds) ? cfg.checkedStandardIds : []).filter((id) => validIds.has(id));
+  const completedStandards = new Set(checked).size;
+  const totalStandards = WEB_NCAP_STANDARDS.length;
+  const pctReady = Math.round((completedStandards * 100) / totalStandards);
+  const stcaValid = Boolean(String(cfg?.stcaLeadName || '').trim());
+  const healthOfficerAssigned = Boolean(String(cfg?.campHealthOfficerName || '').trim());
+  const isFullyReadyForCouncilSignOff = completedStandards === totalStandards && stcaValid && healthOfficerAssigned;
+
+  let statusHeadline = `${completedStandards}/${totalStandards} NCAP Standards Verified — Assign STCA & Health Officer`;
+  let pillCls = 'urgent';
+  if (cfg?.councilAuthorizationStatus === 'COUNCIL_AUTHORIZED' && isFullyReadyForCouncilSignOff) {
+    statusHeadline = 'NCAP Authorized & 10/10 Standards Verified ✓';
+    pillCls = 'good';
+  } else if (isFullyReadyForCouncilSignOff) {
+    statusHeadline = '10/10 NCAP Standards Ready — Submit to ext. 1218 & 1225 ✓';
+    pillCls = 'good';
+  } else if (completedStandards >= 6) {
+    statusHeadline = `${completedStandards}/${totalStandards} NCAP Standards Complete (${pctReady}%)`;
+    pillCls = 'warn';
+  }
+
+  return {
+    completedStandards,
+    totalStandards,
+    pctReady,
+    stcaValid,
+    healthOfficerAssigned,
+    isFullyReadyForCouncilSignOff,
+    statusHeadline,
+    pillCls,
+  };
+}
+
+export function buildWebNcapCouncilEmailBody(appState = {}) {
+  const cfg = appState.ncapReadiness || {};
+  const evalNcap = evaluateWebNcapReadiness(cfg);
+  const checkedSet = new Set(cfg.checkedStandardIds || []);
+  return [
+    'HAWK MOUNTAIN COUNCIL • SCOUTING AMERICA NCAP / DAY CAMP READINESS PACKET',
+    'To: Cole Mitchell (Camping Support, ext. 1218) & Andrew Nam (Outdoor Program, ext. 1225)',
+    'CC: Abby Rose Wertman (Frontier DE, ext. 1233) & Rudolph Clay Mayrhofer (Camping Chair)',
+    `From: ${appState.profile?.name || 'Chad D. Geist'} (${appState.profile?.roleTitle || 'District Activities Lead'})`,
+    '────────────────────────────────────────────────────────',
+    `Camp Program: ${appState.dayCampWeekPlan?.campTitle || 'Frontier District Day Camp'}`,
+    `Authorization Status: ${labelWebNcapAuthStatus(cfg.councilAuthorizationStatus)}`,
+    `STCA / Camp Director (SQ-403): ${cfg.stcaLeadName || 'Pending'} (Cert: ${cfg.stcaCertNumber || 'N/A'} • Exp: ${cfg.stcaExpiresDate || 'N/A'})`,
+    `Camp Health Officer (HS-503): ${cfg.campHealthOfficerName || 'Pending'} (${cfg.healthOfficerCredential || 'EMT / RN / WFA'})`,
+    `Shooting Sports / Range Lead (PS-214): ${cfg.rangeDirectorSummary || '1:8 Rangemaster Ratio Enforced'}`,
+    `Readiness Score: ${evalNcap.statusHeadline}`,
+    '',
+    ...WEB_NCAP_STANDARDS.map((st) => `${checkedSet.has(st.id) ? '[X]' : '[ ]'} ${st.code} — ${st.title}`),
+    ...(cfg.writtenPlanNotes ? ['', `WRITTEN PLAN & SITE NOTES:`, cfg.writtenPlanNotes] : []),
+  ].join('\n');
+}
+
+export function buildWeb5DayMasterCampMatrixPrintHtml(appState = {}, rotationSlots = []) {
+  const studio = appState.crestStudio || {};
+  const pal = resolveWebCrestPalette(studio.accentPalette);
+  const week = appState.dayCampWeekPlan || buildDefaultWebDayCampWeekPlan();
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"/><title>${escapeWave2Html(week.campTitle)} — 5-Day Master Matrix</title>
+  <style>
+    @page { size: letter landscape; margin: 0.35in; }
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: #fff; color: #0f172a; font-size: 11px; }
+    .grid5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-bottom: 10px; }
+    .col { border: 1.5px solid ${pal.accentHex}; border-radius: 10px; padding: 8px 10px; }
+    .col h3 { margin: 0 0 6px; font-size: 12.5px; color: ${pal.headerHex}; border-bottom: 1.5px solid ${pal.accentHex}; padding-bottom: 3px; }
+    .rot { border: 1.5px solid ${pal.accentHex}; border-radius: 10px; padding: 10px 12px; }
+  </style></head><body>
+    ${renderWebBrandedHeaderHtml(
+      studio,
+      `${week.campTitle || 'Frontier District Day Camp'} • 5-Day (Mon–Fri) Master Den-Walker & Theme Matrix`,
+      `Hawk Mountain Council • Frontier District • Zero Youth PII`,
+      studio.headerMotto
+    )}
+    <div class="grid5">
+      ${WEB_CAMP_WEEKDAYS.map(([code, , fullLbl]) => {
+        const d = getWebCampDayPlan(week, code);
+        return `<div class="col">
+          <h3>${escapeWave2Html(fullLbl)}</h3>
+          <div><strong>Theme:</strong> ${escapeWave2Html(d.dailyTheme || 'Standard Camp Day')}</div>
+          <div><strong>Trading Post:</strong> ${escapeWave2Html(d.tradingPostWindow)}</div>
+          <div><strong>Lunch:</strong> ${escapeWave2Html(d.lunchShiftPlan)}</div>
+          <div><strong>Ranges:</strong> ${escapeWave2Html(d.rangeRelayFocus)}</div>
+          <div style="margin-top:6px;font-weight:800;color:${pal.headerHex};">2-Deep Den Walkers:</div>
+          ${d.denWalkerAssignments.length
+            ? d.denWalkerAssignments.map((w) => `<div>• <strong>${escapeWave2Html(w.denGroupLabel)}</strong> [${escapeWave2Html(w.colorBand || 'Gold')}]: ${escapeWave2Html(w.walkerAdultName)}${w.twoDeepPartnerName ? ` + ${escapeWave2Html(w.twoDeepPartnerName)}` : ''} (${w.yptVerified !== false ? 'YPT ✓' : 'Verify YPT'})</div>`).join('')
+            : '<div style="color:#64748b;">• Assign Den Walkers in app</div>'}
+        </div>`;
+      }).join('')}
+    </div>
+    <div class="rot">
+      <div style="font-weight:900;color:${pal.headerHex};margin-bottom:4px;">DAILY STATION BELL ROTATION TIMETABLE (MON–FRI)</div>
+      ${(rotationSlots || []).length
+        ? rotationSlots.map((s) => `<div style="padding:2px 0;"><strong>Period ${s.periodNumber}</strong> (${escapeWave2Html(s.startClock)} – ${escapeWave2Html(s.endClock)}): ${(s.assignments || []).map((a) => `${escapeWave2Html(a.group)} → ${escapeWave2Html(a.station)}`).join(' • ')}</div>`).join('')
+        : '<div>Configure station bell blocks in Rotation Matrix.</div>'}
+    </div>
+  </body></html>`;
+}
+
+export function buildWebDailyDenParityAuditPrintHtml(appState = {}, dayCode = '') {
+  const studio = appState.crestStudio || {};
+  const pal = resolveWebCrestPalette(studio.accentPalette);
+  const code = dayCode || appState.dayCampWeekPlan?.activeDayCode || 'MON';
+  const summary = evaluateWebDailyDenParity(appState.dayCampParityLogs || [], code);
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"/><title>Daily Den Headcount Parity Audit — ${labelWebCampWeekday(code, true)}</title>
+  <style>
+    @page { size: letter portrait; margin: 0.4in; }
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: #fff; color: #0f172a; font-size: 12px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+    th, td { border-bottom: 1px solid #cbd5e1; text-align: left; padding: 7px 6px; }
+  </style></head><body>
+    ${renderWebBrandedHeaderHtml(
+      studio,
+      `DAILY DEN HEADCOUNT PARITY & HEALTH-OFFICER RELEASE AUDIT`,
+      `${labelWebCampWeekday(code, true)} • ${summary.statusBadge} • Strictly Zero Youth PII`,
+      studio.headerMotto
+    )}
+    <div style="font-weight:800;color:${pal.headerHex};margin:10px 0;">Aggregate Summary: Morning ${summary.totalMorningYouth}Y − Early Release ${summary.totalEarlyReleasedYouth}Y = Expected Dismissal ${summary.totalExpectedAfternoonYouth}Y (Actual Dismissed: ${summary.totalAfternoonDismissedYouth}Y)</div>
+    <table>
+      <thead><tr><th scope="col">Den / Pack Group</th><th scope="col">AM Check-In</th><th scope="col">Early Release</th><th scope="col">PM Dismissed</th><th scope="col">Parity Verdict</th><th scope="col">Health Lodge Note</th></tr></thead>
+      <tbody>
+        ${summary.records.length
+          ? summary.records.map((r) => `<tr>
+              <th scope="row">${escapeWave2Html(r.denOrPackLabel)}</th>
+              <td>${r.morningYouthCount}Y / ${r.morningAdultCount}A</td>
+              <td>${r.earlyReleaseYouthCount}Y</td>
+              <td>${r.afternoonDismissedYouthCount} / ${r.expectedAfternoonYouth}Y</td>
+              <td><strong>${r.isParityMatched ? 'MATCHED ✓' : `DIFF ${r.youthVariance >= 0 ? `+${r.youthVariance}` : r.youthVariance}`}</strong></td>
+              <td>${escapeWave2Html(r.earlyReleaseLogNote || '—')}</td>
+            </tr>`).join('')
+          : `<tr><td colspan="6">No Den/Pack parity rows logged for ${escapeWave2Html(labelWebCampWeekday(code, true))} yet.</td></tr>`}
+      </tbody>
+    </table>
+    <div style="margin-top:28px;display:flex;justify-content:space-between;font-size:12px;">
+      <span>Camp Director Signature: ___________________________</span>
+      <span>Health Officer (HS-503): ___________________________</span>
+    </div>
+  </body></html>`;
+}
+
+export function buildWebNcapReadinessPacketPrintHtml(appState = {}) {
+  const studio = appState.crestStudio || {};
+  const pal = resolveWebCrestPalette(studio.accentPalette);
+  const cfg = appState.ncapReadiness || {};
+  const evalNcap = evaluateWebNcapReadiness(cfg);
+  const checkedSet = new Set(cfg.checkedStandardIds || []);
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"/><title>Scouting America NCAP Short-Term Camp Readiness Packet</title>
+  <style>
+    @page { size: letter portrait; margin: 0.4in; }
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: #fff; color: #0f172a; font-size: 11.5px; }
+    .box { border: 1.5px solid ${pal.accentHex}; border-radius: 10px; padding: 10px 14px; margin-bottom: 10px; }
+    .st { padding: 5px 0; border-bottom: 1px solid #e2e8f0; }
+  </style></head><body>
+    ${renderWebBrandedHeaderHtml(
+      studio,
+      'SCOUTING AMERICA NCAP SHORT-TERM & DAY CAMP READINESS PACKET',
+      `Cole Mitchell (ext. 1218) • Andrew Nam (ext. 1225) • ${evalNcap.statusHeadline}`,
+      studio.headerMotto
+    )}
+    <div class="box">
+      <div><strong>STCA / Camp Director (SQ-403):</strong> ${escapeWave2Html(cfg.stcaLeadName || 'Pending')} • Cert #${escapeWave2Html(cfg.stcaCertNumber || '—')} (Exp ${escapeWave2Html(cfg.stcaExpiresDate || '—')})</div>
+      <div><strong>Camp Health Officer (HS-503):</strong> ${escapeWave2Html(cfg.campHealthOfficerName || 'Pending')} (${escapeWave2Html(cfg.healthOfficerCredential || 'EMT / RN / WFA')})</div>
+      <div><strong>Shooting Sports / Ranges (PS-214):</strong> ${escapeWave2Html(cfg.rangeDirectorSummary || '1:8 Rangemaster Ratio Enforced')} • <strong>Status:</strong> ${escapeWave2Html(labelWebNcapAuthStatus(cfg.councilAuthorizationStatus))}</div>
+      ${cfg.writtenPlanNotes ? `<div style="margin-top:4px;"><strong>Written Plan Notes:</strong> ${escapeWave2Html(cfg.writtenPlanNotes)}</div>` : ''}
+    </div>
+    <div class="box">
+      <div style="font-weight:900;color:${pal.headerHex};margin-bottom:6px;">10-POINT NCAP SHORT-TERM &amp; DAY CAMP COMPLIANCE CHECKLIST</div>
+      ${WEB_NCAP_STANDARDS.map((st) => `<div class="st"><strong>${checkedSet.has(st.id) ? '☑' : '☐'} ${escapeWave2Html(st.code)} — ${escapeWave2Html(st.title)}</strong><div style="color:#475569;font-size:10.5px;">${escapeWave2Html(st.detail)}</div></div>`).join('')}
+    </div>
+    <div style="margin-top:22px;display:flex;justify-content:space-between;font-size:11.5px;">
+      <span>STCA / Activities Chair: ___________________________</span>
+      <span>Council Camping / Outdoor Program (ext. 1218 / 1225): ___________________________</span>
+    </div>
+  </body></html>`;
+}
+
+export function buildWebDailyCampCrierBriefingPrintHtml(appState = {}, rotationSlots = [], dayCode = '') {
+  const studio = appState.crestStudio || {};
+  const pal = resolveWebCrestPalette(studio.accentPalette);
+  const week = appState.dayCampWeekPlan || buildDefaultWebDayCampWeekPlan();
+  const code = dayCode || week.activeDayCode || 'MON';
+  const dayPlan = getWebCampDayPlan(week, code);
+  const hydCfg = appState.hydrationBellConfig || {};
+  const hydEval = evaluateWebHeatIndexHydrationTier(hydCfg.observedTempF ?? 82, hydCfg.observedHumidityPct ?? 55);
+  const parity = evaluateWebDailyDenParity(appState.dayCampParityLogs || [], code);
+  const rations = evaluateWebWeeklySupplyRations(appState.campSupplyRations || [], code);
+
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"/><title>The Camp Crier — ${labelWebCampWeekday(code, true)} Staff Briefing</title>
+  <style>
+    @page { size: letter portrait; margin: 0.38in; }
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: #fff; color: #0f172a; font-size: 11.5px; }
+    .box { border: 1.5px solid ${pal.accentHex}; border-radius: 10px; padding: 9px 13px; margin-bottom: 8px; page-break-inside: avoid; }
+    h3 { margin: 0 0 5px; font-size: 12px; color: ${pal.headerHex}; text-transform: uppercase; }
+  </style></head><body>
+    ${renderWebBrandedHeaderHtml(
+      studio,
+      `THE CAMP CRIER • ${labelWebCampWeekday(code, true).toUpperCase()} STAFF MORNING BRIEFING`,
+      `${week.campTitle || 'Frontier District Day Camp'} • Theme: ${dayPlan.dailyTheme || 'Frontier Outdoor Adventure'} • Lead: ${appState.profile?.name || 'Chad D. Geist'}`,
+      studio.headerMotto
+    )}
+    <div class="box">
+      <h3>1. Weather, GTSS Heat-Index Hydration Tier &amp; Water-Break Bell</h3>
+      <div><strong>Observed:</strong> ${hydCfg.observedTempF ?? 82}°F @ ${hydCfg.observedHumidityPct ?? 55}% RH → <strong>Heat Index ${hydEval.heatIndexF}°F (${escapeWave2Html(hydEval.badge)})</strong></div>
+      <div><strong>Hydration Chime Cadence:</strong> Every ${hydCfg.intervalMinutes ?? 30}m (${hydCfg.shadeBreakMinutes ?? 10}m shade) • ${escapeWave2Html(hydCfg.waterStationsNote || '5-Gal Igloos @ HQ, Archery & Craft')}</div>
+      <div style="color:#334155;margin-top:2px;">${escapeWave2Html(hydEval.gtssDirective)}</div>
+    </div>
+    <div class="box">
+      <h3>2. Today's Schedule Shifts, Range Relays &amp; 2-Deep Den Walkers</h3>
+      <div><strong>Trading Post:</strong> ${escapeWave2Html(dayPlan.tradingPostWindow)} &nbsp;|&nbsp; <strong>Lunch Plan:</strong> ${escapeWave2Html(dayPlan.lunchShiftPlan)}</div>
+      <div><strong>Range Relays (1:8 Ratio):</strong> ${escapeWave2Html(dayPlan.rangeRelayFocus)}</div>
+      ${dayPlan.specialNotes ? `<div><strong>Director Note:</strong> ${escapeWave2Html(dayPlan.specialNotes)}</div>` : ''}
+      <div style="margin-top:4px;"><strong>2-Deep Den Walkers:</strong> ${dayPlan.denWalkerAssignments.length
+        ? dayPlan.denWalkerAssignments.map((w) => `${escapeWave2Html(w.denGroupLabel)} [${escapeWave2Html(w.colorBand || 'Gold')}]: ${escapeWave2Html(w.walkerAdultName)}${w.twoDeepPartnerName ? ` + ${escapeWave2Html(w.twoDeepPartnerName)}` : ''}`).join(' • ')
+        : 'Confirm 2-deep adult Den Walkers at 8:15 AM HQ Staff Circle.'}</div>
+    </div>
+    <div class="box">
+      <h3>3. Station Bell Rotation Timetable</h3>
+      ${(rotationSlots || []).length
+        ? rotationSlots.slice(0, 6).map((s) => `<div><strong>P${s.periodNumber}</strong> (${escapeWave2Html(s.startClock)}–${escapeWave2Html(s.endClock)}): ${(s.assignments || []).map((a) => `${escapeWave2Html(a.group)}→${escapeWave2Html(a.station)}`).join(' • ')}</div>`).join('')
+        : '<div>Standard camp station rotation active.</div>'}
+    </div>
+    <div class="box">
+      <h3>4. Daily Craft / Range Supply Rations &amp; Den Parity Check</h3>
+      <div><strong>Den Headcount Parity (${escapeWave2Html(labelWebCampWeekday(code))}):</strong> ${escapeWave2Html(parity.statusBadge)}</div>
+      ${rations.length
+        ? rations.slice(0, 5).map((r) => `<div>• <strong>${escapeWave2Html(r.item.itemName)}:</strong> ${r.baseDailyAllowance} ${escapeWave2Html(r.item.unitOfMeasure || 'kits')}/day (${r.remainingStock} left for week) — ${escapeWave2Html(r.statusBadge)}</div>`).join('')
+        : '<div>• Supply Rations: Log weekly craft kits &amp; BBs in Daily Rationing Tracker.</div>'}
+    </div>
+    <div class="box">
+      <h3>5. Camp Emergency FRS Radio Channels &amp; Beaver Service Center</h3>
+      <div><strong>FRS Radio Net:</strong> Ch 1 Camp HQ &nbsp;|&nbsp; Ch 3 Health Officer / EMT &nbsp;|&nbsp; Ch 5 Drop-Off / Parking &nbsp;|&nbsp; Ch 7 Ranges &amp; Stations</div>
+      <div><strong>Health Officer:</strong> ${escapeWave2Html(appState.ncapReadiness?.campHealthOfficerName || 'Health Lodge (Ch 3)')} • <strong>STCA:</strong> ${escapeWave2Html(appState.ncapReadiness?.stcaLeadName || appState.profile?.name || 'Chad D. Geist')}</div>
+      <div><strong>Hawk Mountain Council:</strong> (610) 926-3406 • Cole Mitchell ext. 1218 • Andrew Nam ext. 1225 • Abby Wertman ext. 1233</div>
+    </div>
+  </body></html>`;
+}
