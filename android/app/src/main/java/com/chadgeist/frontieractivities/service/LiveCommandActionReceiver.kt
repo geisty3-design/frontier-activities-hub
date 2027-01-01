@@ -106,7 +106,7 @@ class LiveCommandActionReceiver : BroadcastReceiver() {
             Intent(PhoneWearSyncManager.ACTION_WATCH_STATE_UPDATED).setPackage(context.packageName),
         )
         CoroutineScope(Dispatchers.IO).launch {
-            runCatching { PhoneWearSyncManager.pushSnapshotToWatch(context.applicationContext, saved) }
+            runCatching { PhoneWearSyncManager.pushSnapshotToWear(context.applicationContext, saved) }
         }
     }
 }
