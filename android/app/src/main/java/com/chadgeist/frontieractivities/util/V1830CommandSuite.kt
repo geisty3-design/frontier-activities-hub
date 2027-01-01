@@ -617,7 +617,7 @@ object V1830CommandSuite {
         val file = File(outDir, "frontier-5day-camp-matrix-${LocalDate.now()}.pdf")
         FileOutputStream(file).use { doc.writeTo(it) }
         doc.close()
-        file
+        return file
     }
 
     // -------------------------------------------------------------------------
@@ -750,7 +750,7 @@ object V1830CommandSuite {
         val file = File(outDir, "frontier-den-parity-audit-${summary.dayCode.lowercase(Locale.US)}-${LocalDate.now()}.pdf")
         FileOutputStream(file).use { doc.writeTo(it) }
         doc.close()
-        file
+        return file
     }
 
     // -------------------------------------------------------------------------
@@ -1036,7 +1036,7 @@ object V1830CommandSuite {
         val file = File(outDir, "frontier-ncap-readiness-packet-${LocalDate.now()}.pdf")
         FileOutputStream(file).use { doc.writeTo(it) }
         doc.close()
-        file
+        return file
     }
 
     /**
@@ -1166,6 +1166,6 @@ object V1830CommandSuite {
         val file = File(outDir, "frontier-camp-crier-${dayCode.lowercase(Locale.US)}-${LocalDate.now()}.pdf")
         FileOutputStream(file).use { doc.writeTo(it) }
         doc.close()
-        file
+        return file
     }
 }
