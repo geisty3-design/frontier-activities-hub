@@ -446,6 +446,24 @@ object CloudSyncManager {
                 secondary.offlineTrailMap.activeTargetWaypointId
             },
         )
+        val mergedTrackTimer = primary.trackTimerAndBallot.copy(
+            ballotCode = primary.trackTimerAndBallot.ballotCode.ifBlank { secondary.trackTimerAndBallot.ballotCode },
+            localBallotVotes = (primary.trackTimerAndBallot.localBallotVotes + secondary.trackTimerAndBallot.localBallotVotes)
+                .distinctBy { "${it.voterToken}::${it.category}" },
+        )
+        val mergedSynergy = primary.crossCommitteeSynergy.copy(
+            oaYouthStaffBlocks = (primary.crossCommitteeSynergy.oaYouthStaffBlocks + secondary.crossCommitteeSynergy.oaYouthStaffBlocks).distinctBy { it.id },
+            leaderTrainingBlocks = (primary.crossCommitteeSynergy.leaderTrainingBlocks + secondary.crossCommitteeSynergy.leaderTrainingBlocks).distinctBy { it.id },
+            bringABuddyLogs = (primary.crossCommitteeSynergy.bringABuddyLogs + secondary.crossCommitteeSynergy.bringABuddyLogs).distinctBy { it.id },
+            crossChairActions = (primary.crossCommitteeSynergy.crossChairActions + secondary.crossCommitteeSynergy.crossChairActions).distinctBy { it.id },
+        )
+        val mergedFiscalVault = primary.fiscalForecastAndVault.copy(
+            campershipWaivers = (primary.fiscalForecastAndVault.campershipWaivers + secondary.fiscalForecastAndVault.campershipWaivers).distinctBy { it.id },
+        )
+        val mergedAccessibility = primary.accessibilityAndCockpit.copy(
+            adaptiveZones = (primary.accessibilityAndCockpit.adaptiveZones + secondary.accessibilityAndCockpit.adaptiveZones).distinctBy { it.id },
+            bilingualSpanishNotes = primary.accessibilityAndCockpit.bilingualSpanishNotes.ifBlank { secondary.accessibilityAndCockpit.bilingualSpanishNotes },
+        )
 
         return primary.copy(
             schemaVersion = 6,
@@ -505,6 +523,10 @@ object CloudSyncManager {
             aiCoPilotDrafts = mergedAiDrafts,
             hqCommandRoom = mergedHqRoom,
             offlineTrailMap = mergedTrailMap,
+            trackTimerAndBallot = mergedTrackTimer,
+            crossCommitteeSynergy = mergedSynergy,
+            fiscalForecastAndVault = mergedFiscalVault,
+            accessibilityAndCockpit = mergedAccessibility,
             meetingNotes = mergedNotes,
         )
     }

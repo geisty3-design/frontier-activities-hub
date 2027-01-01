@@ -2694,6 +2694,237 @@ class ActivitiesDomainAndCodecTest {
         assertEquals(7, decoded.offlineTrailMap.waypoints.size)
         assertTrue(decoded.liveCommandPill.isActive)
     }
+
+    @Test
+    fun v1940Waves6To9TimerBallotSynergyFiscalAndAccessibilityWorkCleanly() {
+        val today = LocalDate.of(2027, 1, 20)
+        val seed = ActivitiesSeedAndCodec.createCleanBaselineState()
+        val act = DistrictActivity(
+            id = "act-v1940",
+            title = "2027 Frontier Spring Pinewood & Camporee",
+            track = ActivityTrack.CUB_SCOUTS,
+            categoryKey = "PINEWOOD_DERBY",
+            cycleYear = 2027,
+            seasonLabel = "Spring",
+            targetDate = "2027-04-17",
+            venue = "Hawk Mountain Scout Reservation",
+            dateLockStatus = DateLockStatus.COUNCIL_LOCKED,
+            feePerYouth = 15.0,
+            fixedCostEstimate = 350.0,
+            perScoutVariableCost = 7.5,
+            expectedYouthForBudget = 100,
+            budgetIncome = 1440.0,
+            budgetExpenses = 1150.0,
+            checkedInYouth = 96,
+            checkedInAdults = 24,
+        )
+        val cars = listOf(
+            DerbyCarEntry("c1", "101", "Pack 112", passedInspection = true),
+            DerbyCarEntry("c2", "102", "Pack 215", passedInspection = true),
+            DerbyCarEntry("c3", "103", "Pack 318", passedInspection = true),
+            DerbyCarEntry("c4", "104", "Pack 402", passedInspection = true),
+        )
+        var working = seed.copy(
+            selectedCycleYear = 2027,
+            activities = listOf(act),
+            derbyAndCheckIn = seed.derbyAndCheckIn.copy(
+                derbyCars = cars,
+                perfectNHeats = V400CommandSuite.generatePerfectNHeats(cars, laneCount = 4),
+            ),
+        )
+
+        // Wave 6: Electronic Pinewood Track Timer Bridge, Lane-Bias Diagnostics & Zero-PII People's Choice Ballot
+        val timerFrame = V1940CommandSuite.parseElectronicTrackTimerFrame(
+            "L1=3.012s L2=3.028s L3=3.055s L4=3.140s",
+            trackLengthFt = 42,
+            scaleFactor = 25,
+        )
+        assertEquals(4, timerFrame.lanes.size)
+        assertEquals(1, timerFrame.lanes.first { it.laneNumber == 1 }.finishPlace)
+        assertEquals(4, timerFrame.lanes.first { it.laneNumber == 4 }.finishPlace)
+        assertTrue(timerFrame.lanes.first { it.laneNumber == 1 }.scaleMph > 200.0)
+
+        working = V1940CommandSuite.ingestTimerFrameIntoState(working, "1=3.010 2=3.020 3=3.030 4=3.160").first
+        working = V1940CommandSuite.ingestTimerFrameIntoState(working, "1=3.015 2=3.025 3=3.035 4=3.175").first
+        working = V1940CommandSuite.ingestTimerFrameIntoState(working, "1=3.012 2=3.022 3=3.032 4=3.168").first
+        val laneDiag = V1940CommandSuite.computeTrackLaneBiasDiagnostics(working.derbyAndCheckIn.perfectNHeats)
+        assertTrue(laneDiag.flaggedSlowLanesCount > 0)
+        assertEquals("SLOW_RAIL", laneDiag.laneRows.first { it.laneNumber == 4 }.status)
+
+        // Spectator ballot deduplicates per voterToken + category (Zero Youth PII: Car # only)
+        var votes = working.trackTimerAndBallot.localBallotVotes
+        votes = V1940CommandSuite.recordDerbyBallotVote(votes, "dev-alpha", "CRAFTSMANSHIP", "101")
+        votes = V1940CommandSuite.recordDerbyBallotVote(votes, "dev-alpha", "CRAFTSMANSHIP", "103") // replaces dev-alpha vote
+        votes = V1940CommandSuite.recordDerbyBallotVote(votes, "dev-beta", "CRAFTSMANSHIP", "103")
+        votes = V1940CommandSuite.recordDerbyBallotVote(votes, "dev-alpha", "SCOUT_SPIRIT", "102")
+        working = working.copy(trackTimerAndBallot = working.trackTimerAndBallot.copy(localBallotVotes = votes))
+        val ballotReport = V1940CommandSuite.tallySpectatorDerbyBallots(working.trackTimerAndBallot.localBallotVotes)
+        assertEquals(3, ballotReport.totalVotes)
+        assertEquals("103", ballotReport.craftsmanship.first().carNumber)
+        assertEquals(2, ballotReport.craftsmanship.first().votes)
+        val awardsDeck = V1940CommandSuite.buildClosingAwardsDeckAndEmceeScript(working)
+        assertTrue(awardsDeck.scriptText.contains("Car #103"))
+        assertEquals(4, awardsDeck.slides.size)
+
+        // Wave 7: Cross-Committee District Synergy & OA Chapter Youth Staff 2-Deep Ratio Planner (Zero Youth PII)
+        val oaNonCompliant = V1940CommandSuite.evaluateOaYouthStaffTwoDeep(
+            listOf(
+                OaYouthStaffBlock(
+                    id = "oa-gap",
+                    stationOrCeremonyRole = "Campfire Call-Out Crew",
+                    aggregateYouthArrowmenCount = 6,
+                    adultAdviserPrimary = "Rudolph Clay Mayrhofer",
+                    adultAdviserPartner = "",
+                ),
+            ),
+        )
+        assertFalse(oaNonCompliant.allCompliant)
+
+        val oaCompliantBlocks = listOf(
+            OaYouthStaffBlock(
+                id = "oa-ok",
+                stationOrCeremonyRole = "Klondike Yukon Town Mayors",
+                aggregateYouthArrowmenCount = 6,
+                adultAdviserPrimary = "Rudolph Clay Mayrhofer",
+                adultAdviserPartner = "Chad Geist",
+                yptVerified = true,
+            ),
+        )
+        val oaCompliant = V1940CommandSuite.evaluateOaYouthStaffTwoDeep(oaCompliantBlocks)
+        assertTrue(oaCompliant.allCompliant)
+        assertEquals(6, oaCompliant.totalOaYouth)
+        working = working.copy(
+            crossCommitteeSynergy = working.crossCommitteeSynergy.copy(
+                oaYouthStaffBlocks = oaCompliantBlocks,
+                leaderTrainingBlocks = listOf(
+                    LeaderTrainingBlock("tr-1", "IOLS", "2027-04-17", "HMSR Pavilion"),
+                ),
+                bringABuddyLogs = listOf(
+                    BringABuddyLogEntry("bb-1", "Pack 112", 5, 5, 3),
+                ),
+                crossChairActions = listOf(
+                    CrossChairActionEntry("cc-1", "CAMPING_OA", "Reserve HMSR Winter Cabins", "2027-02-15", false),
+                ),
+            ),
+        )
+
+        // Wave 8: Multi-Year Inflation Forecaster, 3-Tier Pricing & Duplicate / PA 6% Sales-Tax Auditor
+        val forecast = V1940CommandSuite.forecastMultiYearEventCosts(
+            baseYearCostUsd = 1000.0,
+            startYear = 2027,
+            endYear = 2031,
+            annualInflationPct = 4.0,
+            expectedYouth = 100,
+        )
+        assertEquals(5, forecast.size)
+        assertTrue(forecast.last().projectedTotalCost > forecast.first().projectedTotalCost)
+
+        val tierSim = V1940CommandSuite.simulateThreeTierRegistrationPricing(
+            ThreeTierPricingModel(
+                fixedCost = 350.0,
+                variablePerScout = 8.0,
+                expectedYouth = 100,
+                earlyFee = 13.0,
+                regularFee = 16.0,
+                walkInFee = 20.0,
+                earlyPct = 50,
+                regularPct = 35,
+                walkInPct = 15,
+            ),
+        )
+        assertTrue(tierSim.isZeroDeficit)
+        assertTrue(tierSim.netMargin >= 0.0)
+
+        working = working.copy(
+            expenseLedger = listOf(
+                ExpenseLedgerItem(
+                    id = "e1",
+                    activityId = act.id,
+                    date = "2027-04-01",
+                    category = "Patches/Awards",
+                    description = "Patches + 6% Tax paid by mistake",
+                    payee = "Crown Trophy",
+                    amount = 254.40,
+                    receiptRef = "INV-77",
+                ),
+                ExpenseLedgerItem(
+                    id = "e2",
+                    activityId = act.id,
+                    date = "2027-04-01",
+                    category = "Patches/Awards",
+                    description = "Duplicate scan",
+                    payee = "Crown Trophy",
+                    amount = 254.40,
+                    receiptRef = "INV-77",
+                ),
+            ),
+            fiscalForecastAndVault = working.fiscalForecastAndVault.copy(
+                campershipWaivers = listOf(
+                    CampershipWaiverEntry("cw-1", "Pack 112", 2, 15.0, "Council Campership (ext. 1216)"),
+                ),
+            ),
+        )
+        val receiptAudit = V1940CommandSuite.auditReceiptsForDuplicatesAndPaTax(working.expenseLedger)
+        assertFalse(receiptAudit.isClean)
+        assertEquals(1, receiptAudit.duplicateAlerts.size)
+        assertEquals(1, receiptAudit.paSalesTaxAlerts.size)
+
+        // Wave 9: Camp-Truck Audio Briefing, Adaptive Zones, PA Soundboard, Watch 4 Tactile & 14pt Print Mode
+        working = working.copy(
+            accessibilityAndCockpit = working.accessibilityAndCockpit.copy(
+                largePrintPdfEnabled = true,
+                lastTactileSignatureCode = "MEDICAL_CH3",
+                lastTactileFiredEpochMs = 1777000123L,
+                adaptiveZones = listOf(
+                    AdaptiveAccessibilityZone("az-1", "HMSR Quiet Cabin", true, true, "Ear defenders stocked"),
+                ),
+            ),
+        )
+        val truckBrief = V1940CommandSuite.buildCampTruckCockpitBriefing(working, today)
+        assertTrue(truckBrief.contains("Camp-Truck Staging Brief"))
+
+        // Watch Snapshot + Wrist PA Soundboard & Tactile Commands
+        val watchSnapJson = com.chadgeist.frontieractivities.wearsync.PhoneWearSyncManager.buildWatchSnapshotJson(working, today)
+        val watchV19 = org.json.JSONObject(watchSnapJson).getJSONObject("v19Command")
+        assertTrue(watchV19.getBoolean("laneBiasNeedsAttention"))
+        assertTrue(watchV19.getBoolean("largePrint14pt"))
+        assertEquals("MEDICAL_CH3", watchV19.getString("tactileSignatureCode"))
+        assertTrue(watchV19.getString("ballotSummary").contains("Car #103"))
+
+        val paOut = com.chadgeist.frontieractivities.wearsync.PhoneWearSyncManager.applyWatchCommandToState(
+            working,
+            """{"action":"SPEAK_PA","paKind":"SCALE_CLOSING_15M"}""",
+        )
+        assertTrue(paOut.paAnnouncementToSpeak.orEmpty().contains("five-point-zero-zero ounce"))
+
+        val tactileOut = com.chadgeist.frontieractivities.wearsync.PhoneWearSyncManager.applyWatchCommandToState(
+            working,
+            """{"action":"TRIGGER_WRIST_TACTILE_SIGNATURE","signatureCode":"SCORE_SUBMITTED"}""",
+            nowEpochMs = 1777000999L,
+        )
+        assertTrue(tactileOut.stateChanged)
+        assertEquals("SCORE_SUBMITTED", tactileOut.updatedState.accessibilityAndCockpit.lastTactileSignatureCode)
+        assertEquals(1777000999L, tactileOut.updatedState.accessibilityAndCockpit.lastTactileFiredEpochMs)
+
+        // Full JSON Codec + CloudSync Merge Round-Trip
+        val encoded = ActivitiesSeedAndCodec.encodeToJson(tactileOut.updatedState)
+        val decoded = ActivitiesSeedAndCodec.decodeFromJson(encoded)
+        assertEquals(3, decoded.trackTimerAndBallot.localBallotVotes.size)
+        assertEquals(1, decoded.crossCommitteeSynergy.oaYouthStaffBlocks.size)
+        assertEquals(1, decoded.fiscalForecastAndVault.campershipWaivers.size)
+        assertTrue(decoded.accessibilityAndCockpit.largePrintPdfEnabled)
+        assertEquals("SCORE_SUBMITTED", decoded.accessibilityAndCockpit.lastTactileSignatureCode)
+        assertEquals(1777000999L, decoded.accessibilityAndCockpit.lastTactileFiredEpochMs)
+
+        val merged = com.chadgeist.frontieractivities.network.CloudSyncManager.mergeWorkspaces(
+            seed,
+            decoded.copy(updatedAtEpochMs = seed.updatedAtEpochMs + 1000L),
+        )
+        assertEquals(3, merged.trackTimerAndBallot.localBallotVotes.size)
+        assertEquals(1, merged.crossCommitteeSynergy.leaderTrainingBlocks.size)
+        assertEquals(1, merged.fiscalForecastAndVault.campershipWaivers.size)
+        assertEquals(1, merged.accessibilityAndCockpit.adaptiveZones.size)
+    }
 }
 
 

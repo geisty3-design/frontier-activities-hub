@@ -7015,7 +7015,7 @@ export function exportWebSanitizedCrossDistrictTemplateJson(appState = {}, activ
   return JSON.stringify(
     {
       format: WEB_TEMPLATE_FORMAT_V18,
-      appVersion: '19.0.0',
+      appVersion: '19.4.0',
       exportedAtIso: new Date().toISOString(),
       originDistrict: 'Frontier District • Hawk Mountain Council',
       zeroWorkspaceDataVerified: true,
@@ -7156,7 +7156,7 @@ export function encodeWebHandoverCapsuleJson(
   return JSON.stringify(
     {
       format: WEB_HANDOVER_FORMAT_V18,
-      appVersion: '19.0.0',
+      appVersion: '19.4.0',
       exportedAtIso: new Date().toISOString(),
       preparedBy: appState.profile?.name || 'Chad D. Geist',
       incomingLeadName: String(incomingLeadName || 'Incoming Frontier Activities Lead').trim(),
@@ -9779,7 +9779,7 @@ export function exportWebTrailMapToGpx(trailMap = {}) {
   const trls = Array.isArray(trailMap.trails) ? trailMap.trails : [];
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
-    '<gpx version="1.1" creator="Frontier Activities Hub v19.0.0" xmlns="http://www.topografix.com/GPX/1/1">',
+    '<gpx version="1.1" creator="Frontier Activities Hub v19.4.0" xmlns="http://www.topografix.com/GPX/1/1">',
     `  <metadata><name>${escXml(trailMap.venueTitle || 'Frontier Camp Map')}</name></metadata>`,
     ...wpts.map((w) => `  <wpt lat="${Number(w.lat).toFixed(6)}" lon="${Number(w.lon).toFixed(6)}"><name>${escXml(w.name)}</name><type>${escXml(w.kind || 'YUKON_TOWN')}</type>${w.notes ? `<desc>${escXml(w.notes)}</desc>` : ''}</wpt>`),
     ...trls.map((t) => [
@@ -10226,5 +10226,1196 @@ export function buildWebDressRehearsalPrintHtml(appState = {}, activityId = '') 
         ${sim.checks.map((c) => `<tr><td>${c.num}</td><td>${escapeWave2Html(c.pillar)}</td><td><strong>${escapeWave2Html(c.label)}</strong></td><td>${c.passed ? '✅ GO' : '⚠️ FIX'}</td><td>${escapeWave2Html(c.passed ? 'Verified' : c.fixHint)}</td></tr>`).join('')}
       </tbody>
     </table>
+  </body></html>`;
+}
+
+// ============================================================================
+// v19.4.0 — WAVES 6–9 DOMAIN ENGINES & PRINTABLE SUITES:
+//   Wave 6 (v19.1.0): Electronic Pinewood Track Timer Bridge, Spectator People's
+//                     Choice QR Ballot, Animated Awards Reveal & Lane-Bias Monitor
+//   Wave 7 (v19.2.0): Cross-Committee Synergy (Camping/OA Kittatinny Lodge,
+//                     Training-at-Camporee, Bring-a-Buddy, Commissioner Radar,
+//                     OA Youth Mayor 2-Deep & Shared Cross-Chair Action Ledger)
+//   Wave 8 (v19.3.0): Multi-Year Cost Inflation Forecaster (2026->2030+), 3-Tier
+//                     Registration Pricing, Campership Waivers, Duplicate/PA 6%
+//                     Sales-Tax Guard & Beaver Center Official Fiscal Audit Bundle
+//   Wave 9 (v19.4.0): Camp-Truck 4-Tile Hands-Free Audio Cockpit, Bilingual
+//                     (English + Español) Parent Guide PDF, Adaptive Mobility &
+//                     Sensory-Quiet Zones, PA Soundboard, Watch 4 Tactile Alert
+//                     Signatures & WCAG AAA 14pt Large-Print Outdoor Toggle
+// ============================================================================
+
+export function resolveWebLargePrintEnabled(appState = {}) {
+  return Boolean(appState?.accessibilityAndCockpit?.largePrintPdfEnabled);
+}
+
+export function resolveWebPrintBaseFontCss(appState = {}, defaultPx = 11.5) {
+  const isLarge = resolveWebLargePrintEnabled(appState);
+  return isLarge
+    ? 'font-size: 14pt; line-height: 1.5; color: #000000;'
+    : `font-size: ${defaultPx}px; line-height: 1.4; color: #0f172a;`;
+}
+
+// ----------------------------------------------------------------------------
+// WAVE 6 (v19.1.0): ELECTRONIC TRACK TIMER, LANE-BIAS, BALLOT & SHOWRUNNER
+// ----------------------------------------------------------------------------
+
+export const WEB_DERBY_BALLOT_CATEGORIES = [
+  ['CRAFTSMANSHIP', '🛠️ Best Craftsmanship'],
+  ['SCOUT_SPIRIT', '⚜️ Most Scout Spirit'],
+  ['DESIGN', '🎨 Best Creative Design'],
+];
+
+export function buildDefaultWebTrackTimerAndBallot() {
+  return {
+    trackLengthFt: 42,
+    scaleFactor: 25,
+    timerProtocol: 'AUTO_DETECT',
+    laneBiasThresholdSec: 0.035,
+    ballotCode: '',
+    ballotIsOpen: false,
+    localBallotVotes: [],
+    awardsRevealStep: 0,
+    finishLineJudgeNote: '',
+  };
+}
+
+/**
+ * Parses MicroWizard ("1=3.041 2=3.088 3=3.112 4=3.195" or "A=3.041! B=3.088"),
+ * FastTrack ("L1: 3.041s, L2: 3.088s..."), SmartLine CSV ("3.041,3.088,3.112,3.195"),
+ * or 4-digit millisecond integers ("3041 3088 3112 3195") into 0.001s lane results + Scale MPH.
+ */
+export function parseWebElectronicTrackTimerFrame(
+  rawFrame = '',
+  trackLengthFt = 42,
+  scaleFactor = 25
+) {
+  const text = String(rawFrame ?? '').trim();
+  const safeLen = Math.max(20, Math.min(80, Number(trackLengthFt) || 42));
+  const safeScale = Math.max(1, Math.min(64, Number(scaleFactor) || 25));
+  if (!text) {
+    return { protocolDetected: 'NONE', trackLengthFt: safeLen, scaleFactor: safeScale, lanes: [] };
+  }
+
+  let protocolDetected = 'CSV_GENERIC';
+  const byLane = new Map();
+
+  // Pattern A: Keyed lanes such as "L1=3.041s", "1: 3.088", "A=3.041!", "Lane 2 - 3.112"
+  const keyedRegex = /\b(?:lane\s*|l)?([1-6A-F])\s*[:=\-]\s*(\d+(?:\.\d+)?)\s*s?\b/gi;
+  let m;
+  while ((m = keyedRegex.exec(text)) !== null) {
+    const rawKey = m[1].toUpperCase();
+    const laneNum = /^[1-6]$/.test(rawKey)
+      ? Number(rawKey)
+      : rawKey.charCodeAt(0) - 'A'.charCodeAt(0) + 1;
+    let val = Number(m[2]);
+    if (val >= 100 && !m[2].includes('.')) val = val / 1000;
+    if (laneNum >= 1 && laneNum <= 6 && val > 0.4 && val < 30) {
+      byLane.set(laneNum, Number(val.toFixed(3)));
+      protocolDetected = /^[A-F]$/.test(rawKey) ? 'MICROWIZARD_K1' : 'FASTTRACK_SMARTLINE';
+    }
+  }
+
+  // Pattern B: Plain positional numbers ("3.041, 3.088, 3.112, 3.195" or "3041 3088 3112 3195")
+  if (byLane.size === 0) {
+    const nums = (text.match(/\d+(?:\.\d+)?/g) || []).slice(0, 6);
+    nums.forEach((tok, idx) => {
+      let val = Number(tok);
+      if (val >= 500 && !tok.includes('.')) val = val / 1000;
+      if (val > 0.4 && val < 30) {
+        byLane.set(idx + 1, Number(val.toFixed(3)));
+      }
+    });
+  }
+
+  const rawEntries = Array.from(byLane.entries())
+    .sort((a, b) => a[0] - b[0])
+    .map(([laneNumber, elapsedSec]) => {
+      const realFps = safeLen / elapsedSec;
+      const realMph = realFps * 0.681818;
+      const scaleMph = Number((realMph * safeScale).toFixed(1));
+      return {
+        laneNumber,
+        elapsedSec,
+        realMph: Number(realMph.toFixed(2)),
+        scaleMph,
+        finishPlace: 1,
+      };
+    });
+
+  // Rank places (1st = lowest elapsedSec, ties share place)
+  const sortedTimes = [...new Set(rawEntries.map((e) => e.elapsedSec))].sort((a, b) => a - b);
+  const lanes = rawEntries.map((entry) => ({
+    ...entry,
+    finishPlace: sortedTimes.indexOf(entry.elapsedSec) + 1,
+  }));
+
+  return {
+    protocolDetected,
+    trackLengthFt: safeLen,
+    scaleFactor: safeScale,
+    lanes,
+  };
+}
+
+export async function connectWebSerialPinewoodTimer(onLineFrame) {
+  if (typeof navigator === 'undefined' || !('serial' in navigator)) {
+    throw new Error('WEBSERIAL_UNSUPPORTED: Use Chrome/Edge on Desktop or paste/USB-wedge timer frames directly.');
+  }
+  const port = await navigator.serial.requestPort();
+  await port.open({ baudRate: 9600 });
+  const decoder = new TextDecoderStream();
+  const pipeDone = port.readable.pipeTo(decoder.writable).catch(() => {});
+  const reader = decoder.readable.getReader();
+  let buffer = '';
+  let closed = false;
+
+  (async () => {
+    try {
+      while (!closed) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += value || '';
+        const lines = buffer.split(/[\r\n]+/);
+        buffer = lines.pop() || '';
+        for (const ln of lines) {
+          if (ln.trim()) onLineFrame?.(ln.trim());
+        }
+      }
+    } catch (_) {
+      // Serial disconnected cleanly
+    }
+  })();
+
+  return {
+    async disconnect() {
+      closed = true;
+      try { await reader.cancel(); } catch (_) {}
+      await pipeDone;
+      try { await port.close(); } catch (_) {}
+    },
+  };
+}
+
+export function computeWebTrackLaneBiasDiagnostics(heats = [], thresholdSec = 0.035) {
+  const safeThresh = Math.max(0.01, Number(thresholdSec) || 0.035);
+  const bucket = new Map();
+  let totalSamples = 0;
+  let globalSum = 0;
+
+  (Array.isArray(heats) ? heats : []).forEach((h) => {
+    (Array.isArray(h?.lanes) ? h.lanes : []).forEach((ln) => {
+      const sec = Number(ln?.elapsedSec) || 0;
+      const laneNum = Number(ln?.laneNumber) || 0;
+      if (laneNum >= 1 && laneNum <= 6 && sec > 0.4 && sec < 30) {
+        const cur = bucket.get(laneNum) || { sum: 0, count: 0, bestSec: sec, slowestSec: sec };
+        cur.sum += sec;
+        cur.count += 1;
+        cur.bestSec = Math.min(cur.bestSec, sec);
+        cur.slowestSec = Math.max(cur.slowestSec, sec);
+        bucket.set(laneNum, cur);
+        totalSamples += 1;
+        globalSum += sec;
+      }
+    });
+  });
+
+  const globalMeanSec = totalSamples > 0 ? Number((globalSum / totalSamples).toFixed(3)) : 0;
+  const laneRows = Array.from(bucket.entries())
+    .sort((a, b) => a[0] - b[0])
+    .map(([laneNumber, stat]) => {
+      const meanSec = Number((stat.sum / stat.count).toFixed(3));
+      const deltaSec = Number((meanSec - globalMeanSec).toFixed(3));
+      let status = 'BALANCED';
+      let pillCls = 'good';
+      let recommendation = 'Rail alignment & joint friction nominal.';
+      if (deltaSec > safeThresh) {
+        status = 'SLOW_RAIL';
+        pillCls = 'urgent';
+        recommendation = `Avg +${deltaSec.toFixed(3)}s slower than track mean — inspect Lane ${laneNumber} center guide rail & section joint!`;
+      } else if (deltaSec < -safeThresh) {
+        status = 'FAST_RAIL';
+        pillCls = 'warn';
+        recommendation = `Avg ${deltaSec.toFixed(3)}s faster than track mean — Perfect-N 4-lane rotation neutralizes advantage.`;
+      }
+      return {
+        laneNumber,
+        runsCount: stat.count,
+        meanSec,
+        bestSec: Number(stat.bestSec.toFixed(3)),
+        slowestSec: Number(stat.slowestSec.toFixed(3)),
+        deltaSec,
+        status,
+        pillCls,
+        recommendation,
+      };
+    });
+
+  const flaggedCount = laneRows.filter((r) => r.status === 'SLOW_RAIL').length;
+  return {
+    totalSamples,
+    globalMeanSec,
+    thresholdSec: safeThresh,
+    flaggedSlowLanesCount: flaggedCount,
+    overallBadge:
+      totalSamples === 0
+        ? 'Awaiting Timed Heats'
+        : flaggedCount > 0
+          ? `⚠️ ${flaggedCount} Slow Lane Joint Alert(s)`
+          : '🟢 All Lanes Balanced (±' + safeThresh.toFixed(3) + 's)',
+    laneRows,
+  };
+}
+
+export function generateWebDerbyBallotCode() {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let out = 'VOTE-';
+  for (let i = 0; i < 4; i += 1) {
+    out += alphabet[Math.floor(Math.random() * alphabet.length)];
+  }
+  return out;
+}
+
+export function recordWebLocalDerbyBallotVote(
+  localVotes = [],
+  voterToken = '',
+  category = 'CRAFTSMANSHIP',
+  carNumber = ''
+) {
+  const cleanVoter = String(voterToken || 'hq-device').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 48);
+  const cleanCat = WEB_DERBY_BALLOT_CATEGORIES.some(([c]) => c === category) ? category : 'CRAFTSMANSHIP';
+  const cleanCar = String(carNumber || '').replace(/^#/, '').replace(/[^A-Za-z0-9-]/g, '').slice(0, 12);
+  if (!cleanVoter || !cleanCar) return Array.isArray(localVotes) ? localVotes : [];
+  const filtered = (Array.isArray(localVotes) ? localVotes : []).filter(
+    (v) => !(v.voterToken === cleanVoter && v.category === cleanCat)
+  );
+  return [
+    {
+      voterToken: cleanVoter,
+      category: cleanCat,
+      carNumber: cleanCar,
+      castAtIso: new Date().toISOString(),
+    },
+    ...filtered,
+  ];
+}
+
+export function tallyWebSpectatorDerbyBallots(localVotes = [], serverTallies = null) {
+  if (serverTallies && typeof serverTallies === 'object') {
+    const mergeCat = (catKey) => {
+      const counts = {};
+      (Array.isArray(serverTallies[catKey]) ? serverTallies[catKey] : []).forEach((r) => {
+        if (r?.carNumber) counts[r.carNumber] = (counts[r.carNumber] || 0) + (Number(r.votes) || 0);
+      });
+      (Array.isArray(localVotes) ? localVotes : [])
+        .filter((v) => v?.category === catKey && v?.carNumber && v?.voterToken?.startsWith('hq-'))
+        .forEach((v) => {
+          counts[v.carNumber] = (counts[v.carNumber] || 0) + 1;
+        });
+      return Object.entries(counts)
+        .map(([carNumber, votes]) => ({ carNumber, votes }))
+        .sort((a, b) => b.votes - a.votes || a.carNumber.localeCompare(b.carNumber, undefined, { numeric: true }));
+    };
+    const craftsmanship = mergeCat('CRAFTSMANSHIP');
+    const scoutSpirit = mergeCat('SCOUT_SPIRIT');
+    const design = mergeCat('DESIGN');
+    const totalVotes =
+      craftsmanship.reduce((s, r) => s + r.votes, 0) +
+      scoutSpirit.reduce((s, r) => s + r.votes, 0) +
+      design.reduce((s, r) => s + r.votes, 0);
+    return { totalVotes, CRAFTSMANSHIP: craftsmanship, SCOUT_SPIRIT: scoutSpirit, DESIGN: design };
+  }
+
+  const buckets = { CRAFTSMANSHIP: {}, SCOUT_SPIRIT: {}, DESIGN: {} };
+  (Array.isArray(localVotes) ? localVotes : []).forEach((v) => {
+    const cat = buckets[v?.category] ? v.category : 'CRAFTSMANSHIP';
+    const car = String(v?.carNumber || '').replace(/^#/, '').trim();
+    if (car) buckets[cat][car] = (buckets[cat][car] || 0) + 1;
+  });
+  const rank = (obj) =>
+    Object.entries(obj)
+      .map(([carNumber, votes]) => ({ carNumber, votes }))
+      .sort((a, b) => b.votes - a.votes || a.carNumber.localeCompare(b.carNumber, undefined, { numeric: true }));
+  const cList = rank(buckets.CRAFTSMANSHIP);
+  const sList = rank(buckets.SCOUT_SPIRIT);
+  const dList = rank(buckets.DESIGN);
+  return {
+    totalVotes: (Array.isArray(localVotes) ? localVotes : []).length,
+    CRAFTSMANSHIP: cList,
+    SCOUT_SPIRIT: sList,
+    DESIGN: dList,
+  };
+}
+
+export function computeWebDerbyCarSpeedStats(appState = {}) {
+  const cfg = appState.trackTimerAndBallot || buildDefaultWebTrackTimerAndBallot();
+  const lenFt = Math.max(20, Number(cfg.trackLengthFt) || 42);
+  const scaleFactor = Math.max(1, Number(cfg.scaleFactor) || 25);
+  const cars = Array.isArray(appState.derbyAndCheckIn?.derbyCars) ? appState.derbyAndCheckIn.derbyCars : [];
+  const heats = Array.isArray(appState.derbyAndCheckIn?.perfectNHeats) ? appState.derbyAndCheckIn.perfectNHeats : [];
+
+  return cars.map((car) => {
+    const carNum = String(car.carNumber || '').trim();
+    const times = [];
+    let points = 0;
+    heats.forEach((h) => {
+      (h.lanes || []).forEach((ln) => {
+        if (String(ln.carNumber || '').trim() === carNum) {
+          const pl = Number(ln.finishPlace) || 0;
+          if (pl >= 1 && pl <= 4) points += 5 - pl;
+          const sec = Number(ln.elapsedSec) || 0;
+          if (sec > 0.4) times.push(sec);
+        }
+      });
+    });
+    const bestSec = times.length ? Math.min(...times) : Number(car.bestSec) || 0;
+    const avgSec = times.length
+      ? Number((times.reduce((s, t) => s + t, 0) / times.length).toFixed(3))
+      : Number(car.averageSec) || 0;
+    const bestScaleMph = bestSec > 0 ? Number(((lenFt / bestSec) * 0.681818 * scaleFactor).toFixed(1)) : 0;
+    const avgScaleMph = avgSec > 0 ? Number(((lenFt / avgSec) * 0.681818 * scaleFactor).toFixed(1)) : 0;
+    return {
+      carNumber: carNum,
+      unitLabel: car.unitLabel || 'Frontier Pack',
+      rankLabel: car.rankLabel || 'Cub Scout',
+      heatsRun: times.length,
+      points,
+      bestSec: bestSec > 0 ? Number(bestSec.toFixed(3)) : 0,
+      avgSec,
+      bestScaleMph,
+      avgScaleMph,
+    };
+  }).sort((a, b) => b.points - a.points || (a.avgSec || 99) - (b.avgSec || 99));
+}
+
+export function buildWebClosingAwardsEmceeScript(appState = {}, serverTallies = null) {
+  const chairName = appState.profile?.name || 'Chad Geist';
+  const speedRows = computeWebDerbyCarSpeedStats(appState);
+  const ballot = tallyWebSpectatorDerbyBallots(
+    appState.trackTimerAndBallot?.localBallotVotes || [],
+    serverTallies
+  );
+  const klondike = computeKlondikeStandings(appState.klondikeDerby?.patrolRuns || []);
+  const firstAid = (appState.firstAidMeet?.scores || []).length;
+
+  const top1 = speedRows[0] || null;
+  const top2 = speedRows[1] || null;
+  const top3 = speedRows[2] || null;
+  const craftWin = ballot.CRAFTSMANSHIP[0] || null;
+  const spiritWin = ballot.SCOUT_SPIRIT[0] || null;
+  const designWin = ballot.DESIGN[0] || null;
+
+  const slides = [
+    {
+      step: 0,
+      badge: 'SLIDE 1 OF 4 • PEOPLE’S CHOICE SHOWCASE',
+      headline: '🏅 Spectator People’s Choice Awards (Car # Only)',
+      rows: [
+        `🛠️ Best Craftsmanship: ${craftWin ? `Car #${craftWin.carNumber} (${craftWin.votes} vote${craftWin.votes === 1 ? '' : 's'})` : 'Ballot Open — Scan QR to Vote'}`,
+        `⚜️ Most Scout Spirit: ${spiritWin ? `Car #${spiritWin.carNumber} (${spiritWin.votes} vote${spiritWin.votes === 1 ? '' : 's'})` : 'Ballot Open — Scan QR to Vote'}`,
+        `🎨 Best Creative Design: ${designWin ? `Car #${designWin.carNumber} (${designWin.votes} vote${designWin.votes === 1 ? '' : 's'})` : 'Ballot Open — Scan QR to Vote'}`,
+      ],
+    },
+    {
+      step: 1,
+      badge: 'SLIDE 2 OF 4 • 3RD PLACE PODIUM REVEAL',
+      headline: top3
+        ? `🥉 3rd Place District Speed — Car #${top3.carNumber} (${top3.unitLabel})`
+        : klondike[2]
+          ? `🥉 3rd Place Klondike — ${klondike[2].unitLabel} • ${klondike[2].patrolName}`
+          : '🥉 3rd Place District Honor Reveal',
+      rows: top3
+        ? [`${top3.points} Points • Avg ${top3.avgSec.toFixed(3)}s • Peak ${top3.bestScaleMph} Scale MPH (${top3.rankLabel})`]
+        : ['Applause for all participating Frontier Packs & Troops!'],
+    },
+    {
+      step: 2,
+      badge: 'SLIDE 3 OF 4 • 2ND PLACE RUNNER-UP REVEAL',
+      headline: top2
+        ? `🥈 2nd Place District Speed — Car #${top2.carNumber} (${top2.unitLabel})`
+        : klondike[1]
+          ? `🥈 2nd Place Klondike — ${klondike[1].unitLabel} • ${klondike[1].patrolName}`
+          : '🥈 2nd Place District Runner-Up Reveal',
+      rows: top2
+        ? [`${top2.points} Points • Avg ${top2.avgSec.toFixed(3)}s • Peak ${top2.bestScaleMph} Scale MPH (${top2.rankLabel})`]
+        : ['Outstanding Scout Spirit and teamwork across every lane & station!'],
+    },
+    {
+      step: 3,
+      badge: 'SLIDE 4 OF 4 • GRAND CHAMPIONSHIP REVEAL',
+      headline: top1
+        ? `🏆 1st Place Frontier District Champion — Car #${top1.carNumber} (${top1.unitLabel})`
+        : klondike[0]
+          ? `🏆 1st Place Frontier Klondike Champion — ${klondike[0].unitLabel} • ${klondike[0].patrolName}`
+          : '🏆 Frontier District Grand Champion Reveal',
+      rows: top1
+        ? [
+            `Champion Car #${top1.carNumber} (${top1.unitLabel} • ${top1.rankLabel}) — ${top1.points} Pts • Avg ${top1.avgSec.toFixed(3)}s • ${top1.bestScaleMph} Scale MPH!`,
+            top2 ? `🥈 2nd: Car #${top2.carNumber} (${top2.unitLabel})` : '',
+            top3 ? `🥉 3rd: Car #${top3.carNumber} (${top3.unitLabel})` : '',
+          ].filter(Boolean)
+        : ['Congratulations to all Frontier District Scouts, Leaders & Support Team Volunteers!'],
+    },
+  ];
+
+  const scriptText = [
+    `FRONTIER DISTRICT CLOSING CEREMONY & AWARDS EMCEE SCRIPT`,
+    `Emcee: ${chairName}, Frontier District Activities Chair (Hawk Mountain Council)`,
+    `══════════════════════════════════════════════════════════════════`,
+    `1. THANK YOU & LEAVE-NO-TRACE CALLOUT:`,
+    `   "Scouts, families, and unit leaders — let's give a huge Frontier District round of applause to our Pit Crew, Scale Inspectors, Station Judges, and Health Officer! Remember: pick up your unit's event patches and Official Track Speed MPH Cards at HQ once your Leave-No-Trace check-out is signed off."`,
+    ``,
+    `2. SPECTATOR PEOPLE'S CHOICE AWARDS (${ballot.totalVotes} Spectator Votes Cast — Car # Only):`,
+    `   • Best Craftsmanship: ${craftWin ? `Car #${craftWin.carNumber} (${craftWin.votes} votes)` : 'Announce from table judge sheet'}`,
+    `   • Most Scout Spirit:  ${spiritWin ? `Car #${spiritWin.carNumber} (${spiritWin.votes} votes)` : 'Announce from table judge sheet'}`,
+    `   • Best Design:        ${designWin ? `Car #${designWin.carNumber} (${designWin.votes} votes)` : 'Announce from table judge sheet'}`,
+    ``,
+    `3. CHAMPIONSHIP PODIUM REVEAL (Advance Gym-TV Slides 3rd -> 2nd -> 1st):`,
+    `   • 🥉 In 3rd Place: ${top3 ? `Car #${top3.carNumber} from ${top3.unitLabel} (${top3.avgSec.toFixed(3)}s avg • ${top3.bestScaleMph} Scale MPH)!` : klondike[2] ? `${klondike[2].unitLabel} ${klondike[2].patrolName} (${klondike[2].totalPoints} pts)!` : '3rd Place Podium Unit'}`,
+    `   • 🥈 In 2nd Place: ${top2 ? `Car #${top2.carNumber} from ${top2.unitLabel} (${top2.avgSec.toFixed(3)}s avg • ${top2.bestScaleMph} Scale MPH)!` : klondike[1] ? `${klondike[1].unitLabel} ${klondike[1].patrolName} (${klondike[1].totalPoints} pts)!` : '2nd Place Podium Unit'}`,
+    `   • 🏆 And our Frontier District Grand Champion: ${top1 ? `Car #${top1.carNumber} from ${top1.unitLabel} (${top1.avgSec.toFixed(3)}s avg • ${top1.bestScaleMph} Scale MPH)!` : klondike[0] ? `${klondike[0].unitLabel} ${klondike[0].patrolName} (${klondike[0].totalPoints} pts)!` : firstAid ? 'Top First Aid Meet Patrol!' : '1st Place Podium Unit!'}`,
+    ``,
+    `4. SAFE TRAVELS & NEXT FRONTIER EVENT INVITE:`,
+    `   "Travel home safely, keep living the Scout Oath and Law, and we'll see your unit leaders at our 2nd-Wednesday Frontier Roundtable!"`,
+  ].join('\n');
+
+  return { slides, scriptText };
+}
+
+export function buildWebFinishLineJudgeOverlaySvg(
+  heatNumber = 1,
+  lanes = [],
+  judgeNote = ''
+) {
+  const ts = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const safeLanes = (Array.isArray(lanes) && lanes.length
+    ? lanes
+    : [
+        { laneNumber: 1, carNumber: '101', finishPlace: 1, elapsedSec: 3.041 },
+        { laneNumber: 2, carNumber: '102', finishPlace: 2, elapsedSec: 3.058 },
+        { laneNumber: 3, carNumber: '103', finishPlace: 3, elapsedSec: 3.089 },
+        { laneNumber: 4, carNumber: '104', finishPlace: 4, elapsedSec: 3.112 },
+      ]
+  ).slice(0, 6);
+  const laneHeight = Math.floor(170 / Math.max(1, safeLanes.length));
+
+  return `<svg viewBox="0 0 600 220" style="width:100%;height:200px;border-radius:12px;background:#050f14;border:1.5px solid #f59e0b;display:block;" role="img" aria-label="Finish-line alignment reticle for Heat ${Number(heatNumber) || 1}">
+    <rect x="0" y="0" width="600" height="28" fill="#0d2630"/>
+    <text x="12" y="19" fill="#fbbf24" font-size="12" font-weight="800">🏁 FINISH-LINE PHOTO-JUDGE RETICLE • HEAT #${Number(heatNumber) || 1} • ${escapeWave2Html(ts)} (ZERO YOUTH PII)</text>
+    <line x1="470" y1="28" x2="470" y2="198" stroke="#ef4444" stroke-width="3" stroke-dasharray="6 3"/>
+    <line x1="456" y1="28" x2="456" y2="198" stroke="#38bdf8" stroke-width="1" stroke-dasharray="3 3"/>
+    <line x1="484" y1="28" x2="484" y2="198" stroke="#38bdf8" stroke-width="1" stroke-dasharray="3 3"/>
+    <text x="415" y="42" fill="#fca5a5" font-size="10" font-weight="800">LASER GATE</text>
+    ${safeLanes.map((ln, idx) => {
+      const y = 34 + idx * laneHeight;
+      const offsetPx = ((Number(ln.finishPlace) || idx + 1) - 1) * 18;
+      const noseX = 470 - offsetPx;
+      return `<g>
+        <line x1="16" y1="${y + laneHeight - 4}" x2="584" y2="${y + laneHeight - 4}" stroke="#193b48" stroke-width="1"/>
+        <text x="18" y="${y + 18}" fill="#e2e8f0" font-size="12" font-weight="800">LANE ${Number(ln.laneNumber) || idx + 1} • CAR #${escapeWave2Html(ln.carNumber || '—')}</text>
+        <rect x="${noseX - 48}" y="${y + 5}" width="48" height="16" rx="4" fill="#10b981" opacity="0.88"/>
+        <circle cx="${noseX}" cy="${y + 13}" r="4" fill="#fbbf24"/>
+        <text x="500" y="${y + 18}" fill="#6ee7b7" font-size="11.5" font-weight="800">${ln.finishPlace ? `#${ln.finishPlace}` : ''}${Number(ln.elapsedSec) > 0 ? ` (${Number(ln.elapsedSec).toFixed(3)}s)` : ''}</text>
+      </g>`;
+    }).join('')}
+    <text x="12" y="213" fill="#94a3b8" font-size="11">${escapeWave2Html(judgeNote || 'Align car nose tip against red vertical Laser Gate reticle to verify close manual tie-breaks.')}</text>
+  </svg>`;
+}
+
+export function buildWebTrackSpeedKeepsakePrintHtml(appState = {}) {
+  const studio = appState.crestStudio || {};
+  const pal = resolveWebCrestPalette(studio.accentPalette);
+  const cfg = appState.trackTimerAndBallot || buildDefaultWebTrackTimerAndBallot();
+  const rows = computeWebDerbyCarSpeedStats(appState);
+  const sampleRows = rows.length
+    ? rows
+    : [{ carNumber: '101', unitLabel: 'Pack 412', rankLabel: 'Wolf', heatsRun: 4, points: 14, bestSec: 3.041, avgSec: 3.079, bestScaleMph: 235.4 }];
+  const baseFontCss = resolveWebPrintBaseFontCss(appState, 12);
+
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"/><title>Official Frontier Track Speed & Scale MPH Keepsake Cards</title>
+  <style>
+    @page { size: letter portrait; margin: 0.35in; }
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: #fff; ${baseFontCss} }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .card { border: 2.5px solid ${pal.accentHex}; border-radius: 14px; padding: 14px; break-inside: avoid; page-break-inside: avoid; }
+    .mph { font-size: 28px; font-weight: 900; color: ${pal.primaryHex}; margin: 6px 0; font-variant-numeric: tabular-nums; }
+    .meta { display: flex; justify-content: space-between; border-top: 1px dashed #cbd5e1; padding-top: 6px; margin-top: 8px; font-weight: 700; }
+  </style></head><body>
+    ${renderWebBrandedHeaderHtml(
+      studio,
+      'FRONTIER DISTRICT PINEWOOD DERBY • OFFICIAL TRACK SPEED KEEPSAKES',
+      `Zero-PII Car # & Pack # Speed Certificates (${cfg.trackLengthFt || 42} ft Track • 1:${cfg.scaleFactor || 25} Scale MPH)`,
+      studio.headerMotto
+    )}
+    <div class="grid">
+      ${sampleRows.map((r) => `
+        <div class="card">
+          <div style="font-size:11px;font-weight:800;text-transform:uppercase;color:#475569;">Frontier District • Hawk Mountain Council</div>
+          <div style="font-size:20px;font-weight:900;margin-top:2px;">🏎️ CAR #${escapeWave2Html(r.carNumber)} • ${escapeWave2Html(r.unitLabel)}</div>
+          <div style="font-weight:700;color:#334155;">Rank Division: ${escapeWave2Html(r.rankLabel)}</div>
+          <div class="mph">${r.bestScaleMph > 0 ? `${r.bestScaleMph.toFixed(1)} SCALE MPH` : 'INSPECTED & RACE-READY'}</div>
+          <div class="meta">
+            <span>Best Run: ${r.bestSec > 0 ? `${r.bestSec.toFixed(3)}s` : '—'}</span>
+            <span>4-Lane Avg: ${r.avgSec > 0 ? `${r.avgSec.toFixed(3)}s` : '—'}</span>
+            <span>Points: ${r.points}</span>
+          </div>
+        </div>
+      `).join('')}
+    </div>
+  </body></html>`;
+}
+
+// ----------------------------------------------------------------------------
+// WAVE 7 (v19.2.0): CROSS-COMMITTEE SYNERGY (CAMPING, TRAINING, MEMBERSHIP, OA & COMMISSIONERS)
+// ----------------------------------------------------------------------------
+
+export const WEB_LEADER_TRAINING_COURSES = [
+  ['BALOO', '🏕️ BALOO (Basic Adult Leader Outdoor Orientation)'],
+  ['IOLS', '🪓 IOLS (Introduction to Outdoor Leader Skills)'],
+  ['RANGEMASTER', '🏹 Cub Shooting Sports Rangemaster (BB / Archery / Slingshot)'],
+  ['WFA_CPR', '🩺 Wilderness First Aid / CPR Booster'],
+  ['YPT_LIVE', '🛡️ Youth Protection & SAFE Event Lead Briefing'],
+];
+
+export const WEB_FRONTIER_COMMITTEE_PILLARS = [
+  ['ACTIVITIES', 'Activities (Chad Geist)'],
+  ['CAMPING_OA', 'Camping & OA (Rudolph Clay Mayrhofer)'],
+  ['TRAINING', 'Training (Andrew Clifford Heizmann)'],
+  ['MEMBERSHIP', 'Membership (Elizabeth Jane Witters)'],
+  ['ADVANCEMENT', 'Advancement (Dudley Edward Snyder)'],
+  ['COMMISSIONER', 'Commissioner (Andrew Rimby)'],
+  ['KEY_3', 'Key 3 (Randy Harders / Mandy Hinkel / Abby Wertman ext. 1233)'],
+];
+
+export function buildDefaultWebCrossCommitteeSynergy() {
+  return {
+    oaServiceRequests: [],
+    leaderTrainingBlocks: [],
+    bringABuddyLogs: [],
+    oaYouthStaffBlocks: [],
+    crossChairActions: [],
+  };
+}
+
+export function evaluateWebOaYouthStaffTwoDeep(blocks = []) {
+  const rows = (Array.isArray(blocks) ? blocks : []).map((b) => {
+    const youthCount = Math.max(0, Math.round(Number(b.aggregateYouthArrowmenCount) || 0));
+    const adult1 = String(b.adultAdviserPrimary || '').trim();
+    const adult2 = String(b.adultAdviserPartner || '').trim();
+    const pairedAdultsCount = (adult1 ? 1 : 0) + (adult2 ? 1 : 0);
+    const yptVerified = b.yptVerified !== false;
+    const twoDeepCompliant = pairedAdultsCount >= 2 && yptVerified;
+    return {
+      ...b,
+      stationOrCeremonyRole: scrubWebZeroPiiText(b.stationOrCeremonyRole || 'Kittatinny Lodge Station Crew'),
+      aggregateYouthArrowmenCount: youthCount,
+      pairedAdultsCount,
+      twoDeepCompliant,
+      badge: twoDeepCompliant
+        ? `🟢 2-Deep SAFE (${pairedAdultsCount} Adults • ${youthCount} OA Youth)`
+        : `🔴 Needs 2nd 21+ YPT Adviser (${pairedAdultsCount}/2)`,
+      pillCls: twoDeepCompliant ? 'good' : 'urgent',
+    };
+  });
+  const totalOaYouth = rows.reduce((s, r) => s + r.aggregateYouthArrowmenCount, 0);
+  const allCompliant = rows.every((r) => r.twoDeepCompliant);
+  return {
+    rows,
+    totalOaYouth,
+    allCompliant,
+    summaryBadge: rows.length === 0
+      ? '0 OA Youth Station Crews'
+      : allCompliant
+        ? `🟢 ${rows.length} Crew(s) • ${totalOaYouth} OA Youth (100% 2-Deep ✓)`
+        : `🔴 Two-Deep Adviser Gap Detected`,
+  };
+}
+
+export function summarizeWebBringABuddyTurnout(logs = []) {
+  const safe = Array.isArray(logs) ? logs : [];
+  const totalGuests = safe.reduce((s, x) => s + Math.max(0, Number(x.guestYouthCount) || 0), 0);
+  const totalParents = safe.reduce((s, x) => s + Math.max(0, Number(x.guestParentCount) || 0), 0);
+  const totalLeads = safe.reduce((s, x) => s + Math.max(0, Number(x.joinInquiriesCount) || 0), 0);
+  return {
+    entriesCount: safe.length,
+    totalGuests,
+    totalParents,
+    totalLeads,
+  };
+}
+
+export function computeWebCommissionerMissedYouRadar(appState = {}) {
+  const units = Array.isArray(appState.frontierUnits) ? appState.frontierUnits : [];
+  const acts = Array.isArray(appState.activities) ? appState.activities : [];
+  const loans = Array.isArray(appState.gearLoans) ? appState.gearLoans : [];
+
+  const rows = units.map((u) => {
+    const isPack = String(u.unitType || '').toUpperCase() === 'PACK' || /^pack/i.test(u.unitLabel || '');
+    const relevantActs = acts.filter((a) =>
+      isPack ? a.track === 'CUB_SCOUTS' || a.track === 'DAY_CAMP' : a.track === 'SCOUTS_BSA'
+    );
+    const attendedCount = relevantActs.filter((a) =>
+      ['REGISTERED', 'CHECKED_IN'].includes((a.unitParticipation || {})[u.id])
+    ).length;
+    const activeLoans = loans.filter(
+      (g) => !g.returnedDate && String(g.borrowerUnit || '').toLowerCase() === String(u.unitLabel || '').toLowerCase()
+    ).length;
+    const missedAllRecent = relevantActs.length > 0 && attendedCount === 0;
+    return {
+      unitId: u.id,
+      unitLabel: u.unitLabel || 'Frontier Unit',
+      unitType: isPack ? 'PACK' : 'TROOP',
+      attendedCount,
+      relevantEventsCount: relevantActs.length,
+      activeLoans,
+      needsSupportiveOutreach: missedAllRecent,
+      outreachBrief: missedAllRecent
+        ? `Friendly check-in with ${u.unitLabel}: invite to upcoming ${relevantActs[0]?.title || 'Frontier event'} & offer District Pinewood Track / Gear Tote loan.`
+        : `Active (${attendedCount}/${relevantActs.length} event(s))`,
+    };
+  });
+
+  const missedUnits = rows.filter((r) => r.needsSupportiveOutreach);
+  return {
+    totalUnits: rows.length,
+    missedCount: missedUnits.length,
+    missedUnits,
+    allRows: rows,
+  };
+}
+
+export function buildWebBringABuddyWelcomePrintHtml(appState = {}) {
+  const studio = appState.crestStudio || {};
+  const pal = resolveWebCrestPalette(studio.accentPalette);
+  const sum = summarizeWebBringABuddyTurnout(appState.crossCommitteeSynergy?.bringABuddyLogs || []);
+  const beAScoutUrl = 'https://beascout.scouting.org/';
+  const baseFontCss = resolveWebPrintBaseFontCss(appState, 12.5);
+
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"/><title>Frontier District Bring-a-Buddy Welcome & BeAScout.org QR Sheet</title>
+  <style>
+    @page { size: letter portrait; margin: 0.4in; }
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: #fff; ${baseFontCss} }
+    .hero-box { border: 3px solid ${pal.accentHex}; border-radius: 16px; padding: 18px; display: flex; justify-content: space-between; align-items: center; gap: 18px; margin-bottom: 14px; }
+    .steps { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .step-card { border: 1.5px solid #cbd5e1; border-radius: 12px; padding: 12px; }
+  </style></head><body>
+    ${renderWebBrandedHeaderHtml(
+      studio,
+      'WELCOME TO FRONTIER DISTRICT SCOUTING • BRING-A-BUDDY OPEN HOUSE',
+      'Membership Chair: Elizabeth Jane Witters • Unit Growth Exec: Sarah Sechrist (610) 926-3406 ext. 1221',
+      studio.headerMotto
+    )}
+    <div class="hero-box">
+      <div>
+        <div style="font-size:20px;font-weight:900;color:${pal.primaryHex};">Find Your Local Frontier Cub Scout Pack or Scouts BSA Troop!</div>
+        <p style="margin:8px 0;">Scan the official <strong>BeAScout.org</strong> QR code with your phone camera to enter your Berks County ZIP code and connect directly with a nearby Frontier Pack or Troop.</p>
+        <div style="font-weight:800;">Beaver Family Service Center • 5027 Pottsville Pike, Reading, PA 19605 • (610) 926-3406</div>
+      </div>
+      <div style="text-align:center;flex-shrink:0;">
+        ${renderWebQrSvg(beAScoutUrl, 148)}
+        <div style="font-weight:800;font-size:11px;margin-top:4px;">beascout.scouting.org</div>
+      </div>
+    </div>
+    <div class="steps">
+      <div class="step-card">
+        <strong>🏕️ Cub Scouts (Grades K–5 • Lions to Arrow of Light)</strong>
+        <p>Pinewood Derby, Raingutter Regatta, Fishing Derby, Spook-O-Ree, District Day Camp &amp; family campouts!</p>
+      </div>
+      <div class="step-card">
+        <strong>⚜️ Scouts BSA (Ages 11–17 • Frontier Troops)</strong>
+        <p>First Aid Meet, Winter Klondike Sled Derby, Hawk Mountain Scout Reservation Camporees, leadership &amp; Eagle trail!</p>
+      </div>
+    </div>
+    <p style="margin-top:14px;font-weight:700;color:#475569;">Aggregate Open-House Turnout Logged (Zero Youth PII): ${sum.totalGuests} Visiting Youth • ${sum.totalParents} Visiting Parents/Guardians • ${sum.totalLeads} Pack/Troop Join Inquiries</p>
+  </body></html>`;
+}
+
+// ----------------------------------------------------------------------------
+// WAVE 8 (v19.3.0): MULTI-YEAR INFLATION FORECASTER, 3-TIER PRICING,
+//                   CAMPERSHIP WAIVERS, PA 6% TAX GUARD & BEAVER CENTER VAULT
+// ----------------------------------------------------------------------------
+
+export function buildDefaultWebFiscalForecastAndVault() {
+  return {
+    annualInflationPct: 4.0,
+    forecastThroughYear: 2030,
+    threeTierModel: {
+      fixedCost: 350,
+      variablePerScout: 7.5,
+      expectedYouth: 100,
+      earlyFee: 12,
+      regularFee: 15,
+      walkInFee: 18,
+      earlyPct: 50,
+      regularPct: 35,
+      walkInPct: 15,
+    },
+    campershipWaivers: [],
+  };
+}
+
+export function forecastWebMultiYearEventCosts(
+  baseLines = [],
+  startYear = 2026,
+  endYear = 2030,
+  annualInflationPct = 4.0,
+  expectedYouth = 100
+) {
+  const safeRate = Math.max(0, Math.min(25, Number(annualInflationPct) || 4.0)) / 100;
+  const sYr = Math.max(2025, Math.round(Number(startYear) || 2026));
+  const eYr = Math.max(sYr + 1, Math.min(sYr + 8, Math.round(Number(endYear) || 2030)));
+  const youth = Math.max(1, Math.round(Number(expectedYouth) || 100));
+
+  const lines = Array.isArray(baseLines) && baseLines.length
+    ? baseLines
+    : [
+        { category: '3" Embroidered Event Patches (ext. 1210)', baseTotalUsd: 265 },
+        { category: 'Venue / COI / Range Consumables (ext. 1218)', baseTotalUsd: 220 },
+        { category: 'Awards, Streamers & Trophies', baseTotalUsd: 165 },
+        { category: 'Medical, Moulage & Hydration Hospitality', baseTotalUsd: 130 },
+      ];
+
+  const baseSum = lines.reduce((s, l) => s + Math.max(0, Number(l.baseTotalUsd) || 0), 0);
+  const years = [];
+  for (let y = sYr; y <= eYr; y += 1) {
+    const yrsElapsed = y - sYr;
+    const factor = Math.pow(1 + safeRate, yrsElapsed);
+    const projectedTotalCost = Number((baseSum * factor).toFixed(2));
+    const breakEvenPerScout = Number((projectedTotalCost / youth).toFixed(2));
+    const recommendedZeroDeficitFee = Math.ceil(breakEvenPerScout);
+    years.push({
+      year: y,
+      inflationMultiplier: Number(factor.toFixed(4)),
+      projectedTotalCost,
+      breakEvenPerScout,
+      recommendedZeroDeficitFee,
+      projectedSurplusBuffer: Number((recommendedZeroDeficitFee * youth - projectedTotalCost).toFixed(2)),
+    });
+  }
+  return {
+    startYear: sYr,
+    endYear: eYr,
+    annualInflationPct: Number((safeRate * 100).toFixed(1)),
+    expectedYouth: youth,
+    baseYearCostUsd: Number(baseSum.toFixed(2)),
+    lines,
+    years,
+  };
+}
+
+export function simulateWebThreeTierRegistrationPricing(cfg = {}) {
+  const fixedCost = Math.max(0, Number(cfg.fixedCost ?? 350) || 0);
+  const variablePerScout = Math.max(0, Number(cfg.variablePerScout ?? 7.5) || 0);
+  const expectedYouth = Math.max(1, Math.round(Number(cfg.expectedYouth ?? 100) || 100));
+  const earlyFee = Math.max(0, Number(cfg.earlyFee ?? 12) || 0);
+  const regularFee = Math.max(0, Number(cfg.regularFee ?? 15) || 0);
+  const walkInFee = Math.max(0, Number(cfg.walkInFee ?? 18) || 0);
+
+  const rawEarly = Math.max(0, Number(cfg.earlyPct ?? 50));
+  const rawReg = Math.max(0, Number(cfg.regularPct ?? 35));
+  const rawWalk = Math.max(0, Number(cfg.walkInPct ?? 15));
+  const pctSum = Math.max(1, rawEarly + rawReg + rawWalk);
+
+  const earlyCount = Math.round((expectedYouth * rawEarly) / pctSum);
+  const regularCount = Math.round((expectedYouth * rawReg) / pctSum);
+  const walkInCount = Math.max(0, expectedYouth - earlyCount - regularCount);
+
+  const grossRevenue = Number((earlyCount * earlyFee + regularCount * regularFee + walkInCount * walkInFee).toFixed(2));
+  const totalCost = Number((fixedCost + variablePerScout * expectedYouth).toFixed(2));
+  const netMargin = Number((grossRevenue - totalCost).toFixed(2));
+  const blendedFeePerScout = Number((grossRevenue / expectedYouth).toFixed(2));
+  const uniformBreakEvenFee = Number((totalCost / expectedYouth).toFixed(2));
+  const isZeroDeficit = netMargin >= 0;
+
+  return {
+    fixedCost,
+    variablePerScout,
+    expectedYouth,
+    earlyCount,
+    regularCount,
+    walkInCount,
+    earlyFee,
+    regularFee,
+    walkInFee,
+    grossRevenue,
+    totalCost,
+    netMargin,
+    blendedFeePerScout,
+    uniformBreakEvenFee,
+    isZeroDeficit,
+    verdictBadge: isZeroDeficit
+      ? `🟢 ZERO-DEFICIT (+$${netMargin.toFixed(2)} Buffer • Blended $${blendedFeePerScout.toFixed(2)}/Scout)`
+      : `🔴 DEFICIT RISK (-$${Math.abs(netMargin).toFixed(2)} • Raise Early-Bird >= $${Math.ceil(uniformBreakEvenFee)})`,
+    pillCls: isZeroDeficit ? 'good' : 'urgent',
+  };
+}
+
+export function reconcileWebCampershipFeeWaivers(waivers = [], grossCashAndCheckDeposit = 0) {
+  const rows = (Array.isArray(waivers) ? waivers : []).map((w) => {
+    const spots = Math.max(1, Math.round(Number(w.youthSpotsCovered) || 1));
+    const perSpot = Math.max(0, Number(w.feeWaivedPerSpotUsd) || 0);
+    const lineOffsetUsd = Number((spots * perSpot).toFixed(2));
+    return {
+      ...w,
+      unitLabel: scrubWebZeroPiiText(w.unitLabel || 'Frontier Unit'),
+      sponsorOrFundLabel: scrubWebZeroPiiText(w.sponsorOrFundLabel || 'Council Campership / Sponsor (ext. 1216)'),
+      youthSpotsCovered: spots,
+      feeWaivedPerSpotUsd: perSpot,
+      lineOffsetUsd,
+    };
+  });
+  const totalSpots = rows.reduce((s, r) => s + r.youthSpotsCovered, 0);
+  const totalWaivedDollars = Number(rows.reduce((s, r) => s + r.lineOffsetUsd, 0).toFixed(2));
+  const cashDep = Math.max(0, Number(grossCashAndCheckDeposit) || 0);
+  const combinedProgramValue = Number((cashDep + totalWaivedDollars).toFixed(2));
+  return {
+    rows,
+    totalSpots,
+    totalWaivedDollars,
+    cashAndCheckDeposit: Number(cashDep.toFixed(2)),
+    combinedProgramValue,
+  };
+}
+
+export function auditWebReceiptsForDuplicatesAndPaTax(expenseLedger = []) {
+  const list = Array.isArray(expenseLedger) ? expenseLedger : [];
+  const seenBySig = new Map();
+  const duplicateAlerts = [];
+  const paSalesTaxAlerts = [];
+
+  list.forEach((entry) => {
+    const amt = Number(entry?.amount) || 0;
+    const dt = String(entry?.date || '').trim();
+    const payee = String(entry?.payee || '').trim().toLowerCase();
+    const desc = String(entry?.description || '');
+    const sig = `${dt}|${amt.toFixed(2)}|${payee}`;
+    if (amt > 0) {
+      if (seenBySig.has(sig)) {
+        duplicateAlerts.push({
+          id: entry.id,
+          amount: amt,
+          date: dt,
+          description: desc,
+          reason: `Matches existing $${amt.toFixed(2)} receipt on ${dt || 'same date'} (${entry.payee || 'same payee'}).`,
+        });
+      } else {
+        seenBySig.set(sig, entry.id);
+      }
+    }
+    if (/\b(?:pa\s*tax|sales\s*tax|6(?:\.0+)?%\s*tax|tax\s*included|paid\s*tax)\b/i.test(desc)) {
+      paSalesTaxAlerts.push({
+        id: entry.id,
+        amount: amt,
+        description: desc,
+        estimatedRecoverableTaxUsd: Number((amt - amt / 1.06).toFixed(2)),
+        reason: '6% PA sales tax detected — request Hawk Mountain Council PA Sales-Tax Exemption form from Linda Preston (ext. 1212).',
+      });
+    }
+  });
+
+  const clean = duplicateAlerts.length === 0 && paSalesTaxAlerts.length === 0;
+  return {
+    totalReceiptsAudited: list.length,
+    duplicateAlerts,
+    paSalesTaxAlerts,
+    isClean: clean,
+    badge: clean
+      ? `🟢 ${list.length} Receipt(s) Audited — 0 Duplicates • Tax-Exempt Clean`
+      : `⚠️ ${duplicateAlerts.length} Dup • ${paSalesTaxAlerts.length} PA Tax Alert(s)`,
+    pillCls: clean ? 'good' : 'warn',
+  };
+}
+
+export function buildWebIndexedCouncilFiscalAuditBundleHtml(appState = {}, activityId = '') {
+  const studio = appState.crestStudio || {};
+  const pal = resolveWebCrestPalette(studio.accentPalette);
+  const baseFontCss = resolveWebPrintBaseFontCss(appState, 11.5);
+  const acts = Array.isArray(appState.activities) ? appState.activities : [];
+  const act = acts.find((a) => a.id === activityId) || acts[0] || {
+    title: 'Frontier District Event Fiscal Packet',
+    targetDate: new Date().toISOString().slice(0, 10),
+    venue: 'Hawk Mountain Scout Reservation / Frontier Venue',
+    feePerYouth: 15,
+    fixedCostEstimate: 350,
+    perScoutVariableCost: 7.5,
+    expectedYouthForBudget: 100,
+    checkedInYouth: 0,
+  };
+
+  const ledger = (appState.expenseLedger || []).filter((e) => !activityId || !e.activityId || e.activityId === act.id);
+  const receiptTotal = ledger.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+  const audit = auditWebReceiptsForDuplicatesAndPaTax(ledger);
+  const env = (appState.depositEnvelopes || []).find((d) => d.activityId === act.id) || {
+    prePaidYouthCount: act.checkedInYouth || 0,
+    walkInCashDollars: 0,
+    walkInChecksDollars: 0,
+  };
+  const walkInTotal = (Number(env.walkInCashDollars) || 0) + (Number(env.walkInChecksDollars) || 0);
+  const campRec = reconcileWebCampershipFeeWaivers(
+    appState.fiscalForecastAndVault?.campershipWaivers || [],
+    walkInTotal
+  );
+  const regRevenue =
+    (Number(act.budgetIncome) || 0) > 0
+      ? Number(act.budgetIncome)
+      : (Number(act.checkedInYouth) || Number(act.expectedYouthForBudget) || 0) * (Number(act.feePerYouth) || 0);
+  const totalExpenses = Math.max(Number(act.budgetExpenses) || 0, receiptTotal);
+  const netSurplus = regRevenue + walkInTotal - totalExpenses;
+
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"/><title>Indexed Council Fiscal Audit Bundle — ${escapeWave2Html(act.title)}</title>
+  <style>
+    @page { size: letter portrait; margin: 0.4in; }
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: #fff; ${baseFontCss} }
+    h2 { font-size: 14px; text-transform: uppercase; letter-spacing: 0.04em; color: ${pal.primaryHex}; border-bottom: 2px solid ${pal.accentHex}; padding-bottom: 3px; margin: 14px 0 6px; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 8px; }
+    th, td { border-bottom: 1px solid #cbd5e1; padding: 5px 6px; text-align: left; font-variant-numeric: tabular-nums; }
+    .toc { border: 1.5px solid #94a3b8; border-radius: 10px; padding: 10px 14px; background: #f8fafc; margin-bottom: 10px; }
+    .sig-row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 18px; margin-top: 22px; }
+    .sig-line { border-top: 1.5px solid #334155; padding-top: 4px; font-size: 11px; font-weight: 700; }
+  </style></head><body>
+    ${renderWebBrandedHeaderHtml(
+      studio,
+      'BEAVER FAMILY SERVICE CENTER • INDEXED COUNCIL FISCAL AUDIT BUNDLE',
+      `${act.title} (${act.targetDate || 'Date TBD'}) • Accounting: Linda Preston (ext. 1212) • DE: Abby Rose Wertman (ext. 1233)`,
+      studio.headerMotto
+    )}
+    <div class="toc">
+      <strong>PACKET INDEX (30-DAY COUNCIL CLOSEOUT &amp; ZERO-DEFICIT VERIFICATION):</strong>
+      <div>§1. Council Activity Budget Approval Worksheet • §2. Walk-In Cash/Check Deposit Transmittal (ext. 1212) • §3. Anonymous Campership &amp; Sponsor Fee-Waiver Offset Ledger (Ann Brugger ext. 1216) • §4. Itemized Receipt Ledger &amp; PA 6% Sales-Tax / Duplicate Audit • §5. Final Zero-Deficit P&amp;L Sign-Off</div>
+    </div>
+
+    <h2>§1. Council Budget Approval &amp; Break-Even Basis</h2>
+    <table>
+      <tbody>
+        <tr><td><strong>Activity / Venue</strong></td><td>${escapeWave2Html(act.title)} @ ${escapeWave2Html(act.venue || 'Venue TBA')}</td><td><strong>Youth Fee Tier</strong></td><td>$${Number(act.feePerYouth || 0).toFixed(2)} / Scout</td></tr>
+        <tr><td><strong>Fixed Cost Estimate</strong></td><td>$${Number(act.fixedCostEstimate || 0).toFixed(2)}</td><td><strong>Per-Scout Variable</strong></td><td>$${Number(act.perScoutVariableCost || 0).toFixed(2)} (Basis: ${Number(act.expectedYouthForBudget) || 40} Youth)</td></tr>
+      </tbody>
+    </table>
+
+    <h2>§2. Event-Day Gate Deposit Transmittal (Linda Preston • ext. 1212)</h2>
+    <table>
+      <tbody>
+        <tr><td>Pre-Paid Black Pug Youth</td><td>${Number(env.prePaidYouthCount) || 0}</td><td>Walk-In Cash Envelope</td><td>$${Number(env.walkInCashDollars || 0).toFixed(2)}</td><td>Walk-In Checks</td><td>$${Number(env.walkInChecksDollars || 0).toFixed(2)}</td></tr>
+      </tbody>
+    </table>
+
+    <h2>§3. Anonymous Campership &amp; Sponsor Fee-Waiver Offsets (Ann Brugger • ext. 1216 • Zero Youth PII)</h2>
+    <table>
+      <thead><tr><th>Unit #</th><th>Sponsor / Campership Fund</th><th>Youth Spots</th><th>Waived / Spot</th><th>Total Offset</th></tr></thead>
+      <tbody>
+        ${campRec.rows.length
+          ? campRec.rows.map((w) => `<tr><td>${escapeWave2Html(w.unitLabel)}</td><td>${escapeWave2Html(w.sponsorOrFundLabel)}</td><td>${w.youthSpotsCovered}</td><td>$${w.feeWaivedPerSpotUsd.toFixed(2)}</td><td>$${w.lineOffsetUsd.toFixed(2)}</td></tr>`).join('')
+          : '<tr><td colspan="5">Zero campership fee-waiver offsets recorded for this event.</td></tr>'}
+      </tbody>
+    </table>
+
+    <h2>§4. Itemized Receipt Ledger &amp; PA Sales-Tax / Duplicate Guard (${escapeWave2Html(audit.badge)})</h2>
+    <table>
+      <thead><tr><th>Date</th><th>Category</th><th>Description</th><th>Payee / Ref</th><th>Status</th><th>Amount</th></tr></thead>
+      <tbody>
+        ${ledger.length
+          ? ledger.map((e) => `<tr><td>${escapeWave2Html(e.date || '')}</td><td>${escapeWave2Html(e.category || '')}</td><td>${escapeWave2Html(e.description || '')}</td><td>${escapeWave2Html(e.payee || '')} ${e.receiptRef ? `(#${escapeWave2Html(e.receiptRef)})` : ''}</td><td>${e.reimbursed ? 'Paid ✓' : 'Reimburse'}</td><td>$${Number(e.amount || 0).toFixed(2)}</td></tr>`).join('')
+          : '<tr><td colspan="6">No itemized receipts attached yet.</td></tr>'}
+      </tbody>
+    </table>
+
+    <h2>§5. Final 30-Day Event Profit &amp; Loss Summary</h2>
+    <table>
+      <tbody>
+        <tr><td><strong>Gross Registration &amp; Gate Income</strong></td><td>$${(regRevenue + walkInTotal).toFixed(2)}</td><td><strong>Campership Value Offset</strong></td><td>$${campRec.totalWaivedDollars.toFixed(2)} (${campRec.totalSpots} spots)</td></tr>
+        <tr><td><strong>Total Itemized Expenses</strong></td><td>$${totalExpenses.toFixed(2)}</td><td><strong>Net Zero-Deficit Margin</strong></td><td><strong>${netSurplus >= 0 ? `+$${netSurplus.toFixed(2)} SURPLUS ✓` : `-$${Math.abs(netSurplus).toFixed(2)} DEFICIT`}</strong></td></tr>
+      </tbody>
+    </table>
+
+    <div class="sig-row">
+      <div class="sig-line">Activities Chair: ${escapeWave2Html(appState.profile?.name || 'Chad D. Geist')} (BSA ${escapeWave2Html(appState.profile?.bsaId || '14690091')})</div>
+      <div class="sig-line">Frontier DE Review: Abby Rose Wertman (ext. 1233)</div>
+      <div class="sig-line">Accounting Closeout: Linda Preston (ext. 1212)</div>
+    </div>
+  </body></html>`;
+}
+
+// ----------------------------------------------------------------------------
+// WAVE 9 (v19.4.0): CAMP-TRUCK 4-TILE AUDIO COCKPIT, BILINGUAL (EN + ES) GUIDE,
+//                   ADAPTIVE ACCESSIBILITY, PA SOUNDBOARD & WATCH 4 SIGNATURES
+// ----------------------------------------------------------------------------
+
+export const WEB_PA_SOUNDBOARD_ANNOUNCEMENTS = [
+  [
+    'OPENING_FLAGS',
+    '🇺🇸 Opening Flags (5 Min)',
+    'Attention all Frontier District Packs, Troops, and Volunteers: Opening Flag Ceremony begins in five minutes at the main flagpole. Please assemble by unit with your unit flags!',
+  ],
+  [
+    'PASSING_BELL_5M',
+    '🔔 5-Min Station Passing Bell',
+    'Attention all stations! Current rotation block is complete. Scouts and Den Walkers, you now have five minutes to hydrate and rotate to your next assigned station!',
+  ],
+  [
+    'LUNCH_WAVE',
+    '🥪 Lunch & Hydration Wave',
+    'Attention Frontier District! Morning stations are now paused for lunch and mandatory water refill. Station Judges, hospitality and hot coffee are ready at Headquarters!',
+  ],
+  [
+    'SCALE_CLOSING_15M',
+    '⚖️ 5.00 oz Scale Closing (15m)',
+    'Attention Pinewood Derby racers and Pack leaders: the official five-point-zero-zero ounce inspection scale and pit table will close in fifteen minutes!',
+  ],
+  [
+    'WEATHER_HOLD_30M',
+    '⚡ 30m GTSS Weather Hold',
+    'Attention all units! A thirty-minute Guide to Safe Scouting weather hold is now active. Move calmly to your designated hard-roof storm shelter and check in with Headquarters on Channel 1!',
+  ],
+  [
+    'LNT_PATCH_PICKUP',
+    '🌲 LNT Check-Out & Patches',
+    'Attention Unit Leaders! Before departing, complete your Leave-No-Trace site inspection so Headquarters can release your unit event patches and speed keepsake cards. Travel home safely!',
+  ],
+];
+
+export const WEB_WATCH4_TACTILE_SIGNATURES = [
+  {
+    code: 'MEDICAL_CH3',
+    label: '🚑 Medical Assist (Ch 3)',
+    patternMs: [0, 180, 90, 180, 90, 420],
+    description: 'Urgent SOS triple-pulse + long hold on wrist',
+  },
+  {
+    code: 'WEATHER_HOLD',
+    label: '⚡ 30m Weather Hold',
+    patternMs: [0, 450, 160, 450],
+    description: 'Sustained double-surge lightning shelter alert',
+  },
+  {
+    code: 'SCORE_SUBMITTED',
+    label: '🏅 Score / Heat Logged',
+    patternMs: [0, 75, 65, 95],
+    description: 'Crisp double-tap confirmation pulse',
+  },
+  {
+    code: 'TWO_MIN_WARNING',
+    label: '⏰ 2-Min Rotation Warning',
+    patternMs: [0, 90, 70, 90, 70, 90],
+    description: 'Staccato 3-tap passing warning',
+  },
+];
+
+export function buildDefaultWebAccessibilityAndCockpit() {
+  return {
+    largePrintPdfEnabled: false,
+    bilingualSpanishNotes: '',
+    adaptiveZones: [],
+    lastTactileSignatureCode: 'SCORE_SUBMITTED',
+  };
+}
+
+export function buildWebCampTruckCockpitBriefing(appState = {}) {
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const acts = [...(appState.activities || [])].sort((a, b) =>
+    String(a.targetDate || '9999-99-99').localeCompare(String(b.targetDate || '9999-99-99'))
+  );
+  const nextAct = acts.find((a) => !a.targetDate || a.targetDate >= todayIso) || acts[0] || null;
+  const openTasks = (nextAct?.checklist || []).filter((c) => !c.done);
+  const activeLoans = (appState.gearLoans || []).filter((g) => !g.returnedDate).length;
+  const hydEval = evaluateWebHeatIndexHydrationTier(
+    appState.hydrationBellConfig?.observedTempF ?? 74,
+    appState.hydrationBellConfig?.observedHumidityPct ?? 50
+  );
+
+  if (!nextAct) {
+    return `Camp-Truck Audio Cockpit ready for ${appState.profile?.name || 'Chad Geist'}. No upcoming events are scheduled yet — sync your Google Calendar or tap Capture Voice Memo. Active gear loans out: ${activeLoans}. Key 3 District Executive Abby Wertman is at extension 1233; HMSR Camping Support Cole Mitchell is at extension 1218.`;
+  }
+
+  const topTasksText = openTasks.length
+    ? `Top open tasks: ${openTasks.slice(0, 3).map((t) => t.title).join('; ')}.`
+    : 'All playbook checklist tasks are marked complete!';
+
+  return `Camp-Truck Staging Brief for ${nextAct.title}, scheduled ${nextAct.targetDate || 'date T B D'} at ${nextAct.venue || 'venue T B D'}. Lock status: ${nextAct.dateLockStatus}. ${topTasksText} Field heat index is ${hydEval.heatIndexF} degrees (${hydEval.badge}), with ${activeLoans} district gear loan currently signed out.`;
+}
+
+export function evaluateWebAdaptiveAccessibilityZones(zones = []) {
+  const list = Array.isArray(zones) ? zones : [];
+  return {
+    totalZones: list.length,
+    wheelchairAccessibleCount: list.filter((z) => z.wheelchairAccessible !== false).length,
+    sensoryQuietCount: list.filter((z) => Boolean(z.isSensoryQuietZone)).length,
+    zones: list,
+  };
+}
+
+export function buildWebBilingualParentWelcomeGuidePrintHtml(appState = {}, activityId = '') {
+  const studio = appState.crestStudio || {};
+  const pal = resolveWebCrestPalette(studio.accentPalette);
+  const baseFontCss = resolveWebPrintBaseFontCss(appState, 12);
+  const acts = Array.isArray(appState.activities) ? appState.activities : [];
+  const act = acts.find((a) => a.id === activityId) || acts[0] || {
+    title: 'Frontier District Scouting Event',
+    targetDate: 'Date TBA',
+    venue: 'Hawk Mountain Scout Reservation / Frontier Host Venue',
+    packingListNotes: '',
+    checkInLogisticsNotes: '',
+  };
+  const adaptive = evaluateWebAdaptiveAccessibilityZones(
+    appState.accessibilityAndCockpit?.adaptiveZones || []
+  );
+  const customEs = scrubWebZeroPiiText(appState.accessibilityAndCockpit?.bilingualSpanishNotes || '');
+
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"/><title>Bilingual Family Welcome & Packing Guide (EN / ES) — ${escapeWave2Html(act.title)}</title>
+  <style>
+    @page { size: letter portrait; margin: 0.38in; }
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: #fff; ${baseFontCss} }
+    .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .panel { border: 2px solid ${pal.accentHex}; border-radius: 12px; padding: 12px; }
+    h3 { margin: 0 0 6px; color: ${pal.primaryHex}; border-bottom: 1.5px solid #cbd5e1; padding-bottom: 4px; }
+    ul { margin: 6px 0; padding-left: 18px; }
+    li { margin-bottom: 4px; }
+    .access-box { margin-top: 12px; border: 1.5px solid #0f766e; border-radius: 10px; padding: 10px 12px; background: #f0fdfa; }
+  </style></head><body>
+    ${renderWebBrandedHeaderHtml(
+      studio,
+      'BILINGUAL FAMILY WELCOME & PACKING GUIDE • GUÍA FAMILIAR BILINGÜE',
+      `${act.title} • ${act.targetDate || 'Date TBA'} @ ${act.venue || 'Frontier District'} • Outreach: Brennan Malenovitch (ext. 1224)`,
+      studio.headerMotto
+    )}
+    <div class="cols">
+      <div class="panel" lang="en">
+        <h3>🇺🇸 ENGLISH — Family Welcome &amp; Essentials</h3>
+        <div><strong>Event:</strong> ${escapeWave2Html(act.title)}</div>
+        <div><strong>Date &amp; Venue:</strong> ${escapeWave2Html(act.targetDate || 'TBA')} • ${escapeWave2Html(act.venue || 'TBA')}</div>
+        <p><strong>Scout Essentials Packing Checklist:</strong></p>
+        <ul>
+          <li>Refillable water bottle (potable 5-gal water stations on site)</li>
+          <li>Weather-appropriate layers, rain gear &amp; closed-toe trail footwear</li>
+          <li>Sun protection (hat/sunscreen) or insulated gloves/hat for winter events</li>
+          <li>Personal first-aid kit, flashlight/headlamp &amp; Scout spirit!</li>
+          <li>Unit Leaders hold Annual Health &amp; Medical Records (Parts A &amp; B)</li>
+        </ul>
+        ${act.packingListNotes ? `<p><strong>Event Notes:</strong> ${escapeWave2Html(act.packingListNotes)}</p>` : ''}
+        <p><strong>Check-In &amp; Safety:</strong> Check in with your Pack or Troop leader at the HQ Canopy upon arrival. All stations operate under Scouting America Two-Deep Leadership.</p>
+      </div>
+
+      <div class="panel" lang="es">
+        <h3>🇪🇸 ESPAÑOL — Bienvenida Familiar y Lista de Equipo</h3>
+        <div><strong>Evento:</strong> ${escapeWave2Html(act.title)}</div>
+        <div><strong>Fecha y Lugar:</strong> ${escapeWave2Html(act.targetDate || 'Por confirmar')} • ${escapeWave2Html(act.venue || 'Distrito Frontier')}</div>
+        <p><strong>Lista Esencial para Scouts y Familias:</strong></p>
+        <ul>
+          <li>Botella de agua recargable (estaciones de agua potable disponibles)</li>
+          <li>Ropa en capas según el clima, impermeable y calzado cerrado resistente</li>
+          <li>Protección solar (gorra/bloqueador) o abrigo térmico en invierno</li>
+          <li>Botiquín personal básico, linterna y entusiasmo Scout</li>
+          <li>Los líderes de unidad custodian el formulario médico anual (Partes A y B)</li>
+        </ul>
+        ${customEs ? `<p><strong>Notas Adicionales:</strong> ${escapeWave2Html(customEs)}</p>` : ''}
+        <p><strong>Registro y Seguridad:</strong> Regístrese con el líder de su Pack o Tropa en la carpa central (HQ) al llegar. Todas las estaciones cumplen con liderazgo adulto doble certificado.</p>
+      </div>
+    </div>
+
+    <div class="access-box">
+      <strong>♿ Adaptive Scouting, Wheelchair Mobility &amp; Sensory-Quiet Hospitality / Accesibilidad y Zona Tranquila:</strong>
+      ${adaptive.zones.length
+        ? `<div>${adaptive.zones.map((z) => `<strong>${escapeWave2Html(z.zoneName)}</strong> (${z.wheelchairAccessible !== false ? 'Wheelchair Accessible / Accesible' : 'Trail Terrain'}${z.isSensoryQuietZone ? ' • Sensory-Quiet Decompression Zone / Zona Tranquila' : ''}${z.notes ? ` — ${escapeWave2Html(z.notes)}` : ''})`).join(' • ')}</div>`
+        : '<div>Accessible parking, accessible restroom routing, allergy-safe hospitality packs, and a designated Sensory-Quiet Decompression Canopy are available through Headquarters (Channel 1 HQ / Channel 3 Medical).</div>'}
+    </div>
   </body></html>`;
 }

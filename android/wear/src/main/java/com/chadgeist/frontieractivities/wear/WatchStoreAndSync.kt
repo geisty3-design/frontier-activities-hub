@@ -283,6 +283,12 @@ data class WatchV19CommandStub(
     val checkedInUnitCount: Int = 0,
     val checkedInYouthTotal: Int = 0,
     val livePillActive: Boolean = false,
+    val laneBiasBadge: String = "Track Balanced (awaiting heats)",
+    val laneBiasNeedsAttention: Boolean = false,
+    val ballotSummary: String = "🗳️ Ballot Ready (0 votes)",
+    val tactileSignatureCode: String = "TWO_MIN_WARNING",
+    val tactileFiredEpochMs: Long = 0L,
+    val largePrint14pt: Boolean = false,
 )
 
 data class WatchSpringBracketStub(
@@ -818,6 +824,12 @@ object WatchStoreAndSync {
                     checkedInUnitCount = vc.optInt("checkedInUnitCount", 0),
                     checkedInYouthTotal = vc.optInt("checkedInYouthTotal", 0),
                     livePillActive = vc.optBoolean("livePillActive", false),
+                    laneBiasBadge = vc.optString("laneBiasBadge", "Track Balanced (awaiting heats)"),
+                    laneBiasNeedsAttention = vc.optBoolean("laneBiasNeedsAttention", false),
+                    ballotSummary = vc.optString("ballotSummary", "🗳️ Ballot Ready (0 votes)"),
+                    tactileSignatureCode = vc.optString("tactileSignatureCode", "TWO_MIN_WARNING"),
+                    tactileFiredEpochMs = vc.optLong("tactileFiredEpochMs", 0L),
+                    largePrint14pt = vc.optBoolean("largePrint14pt", false),
                 )
             } ?: WatchV19CommandStub(),
         )
@@ -849,6 +861,12 @@ object WatchStoreAndSync {
             put("checkedInUnitCount", s.v19Command.checkedInUnitCount)
             put("checkedInYouthTotal", s.v19Command.checkedInYouthTotal)
             put("livePillActive", s.v19Command.livePillActive)
+            put("laneBiasBadge", s.v19Command.laneBiasBadge)
+            put("laneBiasNeedsAttention", s.v19Command.laneBiasNeedsAttention)
+            put("ballotSummary", s.v19Command.ballotSummary)
+            put("tactileSignatureCode", s.v19Command.tactileSignatureCode)
+            put("tactileFiredEpochMs", s.v19Command.tactileFiredEpochMs)
+            put("largePrint14pt", s.v19Command.largePrint14pt)
         })
         put("springBracket", JSONObject().apply {
             put("eventModeLabel", s.springBracket.eventModeLabel)
@@ -1555,6 +1573,62 @@ object WatchHaptics {
             vibrator(context)?.vibrate(
                 VibrationEffect.createWaveform(longArrayOf(0L, 65L, 95L, 65L, 95L, 110L), -1)
             )
+        }
+    }
+
+    // Wave 9 (v19.4.0) Eyes-Free Distinct Pixel Watch 4 Tactile Alert Signatures:
+    /** 5A. Medical Channel 3 Urgent Dispatch — unmistakable SOS triple-pulse + long hold */
+    fun medicalChannel3Alert(context: Context) {
+        runCatching {
+            vibrator(context)?.vibrate(
+                VibrationEffect.createWaveform(longArrayOf(0L, 180L, 90L, 180L, 90L, 420L), -1)
+            )
+        }
+    }
+
+    /** 5B. 30-Minute GTSS Weather Hold Trigger — 2 heavy shelter surges */
+    fun weatherHoldSurgeAlert(context: Context) {
+        runCatching {
+            vibrator(context)?.vibrate(
+                VibrationEffect.createWaveform(longArrayOf(0L, 450L, 160L, 450L), -1)
+            )
+        }
+    }
+
+    /** 5C. Score / Judge Ballot Submitted — crisp double-tap confirmation */
+    fun scoreSubmittedConfirm(context: Context) {
+        runCatching {
+            vibrator(context)?.vibrate(
+                VibrationEffect.createWaveform(longArrayOf(0L, 75L, 65L, 95L), -1)
+            )
+        }
+    }
+
+    /** 5D. 2-Minute Station Warning — staccato 3-tap cadence */
+    fun twoMinuteStaccatoAlert(context: Context) {
+        runCatching {
+            vibrator(context)?.vibrate(
+                VibrationEffect.createWaveform(longArrayOf(0L, 90L, 70L, 90L, 70L, 90L), -1)
+            )
+        }
+    }
+
+    fun playSignatureByCode(context: Context, code: String): String = when (code.trim().uppercase()) {
+        "MEDICAL_CH3" -> {
+            medicalChannel3Alert(context)
+            "🚑 Medical Ch 3 Tactile SOS"
+        }
+        "WEATHER_HOLD" -> {
+            weatherHoldSurgeAlert(context)
+            "⚡ 30m Weather Hold Surge"
+        }
+        "SCORE_SUBMITTED" -> {
+            scoreSubmittedConfirm(context)
+            "🏅 Score Submitted Confirm"
+        }
+        else -> {
+            twoMinuteStaccatoAlert(context)
+            "⏰ 2-Min Staccato Warning"
         }
     }
 }

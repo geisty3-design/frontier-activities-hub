@@ -1340,6 +1340,111 @@ fun FrontierPixelWatch4App(
                 }
             }
 
+            // 0D. v19.4.0 Wrist Tactile Alert Signatures, PA Loudspeaker Soundboard & Pinewood Track Diagnostics
+            item {
+                val v19 = snapshot.v19Command
+                var lastHandledTactileEpoch by remember { mutableStateOf(v19.tactileFiredEpochMs) }
+                LaunchedEffect(v19.tactileFiredEpochMs) {
+                    if (v19.tactileFiredEpochMs > 0L && v19.tactileFiredEpochMs != lastHandledTactileEpoch) {
+                        lastHandledTactileEpoch = v19.tactileFiredEpochMs
+                        val label = WatchHaptics.playSignatureByCode(context, v19.tactileSignatureCode)
+                        wristToast = label
+                    }
+                }
+
+                WatchDeckCard(
+                    eyebrow = if (v19.laneBiasNeedsAttention) {
+                        "⚠️ TRACK JOINT BIAS & PA DECK"
+                    } else {
+                        "⌚ WRIST TACTILE & PA SOUNDBOARD"
+                    },
+                    accent = if (v19.laneBiasNeedsAttention) WatchCoral else WatchAmber,
+                ) {
+                    Text(
+                        text = v19.laneBiasBadge,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (v19.laneBiasNeedsAttention) WatchCoral else WatchEmerald,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        text = v19.ballotSummary,
+                        fontSize = 9.5.sp,
+                        color = WatchTextMuted,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        listOf(
+                            "MEDICAL_CH3" to "🚑Ch3",
+                            "WEATHER_HOLD" to "⚡Hold",
+                            "SCORE_SUBMITTED" to "🏅Pts",
+                            "TWO_MIN_WARNING" to "⏰2m",
+                        ).forEach { (sigCode, btnLabel) ->
+                            CompactChip(
+                                onClick = {
+                                    val label = WatchHaptics.playSignatureByCode(context, sigCode)
+                                    wristToast = label
+                                    scope.launch {
+                                        WatchStoreAndSync.sendCommandToPhone(
+                                            context,
+                                            JSONObject()
+                                                .put("action", "TRIGGER_WRIST_TACTILE_SIGNATURE")
+                                                .put("signatureCode", sigCode),
+                                        )
+                                    }
+                                },
+                                label = { Text(btnLabel, fontSize = 8.5.sp, maxLines = 1) },
+                                colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        listOf(
+                            "OPENING_FLAGS" to "🎺Flags",
+                            "LUNCH_WAVE" to "🥪Lunch",
+                            "SCALE_CLOSING_15M" to "⚖️5oz",
+                            "LNT_PATCH_PICKUP" to "🌿LNT",
+                        ).forEach { (paCode, paLabel) ->
+                            CompactChip(
+                                onClick = {
+                                    WatchHaptics.tick(context)
+                                    scope.launch {
+                                        val sent = WatchStoreAndSync.sendCommandToPhone(
+                                            context,
+                                            JSONObject()
+                                                .put("action", "SPEAK_PA")
+                                                .put("paKind", paCode),
+                                        )
+                                        wristToast = if (sent) "🔊 PA: $paLabel" else "Connect Pixel for PA"
+                                    }
+                                },
+                                label = { Text(paLabel, fontSize = 8.5.sp, maxLines = 1) },
+                                colors = ChipDefaults.primaryChipColors(
+                                    backgroundColor = WatchAmber,
+                                    contentColor = Color.Black,
+                                ),
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+            }
+
             // 1. Live NWS Venue Weather, Wind-Chill & 30-Minute GTSS Weather Hold Card
             if (activeWeatherHold != null || snapshot.venueWeather.recommendHold || activeOrgFilter in setOf("FRONTIER_DISTRICT", "DAY_CAMP", "CUB_SCOUTS", "SCOUTS_BSA", "ALL")) {
                 item {

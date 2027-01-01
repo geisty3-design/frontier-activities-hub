@@ -427,6 +427,20 @@ fun OrganizationSectionsHost(
                             )
                         }
                         LifecycleAccordionCard(
+                            cardId = "cub-access-pa",
+                            title = "🌎 Bilingual Family Guide (EN/ES), PA Soundboard & 14pt Print",
+                            subtitle = "Dual-language packing guide (ext. 1224), adaptive/quiet zones, Bluetooth PA & WCAG AAA 14pt PDFs",
+                            badge = if (state.accessibilityAndCockpit.largePrintPdfEnabled) "14pt AAA" else "EN + ES PDF",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1940CampTruckCockpitBilingualAndAccessCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
                             cardId = "cub-trail-map",
                             title = "🗺️ Offline GeoJSON / GPX Camp & Midway Map",
                             subtitle = "Zero-bar vector map, 11.5°W compass bearings, Watch 4 Wayfinder & Landscape PDF",
@@ -569,6 +583,21 @@ fun OrganizationSectionsHost(
                             onToggle = ::toggleCard,
                         ) {
                             V1900LiveCommandPillControlCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
+                            cardId = "cub-timer-ballot",
+                            title = "⚡ Electronic Track Timer, People's Choice QR & Awards Reveal",
+                            subtitle = "MicroWizard/FastTrack 0.001s + Scale MPH, Lane-Bias Monitor, Spectator QR Ballot & Speed Cards PDF",
+                            badge = state.trackTimerAndBallot.ballotCode.ifBlank { "Scale MPH" },
+                            isHighlighted = state.trackTimerAndBallot.ballotIsOpen,
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1940TrackTimerBallotAndShowrunnerCard(
                                 state = state,
                                 onUpdateState = onUpdateState,
                                 onShowToast = onShowToast,
@@ -861,6 +890,20 @@ fun OrganizationSectionsHost(
                             )
                         }
                         LifecycleAccordionCard(
+                            cardId = "bsa-cross-synergy",
+                            title = "🏹 Kittatinny OA Lodge 2-Deep & Camporee Training Co-Scheduler",
+                            subtitle = "OA Youth Mayor 2-Deep check, BALOO/IOLS/Rangemaster blocks & Commissioner Radar",
+                            badge = "${state.crossCommitteeSynergy.oaYouthStaffBlocks.size} OA Crews",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1940CrossCommitteeSynergyCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
                             cardId = "bsa-commissary",
                             title = "🛒 Camporee & Klondike Commissary Scaler",
                             subtitle = "Bulk cracker-barrel quantities, hot broth/cocoa, water & allergy substitutes",
@@ -949,6 +992,20 @@ fun OrganizationSectionsHost(
                                 state = state,
                                 trackScope = ActivityTrack.SCOUTS_BSA,
                                 focusedActivityId = focusedActivityId,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
+                            cardId = "bsa-access-pa",
+                            title = "🌎 Bilingual Family Guide (EN/ES), PA Soundboard & 14pt Print",
+                            subtitle = "Dual-language welcome/packing PDF (ext. 1224), adaptive/quiet zones, Bluetooth PA & 14pt mode",
+                            badge = if (state.accessibilityAndCockpit.largePrintPdfEnabled) "14pt AAA" else "EN + ES PDF",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1940CampTruckCockpitBilingualAndAccessCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
                                 onShowToast = onShowToast,
                             )
                         }
@@ -1515,6 +1572,20 @@ fun OrganizationSectionsHost(
                             )
                         }
                         LifecycleAccordionCard(
+                            cardId = "camp-access-pa",
+                            title = "🌎 Bilingual Camp Guide (EN/ES), PA Soundboard & Sensory-Quiet Zones",
+                            subtitle = "Dual-language parent packing sheet (ext. 1224), adaptive/quiet canopies, Bluetooth PA & 14pt PDFs",
+                            badge = if (state.accessibilityAndCockpit.largePrintPdfEnabled) "14pt AAA" else "EN + ES PDF",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1940CampTruckCockpitBilingualAndAccessCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
                             cardId = "camp-trail-map",
                             title = "🗺️ Offline GeoJSON / GPX Camp & Range Trail Map",
                             subtitle = "Zero-bar vector camp map, 11.5°W compass bearings, Watch 4 Wayfinder & Landscape PDF",
@@ -1845,6 +1916,20 @@ fun OrganizationSectionsHost(
 
                 when (activeStage) {
                     EventLifecycleStage.PLAN -> {
+                        LifecycleAccordionCard(
+                            cardId = "dist-cross-synergy",
+                            title = "🤝 Cross-Committee Synergy (Camping/OA, Training, Membership & Rimby)",
+                            subtitle = "Kittatinny OA 2-Deep Youth Mayors, BALOO/IOLS/Rangemaster blocks, Bring-a-Buddy & Cross-Chair Actions",
+                            badge = "${state.crossCommitteeSynergy.crossChairActions.count { !it.done }} Open",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1940CrossCommitteeSynergyCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
                         LifecycleAccordionCard(
                             cardId = "dist-ai-copilot",
                             title = "🤖 Hybrid On-Device Chair Co-Pilot",
@@ -2207,6 +2292,20 @@ fun OrganizationSectionsHost(
                     }
 
                     EventLifecycleStage.LIVE -> {
+                        LifecycleAccordionCard(
+                            cardId = "dist-cockpit-pa",
+                            title = "🚛 Camp-Truck Hands-Free Cockpit, PA Soundboard & Watch 4 Haptics",
+                            subtitle = "Oversized 4-tile driving/staging console, Bluetooth PA presets, Watch 4 tactile alerts & EN/ES Guide",
+                            badge = if (state.accessibilityAndCockpit.largePrintPdfEnabled) "14pt AAA" else "Hands-Free",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1940CampTruckCockpitBilingualAndAccessCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
                         LifecycleAccordionCard(
                             cardId = "dist-hq-room",
                             title = "📡 Multi-Device HQ Command Room (Cloud SSE + Hotspot LAN)",
@@ -2601,6 +2700,20 @@ fun OrganizationSectionsHost(
                             }
                         }
                         LifecycleAccordionCard(
+                            cardId = "hmc-fiscal-forecaster",
+                            title = "📊 Multi-Year Inflation Forecaster & 3-Tier Fee Simulator",
+                            subtitle = "2027–2031+ vendor cost trends, Early/Regular/Walk-In zero-deficit fees & campership offsets (ext. 1216)",
+                            badge = "${state.fiscalForecastAndVault.annualInflationPct}%/yr",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1940FiscalForecasterAndBeaverVaultCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
                             cardId = "hmc-smart-ocr",
                             title = "🧾 Smart Vendor Invoice & Flyer OCR Table Importer",
                             subtitle = "Snap/paste quotes, Scout Shop invoices or flyers -> auto-extract ext. 1212 ledger items, dates & tasks",
@@ -2833,6 +2946,20 @@ fun OrganizationSectionsHost(
                             onToggle = ::toggleCard,
                         ) {
                             V1400MileageReimbursementVoucherCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
+                            cardId = "hmc-fiscal-audit-vault",
+                            title = "📑 Indexed Council Fiscal Audit Bundle & PA 6% Sales-Tax Guard",
+                            subtitle = "1-click indexed closeout PDF, duplicate receipt & PA tax audit (ext. 1212) + campership offsets (ext. 1216)",
+                            badge = "Audit PDF",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1940FiscalForecasterAndBeaverVaultCard(
                                 state = state,
                                 onUpdateState = onUpdateState,
                                 onShowToast = onShowToast,

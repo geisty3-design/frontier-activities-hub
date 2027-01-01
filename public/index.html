@@ -27,10 +27,12 @@
             <div class="eyebrow" style="padding:4px 8px 6px;">Field &amp; Projector Utilities</div>
             <button id="qrScannerTopBtn" type="button">📷 Express Camera QR &amp; Barcode Scanner</button>
             <button id="marshalToolbarTopBtn" type="button">📣 Marshal Strobe, Whistle &amp; Timer</button>
+            <button id="campTruckCockpitTopBtn" type="button">🚛 Camp-Truck Hands-Free Audio Cockpit</button>
             <button id="voiceMemoTopBtn" type="button">🎙️ Dictate Voice Field Note</button>
             <button id="chairBriefingTopBtn" type="button">🔊 Speak 20s Chair Briefing</button>
             <button id="gymTvBtn" type="button">📺 Gym-TV Stadium Leaderboard</button>
             <button id="rtSlideTopBtn" type="button">📽️ 2nd-Wed Roundtable Slide</button>
+            <button id="largePrintTopBtn" type="button">🔎 14pt Large-Print Outdoor Mode</button>
             <button id="redNightTopBtn" type="button">🔴 Red-Light Night Vision</button>
             <button id="sunlightTopBtn" type="button">☀️ Sunlight Max-Contrast</button>
             <button id="winterGloveTopBtn" type="button">🧤 Winter-Glove Touch Mode</button>
@@ -323,6 +325,36 @@
       </div>
       <div id="expressQrLastResult" class="alert-banner" role="status" style="display:none;"></div>
     </div>
+  </dialog>
+
+  <!-- v19.4.0 Camp-Truck Hands-Free 4-Tile Driving & Staging Audio Cockpit -->
+  <dialog id="campTruckCockpitDialog" role="dialog" aria-modal="true" aria-labelledby="campTruckDialogTitle" closedby="any" style="max-width:620px;width:95vw;">
+    <div class="row-between">
+      <h3 id="campTruckDialogTitle" style="margin:0;">🚛 Camp-Truck Hands-Free Driving &amp; Staging Cockpit</h3>
+      <button type="button" id="closeCampTruckDialogBtn">Close</button>
+    </div>
+    <p class="muted" style="margin:8px 0 12px;">
+      Oversized 4-tile eyes-forward staging &amp; en-route console for <strong>Chad D. Geist</strong> — speaks your real upcoming event &amp; tasks, captures voice memos, or dials Beaver Service Center extensions in 1 tap.
+    </p>
+    <div class="camp-truck-cockpit-grid">
+      <button type="button" class="camp-truck-tile" id="cockpitTileReadEventBtn">
+        <span>🔊 Read Next Event &amp; Tasks</span>
+        <span class="muted" style="font-size:13px;font-weight:600;">Spoken schedule, checklist &amp; weather status</span>
+      </button>
+      <button type="button" class="camp-truck-tile" id="cockpitTileVoiceMemoBtn">
+        <span>🎙️ Capture Voice Field Memo</span>
+        <span class="muted" style="font-size:13px;font-weight:600;">Hands-free dictation straight to Action Items</span>
+      </button>
+      <a class="camp-truck-tile" id="cockpitTileDialDeLink" href="tel:6109263406,1233">
+        <span>📞 Dial Key 3 / DE (ext. 1233)</span>
+        <span class="muted" style="font-size:13px;font-weight:600;">Abby Rose Wertman • Beaver Service Center</span>
+      </a>
+      <a class="camp-truck-tile" id="cockpitTileDialCampingLink" href="tel:6109263406,1218">
+        <span>📞 Dial HMSR / Camping (ext. 1218)</span>
+        <span class="muted" style="font-size:13px;font-weight:600;">Cole Mitchell • Camp, Ranges &amp; COI</span>
+      </a>
+    </div>
+    <div id="campTruckCockpitTranscript" class="subtile" style="margin-top:12px;font-size:13.5px;"></div>
   </dialog>
 
   <script src="https://accounts.google.com/gsi/client" async defer></script>

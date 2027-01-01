@@ -50,6 +50,7 @@ const coLeadBoardParam = (urlParams.get('coLeadBoard') || '').trim().toUpperCase
 const guestRoomParam = (urlParams.get('judgeRoom') || '').trim().toUpperCase();
 const hqRoomParam = (urlParams.get('hqRoom') || '').trim().toUpperCase();
 const hqRoleParam = (urlParams.get('hqRole') || 'GATE_CHECKIN').trim().toUpperCase();
+const derbyVoteParam = (urlParams.get('derbyVote') || '').trim().toUpperCase();
 const rawStationParam = (urlParams.get('station') || 'Station 1').trim();
 let guestStationSelected = VALID_STATIONS.includes(rawStationParam) ? rawStationParam : 'Station 1';
 
@@ -570,6 +571,10 @@ function buildDefaultState() {
       enabled: false,
       activeCountdownSec: 1500,
     },
+    trackTimerAndBallot: V700.buildDefaultWebTrackTimerAndBallot(),
+    crossCommitteeSynergy: V700.buildDefaultWebCrossCommitteeSynergy(),
+    fiscalForecastAndVault: V700.buildDefaultWebFiscalForecastAndVault(),
+    accessibilityAndCockpit: V700.buildDefaultWebAccessibilityAndCockpit(),
   };
 }
 
@@ -986,7 +991,7 @@ function showBanner(html, isIframeFallback = false) {
 }
 
 function syncChairLiveRoomSubscription() {
-  if (!db || !currentUser || guestRoomParam || eventBoardParam || volunteerBoardParam || coLeadBoardParam) return;
+  if (!db || !currentUser || guestRoomParam || eventBoardParam || volunteerBoardParam || coLeadBoardParam || derbyVoteParam) return;
   const code = String(appState.firstAidMeet?.liveRoom?.roomCode || '').trim().toUpperCase();
   if (/^[A-Z0-9]{8,16}$/.test(code)) {
     if (subscribedChairRoomCode !== code || !unsubChairRoom) {
@@ -1165,8 +1170,19 @@ async function initGuestJudgePortal(user) {
 }
 
 async function initFirebase() {
-  if (window.self !== window.top && !eventBoardParam && !volunteerBoardParam && !coLeadBoardParam) {
+  if (window.self !== window.top && !eventBoardParam && !volunteerBoardParam && !coLeadBoardParam && !derbyVoteParam) {
     showBanner('Previewing inside an embedded frame — open in a full tab to use Google Sign-In.', true);
+  }
+  if (derbyVoteParam) {
+    fetch(`/api/derby-ballot/${encodeURIComponent(derbyVoteParam)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((snap) => {
+        if (snap) {
+          window.__fahSpectatorBallotSnap = snap;
+          render();
+        }
+      })
+      .catch(() => {});
   }
   fetch('/api/maps-config')
     .then((r) => (r.ok ? r.json() : null))
@@ -2569,7 +2585,109 @@ function renderCoLeadSharePortal() {
   });
 }
 
+function getOrCreateSpectatorVoterToken() {
+  try {
+    let tok = localStorage.getItem('fah_derby_voter_token');
+    if (!tok || tok.length < 8) {
+      tok = `vtr-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      localStorage.setItem('fah_derby_voter_token', tok);
+    }
+    return tok;
+  } catch {
+    if (!window.__fahSessionVoterTok) {
+      window.__fahSessionVoterTok = `vtr-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    }
+    return window.__fahSessionVoterTok;
+  }
+}
+
+function renderSpectatorDerbyBallotPortal() {
+  document.getElementById('navDock').style.display = 'none';
+  const snap = window.__fahSpectatorBallotSnap || {
+    ballotCode: derbyVoteParam,
+    eventTitle: 'Frontier District Pinewood Derby',
+    isOpen: true,
+    totalVotes: 0,
+    eligibleCars: [],
+    tallies: { CRAFTSMANSHIP: [], SCOUT_SPIRIT: [], DESIGN: [] },
+  };
+  document.getElementById('heroEyebrow').textContent = `🏅 Zero-PII Spectator People's Choice Ballot • ${derbyVoteParam}`;
+  document.getElementById('heroTitle').textContent = snap.eventTitle || 'Frontier District Pinewood Derby';
+  document.getElementById('heroSub').textContent = `Vote strictly by Car # (1 vote per device per category — Zero Youth PII collected).`;
+  document.getElementById('kpiStrip').innerHTML = `
+    <div class="kpi"><div class="kpi-label">Ballot Code</div><div class="kpi-val">${escapeHtml(derbyVoteParam)}</div></div>
+    <div class="kpi"><div class="kpi-label">Status</div><div class="kpi-val">${snap.isOpen !== false ? '🟢 OPEN' : '🔒 CLOSED'}</div></div>
+    <div class="kpi"><div class="kpi-label">Votes Cast</div><div class="kpi-val">${Number(snap.totalVotes) || 0}</div></div>
+    <div class="kpi"><div class="kpi-label">Eligible Cars</div><div class="kpi-val">${(snap.eligibleCars || []).length || 'Any Car #'}</div></div>
+  `;
+
+  const cars = Array.isArray(snap.eligibleCars) ? snap.eligibleCars : [];
+  const canvas = document.getElementById('mainCanvas');
+  canvas.innerHTML = `
+    <div class="card" style="display:grid;gap:14px;">
+      <div class="muted">Select or enter a <strong>Car #</strong> in each People&rsquo;s Choice category below. Submitting again from this phone updates your existing vote for that category (1-vote-per-device fairness).</div>
+      <div class="grid-2">
+        ${V700.WEB_DERBY_BALLOT_CATEGORIES.map(([catKey, catLbl]) => {
+          const leaders = (snap.tallies?.[catKey] || []).slice(0, 3);
+          return `
+            <div class="subtile" style="display:grid;gap:8px;">
+              <strong>${escapeHtml(catLbl)}</strong>
+              <div style="display:grid;grid-template-columns:1fr auto;gap:8px;">
+                ${cars.length
+                  ? `<select data-spec-car-sel="${escapeHtml(catKey)}" aria-label="${escapeHtml(catLbl)} Car Number">
+                      ${cars.map((c) => `<option value="${escapeHtml(c.carNumber)}">Car #${escapeHtml(c.carNumber)} (${escapeHtml(c.unitLabel)} • ${escapeHtml(c.rankLabel)})</option>`).join('')}
+                    </select>`
+                  : `<input data-spec-car-inp="${escapeHtml(catKey)}" aria-label="${escapeHtml(catLbl)} Car Number" placeholder="Enter Car # (e.g. 104)" />`}
+                <button type="button" class="primary" data-spec-cast-cat="${escapeHtml(catKey)}" ${snap.isOpen === false ? 'disabled' : ''}>Cast Vote ✓</button>
+              </div>
+              <div class="muted" style="font-size:12px;">Current Leaders: ${leaders.length ? leaders.map((l) => `<strong>Car #${escapeHtml(l.carNumber)}</strong> (${l.votes})`).join(' • ') : 'First votes incoming!'}</div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </div>
+  `;
+
+  canvas.querySelectorAll('[data-spec-cast-cat]').forEach((btn) => {
+    btn.onclick = async () => {
+      const category = btn.getAttribute('data-spec-cast-cat') || 'CRAFTSMANSHIP';
+      const selVal = canvas.querySelector(`[data-spec-car-sel="${category}"]`)?.value || '';
+      const inpVal = canvas.querySelector(`[data-spec-car-inp="${category}"]`)?.value || '';
+      const carNumber = String(selVal || inpVal).replace(/^#/, '').trim();
+      if (!carNumber) {
+        showBanner('Enter or choose a Car # first (Zero Youth PII).', true);
+        return;
+      }
+      try {
+        const res = await fetch(`/api/derby-ballot/${encodeURIComponent(derbyVoteParam)}/vote`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            voterToken: getOrCreateSpectatorVoterToken(),
+            category,
+            carNumber,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showBanner(data?.error || 'Unable to submit ballot vote.', true);
+          return;
+        }
+        window.__fahSpectatorBallotSnap = data;
+        showBanner(`Vote recorded for Car #${carNumber} (${category}) ✓`);
+        render();
+      } catch (err) {
+        showBanner(`Network notice: ${err?.message || err}`, true);
+      }
+    };
+  });
+}
+
 function render() {
+  if (derbyVoteParam) {
+    renderSpectatorDerbyBallotPortal();
+    return;
+  }
   if (coLeadBoardParam) {
     renderCoLeadSharePortal();
     return;
@@ -2588,6 +2706,7 @@ function render() {
   }
 
   document.body.classList.toggle('gym-tv', gymTvActive);
+  document.body.classList.toggle('large-print-wcag-aaa', Boolean(appState.accessibilityAndCockpit?.largePrintPdfEnabled));
   const yr = appState.selectedCycleYear || 2027;
   const yrActs = (appState.activities || []).filter((a) => a.cycleYear === yr);
   const distActs = yrActs.filter((a) => a.track !== 'DAY_CAMP');
@@ -2794,6 +2913,22 @@ function render() {
         : `<div class="tv-row"><span>🎉 Zero Unclaimed Lost &amp; Found Items at HQ Canopy!</span><span style="color:var(--emerald);">All Clear ✓</span></div>`;
       const lntBanner = `<div class="tv-row"><span>🌲 Leave-No-Trace Site Check-Out &amp; Closing Patch Handoff</span><span style="color:var(--emerald);">${lntSum.patchesReleasedCount}/${lntSum.totalUnits} Units Released • ${V700.formatWebParkingShortBadge(appState.parkingTraffic?.status)}</span></div>`;
       rowsHtml = lntBanner + lfRows;
+    } else if (gymTvMode === 'AWARDS_REVEAL') {
+      const showDeck = V700.buildWebClosingAwardsEmceeScript(appState, window.__fahHqBallotServerTallies || null);
+      const stepIdx = Math.max(0, Math.min(showDeck.slides.length - 1, Number(appState.trackTimerAndBallot?.awardsRevealStep) || 0));
+      const activeSlide = showDeck.slides[stepIdx];
+      tvTitle = `🏆 Closing Ceremony Award Reveal • ${escapeHtml(activeSlide.badge)}`;
+      rowsHtml = `
+        <div class="tv-row" style="border:3px solid var(--copper);padding:24px;display:grid;gap:12px;">
+          <div style="font-size:30px;font-weight:900;color:var(--emerald);">${escapeHtml(activeSlide.headline)}</div>
+          ${activeSlide.rows.map((r) => `<div style="font-size:21px;font-weight:700;">${escapeHtml(r)}</div>`).join('')}
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;">
+          <button type="button" id="tvAwardsPrevBtn" ${stepIdx === 0 ? 'disabled' : ''}>◀ Previous Reveal</button>
+          <button type="button" class="primary" id="tvAwardsNextBtn" ${stepIdx >= showDeck.slides.length - 1 ? 'disabled' : ''}>🥁 Reveal Next Podium Award ▶</button>
+          <button type="button" class="emerald" id="tvAwardsSpeakSlideBtn">🔊 Speak Podium Callout</button>
+        </div>
+      `;
     } else if (heats.length > 0 || (appState.derbyPitQueue || []).length > 0) {
       tvTitle = 'District Pinewood Derby Race & Pit-Repair Board';
       const activePitCars = (appState.derbyPitQueue || []).filter((p) => p.status !== 'PASSED_INSPECTION');
@@ -2823,7 +2958,7 @@ function render() {
         </div>`).join('');
     }
 
-    const tvModes = ['FIRST_AID', 'DERBY', 'ROTATION', 'RUN_OF_SHOW', 'LOST_FOUND', 'KLONDIKE', 'ORIENTEERING', 'SPRING', 'CUSTOM_COMP', 'ROUNDTABLE'];
+    const tvModes = ['FIRST_AID', 'DERBY', 'AWARDS_REVEAL', 'ROTATION', 'RUN_OF_SHOW', 'LOST_FOUND', 'KLONDIKE', 'ORIENTEERING', 'SPRING', 'CUSTOM_COMP', 'ROUNDTABLE'];
     const autoOn = Boolean(appState.gymTvSignage?.autoCycleEnabled);
     const periodBellLabel = gymTvPeriodTimerRunning
       ? `⏱️ P${appState.rotationConfig?.activePeriodNumber || 1} ${V700.formatWebDurationMmSs(gymTvPeriodRemSec)}`
@@ -2842,6 +2977,7 @@ function render() {
             <button type="button" id="tvTwoMinWarnBtn">⚠️ 2m Warn</button>
             <button type="button" id="tvRingPeriodBellBtn">🔔 Bell → Next Period</button>
             ${gymTvMode === 'CUSTOM_COMP' && customComps.length > 1 ? `<button type="button" id="tvNextCustomCompBtn">Switch Scorecard (${(gymTvCustomCompIdx % customComps.length) + 1}/${customComps.length})</button>` : ''}
+            <button type="button" id="tvAwardsQuickBtn" class="${gymTvMode === 'AWARDS_REVEAL' ? 'emerald' : ''}">🏆 Awards Reveal</button>
             <button type="button" id="tvRoundtableQuickBtn" class="${gymTvMode === 'ROUNDTABLE' ? 'emerald' : ''}">📽️ RT Slide</button>
             <button type="button" id="tvSwitchModeBtn" class="primary">Next Board (${gymTvMode}) ↻</button>
             <button type="button" id="tvExitBtn">Exit Gym-TV</button>
@@ -2850,6 +2986,40 @@ function render() {
         ${rowsHtml}
       </div>
     `;
+    const prevAwBtn = document.getElementById('tvAwardsPrevBtn');
+    if (prevAwBtn) {
+      prevAwBtn.onclick = () => {
+        appState.trackTimerAndBallot = {
+          ...(appState.trackTimerAndBallot || V700.buildDefaultWebTrackTimerAndBallot()),
+          awardsRevealStep: Math.max(0, (Number(appState.trackTimerAndBallot?.awardsRevealStep) || 0) - 1),
+        };
+        render();
+      };
+    }
+    const nextAwBtn = document.getElementById('tvAwardsNextBtn');
+    if (nextAwBtn) {
+      nextAwBtn.onclick = () => {
+        V700.ringWebPeriodBellChime();
+        appState.trackTimerAndBallot = {
+          ...(appState.trackTimerAndBallot || V700.buildDefaultWebTrackTimerAndBallot()),
+          awardsRevealStep: Math.min(3, (Number(appState.trackTimerAndBallot?.awardsRevealStep) || 0) + 1),
+        };
+        render();
+      };
+    }
+    const spkAwBtn = document.getElementById('tvAwardsSpeakSlideBtn');
+    if (spkAwBtn) {
+      spkAwBtn.onclick = () => {
+        const showDeck = V700.buildWebClosingAwardsEmceeScript(appState, window.__fahHqBallotServerTallies || null);
+        const idx = Math.max(0, Math.min(showDeck.slides.length - 1, Number(appState.trackTimerAndBallot?.awardsRevealStep) || 0));
+        const sl = showDeck.slides[idx];
+        V700.speakWebPeriodCallout(`${sl.headline}. ${sl.rows.join('. ')}`);
+      };
+    }
+    document.getElementById('tvAwardsQuickBtn').onclick = () => {
+      gymTvMode = 'AWARDS_REVEAL';
+      render();
+    };
     const nextCompBtn = document.getElementById('tvNextCustomCompBtn');
     if (nextCompBtn) {
       nextCompBtn.onclick = () => {
@@ -6356,6 +6526,436 @@ function render() {
     );
   };
 
+  // =========================================================================
+  // v19.4.0 — ELECTRONIC TRACK TIMER BRIDGE, CROSS-COMMITTEE SYNERGY,
+  //           MULTI-YEAR FISCAL FORECASTER & CAMP-TRUCK / BILINGUAL ACCESS SUITE
+  // =========================================================================
+  const renderTrackTimerBallotAndShowrunnerDrawerHtml = (drawerId) => {
+    const cfg = appState.trackTimerAndBallot || V700.buildDefaultWebTrackTimerAndBallot();
+    const heats = appState.derbyAndCheckIn?.perfectNHeats || [];
+    const activeHeat = heats.find((h) => !h.completed) || heats[heats.length - 1] || null;
+    const laneDiag = V700.computeWebTrackLaneBiasDiagnostics(heats, cfg.laneBiasThresholdSec || 0.035);
+    const ballotTallies = V700.tallyWebSpectatorDerbyBallots(
+      cfg.localBallotVotes || [],
+      window.__fahHqBallotServerTallies || null
+    );
+    const ballotUrl = cfg.ballotCode
+      ? `${baseOrigin}/?derbyVote=${encodeURIComponent(cfg.ballotCode)}`
+      : '';
+    const showDeck = V700.buildWebClosingAwardsEmceeScript(appState, window.__fahHqBallotServerTallies || null);
+    const serialSupported = typeof navigator !== 'undefined' && 'serial' in navigator;
+
+    const body = `
+      <div class="row-between" style="flex-wrap:wrap;gap:8px;">
+        <div class="muted">Auto-ingests <code>0.001s</code> finish frames from <strong>MicroWizard / FastTrack / SmartLine</strong> USB/WebSerial electronic track timers, monitors lane-joint friction, runs a <strong>Zero-PII Spectator People&rsquo;s Choice QR Ballot</strong> (<code>Car #</code> only), and drives Gym-TV Championship Award Reveals.</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          ${serialSupported ? `<button type="button" class="emerald" data-v1940-serial-connect="${escapeHtml(drawerId)}">${window.__fahSerialPortConn ? '🟢 USB Timer Connected (Disconnect)' : '🔌 Connect USB Track Timer (WebSerial)'}</button>` : ''}
+          <button type="button" class="primary" data-v1940-speed-cards="${escapeHtml(drawerId)}">🖨️ Half-Page Speed &amp; MPH Cards</button>
+          <button type="button" data-v1940-launch-awards-tv="${escapeHtml(drawerId)}">🏆 Launch Gym-TV Awards Reveal</button>
+        </div>
+      </div>
+
+      <div class="subtile" style="display:grid;gap:8px;">
+        <div class="row-between" style="flex-wrap:wrap;gap:6px;">
+          <strong>⏱️ Electronic Track Timer Frame Parser &amp; Scale MPH (${cfg.trackLengthFt || 42} ft • 1:${cfg.scaleFactor || 25} Scale)</strong>
+          <span class="pill ${laneDiag.flaggedSlowLanesCount ? 'urgent' : 'good'}">${escapeHtml(laneDiag.overallBadge)}</span>
+        </div>
+        <div style="display:grid;grid-template-columns:88px 88px 1fr auto;gap:8px;align-items:center;">
+          <input type="number" min="24" max="64" value="${Number(cfg.trackLengthFt) || 42}" data-v1940-trk-len="${escapeHtml(drawerId)}" aria-label="Track length in feet" title="Track length (ft)" />
+          <input type="number" min="1" max="64" value="${Number(cfg.scaleFactor) || 25}" data-v1940-trk-scale="${escapeHtml(drawerId)}" aria-label="Scale MPH factor" title="Scale factor (1:25)" />
+          <input data-v1940-timer-frame="${escapeHtml(drawerId)}" aria-label="Electronic timer frame" placeholder="MicroWizard / FastTrack frame e.g. L1=3.041s L2=3.088s L3=3.112s L4=3.195s" />
+          <button type="button" class="primary" data-v1940-apply-frame="${escapeHtml(drawerId)}">⚡ Ingest to Heat</button>
+        </div>
+        ${laneDiag.laneRows.length ? `
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;">
+            ${laneDiag.laneRows.map((lr) => `
+              <div class="subtile">
+                <div class="row-between">
+                  <strong>Lane ${lr.laneNumber} (${lr.runsCount})</strong>
+                  <span class="pill ${lr.pillCls}">${lr.deltaSec >= 0 ? `+${lr.deltaSec.toFixed(3)}s` : `${lr.deltaSec.toFixed(3)}s`}</span>
+                </div>
+                <div class="muted" style="font-size:12px;">Mean ${lr.meanSec.toFixed(3)}s • Best ${lr.bestSec.toFixed(3)}s</div>
+              </div>
+            `).join('')}
+          </div>
+        ` : ''}
+      </div>
+
+      <div class="grid-2">
+        <div class="subtile" style="display:grid;gap:8px;">
+          <div class="row-between" style="flex-wrap:wrap;gap:6px;">
+            <strong>🏅 Spectator QR &ldquo;People&rsquo;s Choice&rdquo; Ballot (Car # Only)</strong>
+            <span class="pill ${cfg.ballotIsOpen && cfg.ballotCode ? 'good' : ''}">${cfg.ballotIsOpen && cfg.ballotCode ? `OPEN • ${escapeHtml(cfg.ballotCode)} (${ballotTallies.totalVotes} Votes)` : `${ballotTallies.totalVotes} Votes`}</span>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" class="primary" data-v1940-ballot-open="${escapeHtml(drawerId)}">${cfg.ballotIsOpen && cfg.ballotCode ? '🔄 Sync Cars &amp; Refresh Tally' : '📲 Open Spectator QR Ballot'}</button>
+            ${cfg.ballotCode ? `<button type="button" data-copy-judge="${escapeHtml(ballotUrl)}">📋 Copy Ballot Link</button>` : ''}
+            ${cfg.ballotCode && cfg.ballotIsOpen ? `<button type="button" data-v1940-ballot-close="${escapeHtml(drawerId)}">🔒 Lock Ballot</button>` : ''}
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 0.8fr auto;gap:6px;">
+            <select data-v1940-hq-vote-cat="${escapeHtml(drawerId)}" aria-label="People's Choice category">
+              ${V700.WEB_DERBY_BALLOT_CATEGORIES.map(([c, lbl]) => `<option value="${escapeHtml(c)}">${escapeHtml(lbl)}</option>`).join('')}
+            </select>
+            <input data-v1940-hq-vote-car="${escapeHtml(drawerId)}" aria-label="Paper ballot Car Number" placeholder="Car # (e.g. 104)" />
+            <button type="button" data-v1940-hq-vote-add="${escapeHtml(drawerId)}">+ Tally</button>
+          </div>
+          <div class="muted" style="font-size:12px;">
+            🛠️ Craftsmanship: <strong>${ballotTallies.CRAFTSMANSHIP[0] ? `Car #${escapeHtml(ballotTallies.CRAFTSMANSHIP[0].carNumber)} (${ballotTallies.CRAFTSMANSHIP[0].votes})` : '—'}</strong> •
+            ⚜️ Spirit: <strong>${ballotTallies.SCOUT_SPIRIT[0] ? `Car #${escapeHtml(ballotTallies.SCOUT_SPIRIT[0].carNumber)} (${ballotTallies.SCOUT_SPIRIT[0].votes})` : '—'}</strong> •
+            🎨 Design: <strong>${ballotTallies.DESIGN[0] ? `Car #${escapeHtml(ballotTallies.DESIGN[0].carNumber)} (${ballotTallies.DESIGN[0].votes})` : '—'}</strong>
+          </div>
+        </div>
+
+        <div class="subtile" style="display:grid;gap:8px;">
+          <div class="row-between">
+            <strong>🎯 High-Contrast Finish-Line Photo-Judge Reticle</strong>
+            <span class="pill">Heat #${activeHeat?.heatNumber || 1}</span>
+          </div>
+          ${V700.buildWebFinishLineJudgeOverlaySvg(activeHeat?.heatNumber || 1, activeHeat?.lanes || [], cfg.finishLineJudgeNote || '')}
+        </div>
+      </div>
+
+      <div class="subtile" style="display:grid;gap:6px;">
+        <div class="row-between" style="flex-wrap:wrap;gap:6px;">
+          <strong>🎙️ Auto-Generated Closing Ceremony Emcee Script</strong>
+          <div style="display:flex;gap:6px;">
+            <button type="button" data-v1940-speak-emcee="${escapeHtml(drawerId)}">🔊 Read Script</button>
+            <button type="button" data-v1940-copy-emcee="${escapeHtml(drawerId)}">📋 Copy Script</button>
+          </div>
+        </div>
+        <pre style="white-space:pre-wrap;font-size:12px;margin:0;max-height:175px;overflow:auto;">${escapeHtml(showDeck.scriptText)}</pre>
+      </div>
+    `;
+
+    return drawerHtml(
+      drawerId,
+      '⚡ Electronic Track Timer Bridge, Spectator People&rsquo;s Choice QR &amp; Awards Showrunner',
+      `<span class="pill ${laneDiag.flaggedSlowLanesCount ? 'urgent' : 'good'}">${escapeHtml(laneDiag.overallBadge)}</span>`,
+      body
+    );
+  };
+
+  const renderCrossCommitteeSynergyDrawerHtml = (drawerId) => {
+    const syn = appState.crossCommitteeSynergy || V700.buildDefaultWebCrossCommitteeSynergy();
+    const oaEval = V700.evaluateWebOaYouthStaffTwoDeep(syn.oaYouthStaffBlocks || []);
+    const buddySum = V700.summarizeWebBringABuddyTurnout(syn.bringABuddyLogs || []);
+    const commRadar = V700.computeWebCommissionerMissedYouRadar(appState);
+    const oaReqs = Array.isArray(syn.oaServiceRequests) ? syn.oaServiceRequests : [];
+    const trnBlocks = Array.isArray(syn.leaderTrainingBlocks) ? syn.leaderTrainingBlocks : [];
+    const actions = Array.isArray(syn.crossChairActions) ? syn.crossChairActions : [];
+    const openActions = actions.filter((a) => !a.done).length;
+
+    const body = `
+      <div class="muted">Coordinates Activities directly with <strong>Camping &amp; Kittatinny OA Lodge</strong> (Rudolph Clay Mayrhofer &amp; Cole Mitchell <code>ext. 1218</code>), <strong>Adult Training</strong> (Andrew Clifford Heizmann), <strong>Membership</strong> (Elizabeth Jane Witters &amp; Sarah Sechrist <code>ext. 1221</code>), and <strong>District Commissioner</strong> (Andrew Rimby).</div>
+
+      <div class="grid-2">
+        <div class="subtile" style="display:grid;gap:8px;">
+          <div class="row-between">
+            <strong>🏹 Kittatinny OA Lodge Service &amp; Youth Mayor 2-Deep Ratio</strong>
+            <span class="pill ${oaEval.allCompliant ? 'good' : 'urgent'}">${escapeHtml(oaEval.summaryBadge)}</span>
+          </div>
+          <div class="muted" style="font-size:12px;">Zero Youth PII — tracks OA Chapter/Lodge station role, aggregate youth arrowman count &amp; >=2 paired 21+ YPT adult advisers.</div>
+          <div style="display:grid;grid-template-columns:1.2fr 70px 1fr 1fr auto;gap:6px;">
+            <input data-v1940-oa-role="${escapeHtml(drawerId)}" aria-label="OA Chapter ceremony or station role" placeholder="Role (e.g. Crossover Ceremony / Town 3)" />
+            <input data-v1940-oa-youth="${escapeHtml(drawerId)}" type="number" min="1" value="4" aria-label="Aggregate OA youth count" title="Aggregate OA youth count" />
+            <input data-v1940-oa-ad1="${escapeHtml(drawerId)}" aria-label="Primary 21+ YPT Adviser" placeholder="21+ Adviser #1" />
+            <input data-v1940-oa-ad2="${escapeHtml(drawerId)}" aria-label="Second 21+ YPT Adviser" placeholder="21+ Adviser #2" />
+            <button type="button" class="primary" data-v1940-oa-add="${escapeHtml(drawerId)}">+ Crew</button>
+          </div>
+          ${oaEval.rows.map((r) => `
+            <div class="row-between" style="font-size:12.5px;">
+              <span><strong>${escapeHtml(r.stationOrCeremonyRole)}</strong> — ${r.aggregateYouthArrowmenCount} OA Youth • Advisers: ${escapeHtml(r.adultAdviserPrimary || '—')} &amp; ${escapeHtml(r.adultAdviserPartner || '—')}</span>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <span class="pill ${r.pillCls}">${escapeHtml(r.badge)}</span>
+                <button type="button" data-v1940-oa-del="${escapeHtml(r.id)}" data-v1940-drawer="${escapeHtml(drawerId)}">✕</button>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+
+        <div class="subtile" style="display:grid;gap:8px;">
+          <div class="row-between">
+            <strong>🎓 Adult Leader Training-at-Camporee Co-Scheduler (Andrew Heizmann)</strong>
+            <span class="pill good">${trnBlocks.length} Block(s)</span>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 0.9fr 1fr auto;gap:6px;">
+            <select data-v1940-trn-course="${escapeHtml(drawerId)}" aria-label="Adult training course">
+              ${V700.WEB_LEADER_TRAINING_COURSES.map(([c, lbl]) => `<option value="${escapeHtml(c)}">${escapeHtml(lbl)}</option>`).join('')}
+            </select>
+            <input data-v1940-trn-date="${escapeHtml(drawerId)}" type="date" aria-label="Training block date" />
+            <input data-v1940-trn-lead="${escapeHtml(drawerId)}" aria-label="Instructor or venue bay" placeholder="Instructor / Pavilion" />
+            <button type="button" class="primary" data-v1940-trn-add="${escapeHtml(drawerId)}">+ Co-Schedule</button>
+          </div>
+          ${trnBlocks.map((b) => `
+            <div class="row-between" style="font-size:12.5px;">
+              <span><strong>${escapeHtml(b.courseCode)}</strong> (${escapeHtml(b.targetDate || 'Weekend Block')}) — ${escapeHtml(b.instructorOrLocation || 'HMSR')}</span>
+              <button type="button" data-v1940-trn-del="${escapeHtml(b.id)}" data-v1940-drawer="${escapeHtml(drawerId)}">✕</button>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="subtile" style="display:grid;gap:8px;">
+          <div class="row-between" style="flex-wrap:wrap;gap:6px;">
+            <strong>🤝 Membership &ldquo;Bring-a-Buddy&rdquo; Open-House Kit (ext. 1221)</strong>
+            <button type="button" class="emerald" data-v1940-buddy-print="${escapeHtml(drawerId)}">🖨️ BeAScout.org QR Welcome Sheet</button>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 74px 74px auto;gap:6px;">
+            <input data-v1940-bud-unit="${escapeHtml(drawerId)}" aria-label="Host Pack or Troop" placeholder="Host Unit (e.g. Pack 412)" />
+            <input data-v1940-bud-youth="${escapeHtml(drawerId)}" type="number" min="0" value="3" aria-label="Visiting guest youth count" title="Visiting guest youth" />
+            <input data-v1940-bud-leads="${escapeHtml(drawerId)}" type="number" min="0" value="2" aria-label="Join inquiries count" title="Join inquiries" />
+            <button type="button" class="primary" data-v1940-bud-add="${escapeHtml(drawerId)}">+ Log</button>
+          </div>
+          <div class="muted" style="font-size:12px;">Aggregate Turnout (Zero Youth PII): <strong>${buddySum.totalGuests} Visiting Youth</strong> • <strong>${buddySum.totalLeads} Join Inquiries</strong></div>
+        </div>
+
+        <div class="subtile" style="display:grid;gap:8px;">
+          <div class="row-between">
+            <strong>🧭 Commissioner &ldquo;Missed You&rdquo; Unit Radar (Andrew Rimby)</strong>
+            <span class="pill ${commRadar.missedCount ? 'warn' : 'good'}">${commRadar.missedCount} Unit(s) to Invite</span>
+          </div>
+          <div class="muted" style="font-size:12px;">
+            ${commRadar.missedUnits.length
+              ? commRadar.missedUnits.slice(0, 4).map((u) => `<strong>${escapeHtml(u.unitLabel)}</strong> (0/${u.relevantEventsCount} evts)`).join(' • ')
+              : 'All tracked Frontier Packs &amp; Troops are actively engaged or add units in Pack/Troop rosters!'}
+          </div>
+          <div><button type="button" data-v1940-copy-rimby="${escapeHtml(drawerId)}">📋 Copy Supportive Commissioner Outreach Brief</button></div>
+        </div>
+      </div>
+
+      <div class="subtile" style="display:grid;gap:8px;">
+        <div class="row-between">
+          <strong>📋 Shared Frontier District Committee Cross-Chair Action Ledger</strong>
+          <span class="pill ${openActions ? 'warn' : 'good'}">${openActions} Open / ${actions.length} Total</span>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1.5fr 0.8fr auto;gap:6px;">
+          <select data-v1940-act-pillar="${escapeHtml(drawerId)}" aria-label="Committee chair owner">
+            ${V700.WEB_FRONTIER_COMMITTEE_PILLARS.map(([k, lbl]) => `<option value="${escapeHtml(k)}">${escapeHtml(lbl)}</option>`).join('')}
+          </select>
+          <input data-v1940-act-title="${escapeHtml(drawerId)}" aria-label="Cross-chair action item" placeholder="Action item (e.g. Confirm BALOO instructors &amp; camping nights w/ Rudolph)..." />
+          <input data-v1940-act-due="${escapeHtml(drawerId)}" type="date" aria-label="Target due date" />
+          <button type="button" class="primary" data-v1940-act-add="${escapeHtml(drawerId)}">+ Action</button>
+        </div>
+        ${actions.map((ac) => `
+          <div class="row-between" style="font-size:12.5px;">
+            <span><strong>[${escapeHtml(ac.pillar)}]</strong> ${escapeHtml(ac.title)}${ac.dueDate ? ` <span class="muted">(Due ${escapeHtml(ac.dueDate)})</span>` : ''}</span>
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="pill ${ac.done ? 'good' : 'warn'}" data-v1940-act-toggle="${escapeHtml(ac.id)}" data-v1940-drawer="${escapeHtml(drawerId)}">${ac.done ? 'Done ✓' : 'Open'}</button>
+              <button type="button" data-v1940-act-del="${escapeHtml(ac.id)}" data-v1940-drawer="${escapeHtml(drawerId)}">✕</button>
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    `;
+
+    return drawerHtml(
+      drawerId,
+      '🤝 Cross-Committee District Synergy (Camping/OA, Training, Membership &amp; Commissioner)',
+      `<span class="pill ${oaEval.allCompliant ? 'good' : 'urgent'}">${oaEval.rows.length} OA • ${trnBlocks.length} Training • ${openActions} Actions</span>`,
+      body
+    );
+  };
+
+  const renderFiscalForecasterAndBeaverVaultDrawerHtml = (drawerId, scopedActs = []) => {
+    const fv = appState.fiscalForecastAndVault || V700.buildDefaultWebFiscalForecastAndVault();
+    const pool = scopedActs.length ? scopedActs : (appState.activities || []);
+    const selAct = pool[0] || null;
+    const baseLines = (appState.expenseLedger || []).length
+      ? Object.entries(
+          (appState.expenseLedger || []).reduce((acc, e) => {
+            const cat = e.category || 'Program Supplies';
+            acc[cat] = (acc[cat] || 0) + (Number(e.amount) || 0);
+            return acc;
+          }, {})
+        ).map(([category, baseTotalUsd]) => ({ category, baseTotalUsd }))
+      : [];
+    const forecast = V700.forecastWebMultiYearEventCosts(
+      baseLines,
+      appState.selectedCycleYear || 2027,
+      fv.forecastThroughYear || 2031,
+      fv.annualInflationPct ?? 4.0,
+      fv.threeTierModel?.expectedYouth || selAct?.expectedYouthForBudget || 100
+    );
+    const tierSim = V700.simulateWebThreeTierRegistrationPricing(fv.threeTierModel || {});
+    const receiptAudit = V700.auditWebReceiptsForDuplicatesAndPaTax(appState.expenseLedger || []);
+    const campRec = V700.reconcileWebCampershipFeeWaivers(fv.campershipWaivers || [], 0);
+
+    const body = `
+      <div class="row-between" style="flex-wrap:wrap;gap:8px;">
+        <div class="muted">Models multi-year vendor cost inflation (<code>${forecast.startYear} → ${forecast.endYear}</code>), simulates <strong>Early-Bird / Regular / Walk-In</strong> registration fees ahead of Victoria Krott&rsquo;s <code>-45d</code> (<code>ext. 1210</code>) patch cutoff, reconciles anonymous campership offsets (<code>ext. 1216</code>), flags duplicate receipts &amp; <code>6%</code> PA sales tax, and prints the <strong>1-Click Indexed Beaver Service Center Fiscal Audit Bundle</strong> for <strong>Linda Preston (<code>ext. 1212</code>)</strong>.</div>
+        <button type="button" class="primary" data-v1940-print-audit-bundle="${escapeHtml(drawerId)}">🖨️ 1-Click Council Fiscal Audit Bundle PDF</button>
+      </div>
+
+      <div class="grid-2">
+        <div class="subtile" style="display:grid;gap:8px;">
+          <div class="row-between">
+            <strong>📈 Multi-Year Cost &amp; Inflation Forecaster (${forecast.annualInflationPct}%/yr)</strong>
+            <span class="pill good">Basis: ${forecast.expectedYouth} Youth</span>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:6px;">
+            <label class="muted" style="font-size:11.5px;">Annual Inflation %
+              <input type="number" step="0.5" min="0" max="20" value="${forecast.annualInflationPct}" data-v1940-inf-pct="${escapeHtml(drawerId)}" />
+            </label>
+            <label class="muted" style="font-size:11.5px;">Through Cycle Year
+              <input type="number" min="2028" max="2035" value="${forecast.endYear}" data-v1940-inf-end="${escapeHtml(drawerId)}" />
+            </label>
+            <button type="button" data-v1940-inf-save="${escapeHtml(drawerId)}" style="align-self:end;">Update</button>
+          </div>
+          <div style="display:grid;gap:4px;font-variant-numeric:tabular-nums;font-size:12.5px;">
+            ${forecast.years.map((yrRow) => `
+              <div class="row-between">
+                <span><strong>Cycle ${yrRow.year}:</strong> Est. Cost $${yrRow.projectedTotalCost.toFixed(2)} (Break-even $${yrRow.breakEvenPerScout.toFixed(2)})</span>
+                <span class="pill good">Rec. Fee $${yrRow.recommendedZeroDeficitFee}/Scout</span>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+
+        <div class="subtile" style="display:grid;gap:8px;">
+          <div class="row-between" style="flex-wrap:wrap;gap:6px;">
+            <strong>🎟️ Early-Bird / Regular / Walk-In 3-Tier Fee Simulator</strong>
+            <span class="pill ${tierSim.pillCls}">${escapeHtml(tierSim.verdictBadge)}</span>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;">
+            <label class="muted" style="font-size:11.5px;">Fixed $<input type="number" min="0" value="${tierSim.fixedCost}" data-v1940-t3-fixed="${escapeHtml(drawerId)}" /></label>
+            <label class="muted" style="font-size:11.5px;">Var/Scout $<input type="number" step="0.25" min="0" value="${tierSim.variablePerScout}" data-v1940-t3-var="${escapeHtml(drawerId)}" /></label>
+            <label class="muted" style="font-size:11.5px;">Exp. Youth<input type="number" min="5" value="${tierSim.expectedYouth}" data-v1940-t3-youth="${escapeHtml(drawerId)}" /></label>
+            <label class="muted" style="font-size:11.5px;">Early $ (${tierSim.earlyCount})<input type="number" step="0.5" min="0" value="${tierSim.earlyFee}" data-v1940-t3-early="${escapeHtml(drawerId)}" /></label>
+            <label class="muted" style="font-size:11.5px;">Regular $ (${tierSim.regularCount})<input type="number" step="0.5" min="0" value="${tierSim.regularFee}" data-v1940-t3-reg="${escapeHtml(drawerId)}" /></label>
+            <label class="muted" style="font-size:11.5px;">Walk-In $ (${tierSim.walkInCount})<input type="number" step="0.5" min="0" value="${tierSim.walkInFee}" data-v1940-t3-walk="${escapeHtml(drawerId)}" /></label>
+          </div>
+          <div class="row-between">
+            <span class="muted" style="font-size:12px;">Revenue $${tierSim.grossRevenue.toFixed(2)} vs Cost $${tierSim.totalCost.toFixed(2)}</span>
+            <button type="button" class="emerald" data-v1940-t3-save="${escapeHtml(drawerId)}">Calculate 3-Tier Split</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="subtile" style="display:grid;gap:8px;">
+          <div class="row-between">
+            <strong>🎗️ Anonymous Campership &amp; Sponsor Fee-Waivers (Ann Brugger ext. 1216)</strong>
+            <span class="pill good">${campRec.totalSpots} Spots • $${campRec.totalWaivedDollars.toFixed(2)}</span>
+          </div>
+          <div style="display:grid;grid-template-columns:0.9fr 66px 76px 1fr auto;gap:6px;">
+            <input data-v1940-cw-unit="${escapeHtml(drawerId)}" aria-label="Unit Number" placeholder="Unit # (Zero PII)" />
+            <input data-v1940-cw-spots="${escapeHtml(drawerId)}" type="number" min="1" value="2" aria-label="Youth spots covered" title="Spots" />
+            <input data-v1940-cw-amt="${escapeHtml(drawerId)}" type="number" step="0.5" min="0" value="15" aria-label="Waived dollars per spot" title="$ / Spot" />
+            <input data-v1940-cw-fund="${escapeHtml(drawerId)}" aria-label="Sponsor or campership fund" placeholder="HMC Campership / Sponsor" />
+            <button type="button" class="primary" data-v1940-cw-add="${escapeHtml(drawerId)}">+ Offset</button>
+          </div>
+          ${campRec.rows.map((w) => `
+            <div class="row-between" style="font-size:12.5px;">
+              <span><strong>${escapeHtml(w.unitLabel)}</strong> — ${w.youthSpotsCovered} spot(s) × $${w.feeWaivedPerSpotUsd.toFixed(2)} = <strong>$${w.lineOffsetUsd.toFixed(2)}</strong> (${escapeHtml(w.sponsorOrFundLabel)})</span>
+              <button type="button" data-v1940-cw-del="${escapeHtml(w.id)}" data-v1940-drawer="${escapeHtml(drawerId)}">✕</button>
+            </div>
+          `).join('')}
+        </div>
+
+        <div class="subtile" style="display:grid;gap:8px;">
+          <div class="row-between">
+            <strong>🛡️ Duplicate Receipt &amp; 6% PA Sales-Tax Exemption Guard (ext. 1212)</strong>
+            <span class="pill ${receiptAudit.pillCls}">${escapeHtml(receiptAudit.badge)}</span>
+          </div>
+          ${receiptAudit.isClean
+            ? `<div class="muted" style="font-size:12.5px;">All itemized receipts passed duplicate &amp; 6% PA sales-tax exemption screening. Remember to present Hawk Mountain Council&rsquo;s PA Sales-Tax Exemption certificate at checkout!</div>`
+            : `<div style="display:grid;gap:4px;font-size:12px;">
+                ${receiptAudit.duplicateAlerts.map((d) => `<div style="color:#fbbf24;">⚠️ Duplicate Candidate: $${d.amount.toFixed(2)} — ${escapeHtml(d.description)} (${escapeHtml(d.reason)})</div>`).join('')}
+                ${receiptAudit.paSalesTaxAlerts.map((t) => `<div style="color:#fca5a5;">🧾 PA 6% Sales Tax Flag: $${t.amount.toFixed(2)} (~$${t.estimatedRecoverableTaxUsd.toFixed(2)} tax) — ${escapeHtml(t.reason)}</div>`).join('')}
+              </div>`}
+        </div>
+      </div>
+    `;
+
+    return drawerHtml(
+      drawerId,
+      '📊 Multi-Year Cost Inflation Forecaster, 3-Tier Pricing &amp; Beaver Center Fiscal Audit Vault',
+      `<span class="pill ${tierSim.pillCls}">${escapeHtml(receiptAudit.isClean ? 'Audit Clean ✓' : 'Review Flags')}</span>`,
+      body
+    );
+  };
+
+  const renderAccessibilityPaAndBilingualDrawerHtml = (drawerId, scopedActs = []) => {
+    const acc = appState.accessibilityAndCockpit || V700.buildDefaultWebAccessibilityAndCockpit();
+    const pool = scopedActs.length ? scopedActs : (appState.activities || []);
+    const selActId = window.__fahV1940BilingualActId || pool[0]?.id || '';
+    const zonesEval = V700.evaluateWebAdaptiveAccessibilityZones(acc.adaptiveZones || []);
+    const largeOn = Boolean(acc.largePrintPdfEnabled);
+
+    const body = `
+      <div class="row-between" style="flex-wrap:wrap;gap:8px;">
+        <div class="muted">Hands-free <strong>Camp-Truck 4-Tile Audio Cockpit</strong>, 1-tap <strong>Bluetooth PA Loudspeaker Soundboard</strong>, <strong>Pixel Watch 4 Tactile Alert Signatures</strong>, <strong>Adaptive Mobility &amp; Sensory-Quiet Zone</strong> tagging, <strong>WCAG AAA 14pt Large-Print Outdoor PDF</strong> mode, and <strong>1-Click Bilingual (<code>English + Español</code>) Family Welcome Guides</strong> (Brennan Malenovitch <code>ext. 1224</code>).</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="${largeOn ? 'emerald' : ''}" data-v1940-toggle-14pt="${escapeHtml(drawerId)}">${largeOn ? '🔎 14pt WCAG AAA Print ON ✓' : '🔎 Enable 14pt Large-Print Mode'}</button>
+          <button type="button" class="primary" data-v1940-open-cockpit="${escapeHtml(drawerId)}">🚛 Open 4-Tile Camp-Truck Cockpit</button>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="subtile" style="display:grid;gap:8px;">
+          <strong>📢 Offline Bluetooth PA Loudspeaker Soundboard</strong>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+            ${V700.WEB_PA_SOUNDBOARD_ANNOUNCEMENTS.map(([code, lbl]) => `
+              <button type="button" data-v1940-pa-preset="${escapeHtml(code)}">${escapeHtml(lbl)}</button>
+            `).join('')}
+          </div>
+        </div>
+
+        <div class="subtile" style="display:grid;gap:8px;">
+          <strong>⌚ Pixel Watch 4 Distinct Tactile Alert Signatures</strong>
+          <div class="muted" style="font-size:12px;">Unique wrist haptic waveforms so you can tell Medical Ch 3, Weather Holds, Score Logs &amp; 2-Min Warnings apart without looking down.</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+            ${V700.WEB_WATCH4_TACTILE_SIGNATURES.map((sig) => `
+              <button type="button" class="${acc.lastTactileSignatureCode === sig.code ? 'emerald' : ''}" data-v1940-test-haptic="${escapeHtml(sig.code)}" data-v1940-drawer="${escapeHtml(drawerId)}" title="${escapeHtml(sig.description)}">${escapeHtml(sig.label)}</button>
+            `).join('')}
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="subtile" style="display:grid;gap:8px;">
+          <div class="row-between" style="flex-wrap:wrap;gap:6px;">
+            <strong>🌎 Bilingual (English + Español) Family Guide PDF (ext. 1224)</strong>
+            <button type="button" class="primary" data-v1940-print-bilingual="${escapeHtml(drawerId)}">🖨️ Print EN + ES Guide</button>
+          </div>
+          ${pool.length ? `
+            <select data-v1940-bi-act="${escapeHtml(drawerId)}" aria-label="Select event for bilingual guide">
+              ${pool.map((a) => `<option value="${escapeHtml(a.id)}" ${a.id === selActId ? 'selected' : ''}>${escapeHtml(a.title)} (${escapeHtml(a.targetDate || 'TBA')})</option>`).join('')}
+            </select>
+          ` : ''}
+          <input data-v1940-bi-es-note="${escapeHtml(drawerId)}" value="${escapeHtml(acc.bilingualSpanishNotes || '')}" aria-label="Optional custom Spanish family note" placeholder="Optional custom Spanish note (e.g. Estacionamiento frente al pabellón principal)..." />
+        </div>
+
+        <div class="subtile" style="display:grid;gap:8px;">
+          <div class="row-between">
+            <strong>♿ Adaptive Mobility &amp; Sensory-Quiet Zone Planner</strong>
+            <span class="pill good">${zonesEval.wheelchairAccessibleCount} Accessible • ${zonesEval.sensoryQuietCount} Quiet</span>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr auto auto auto;gap:6px;align-items:center;">
+            <input data-v1940-az-name="${escapeHtml(drawerId)}" aria-label="Station or sensory zone name" placeholder="Zone (e.g. HQ Decompression Tent / Accessible Restroom)" />
+            <label class="muted" style="font-size:11.5px;display:inline-flex;gap:4px;align-items:center;"><input type="checkbox" checked data-v1940-az-wc="${escapeHtml(drawerId)}" /> ♿</label>
+            <label class="muted" style="font-size:11.5px;display:inline-flex;gap:4px;align-items:center;"><input type="checkbox" data-v1940-az-quiet="${escapeHtml(drawerId)}" /> 🤫 Quiet</label>
+            <button type="button" class="primary" data-v1940-az-add="${escapeHtml(drawerId)}">+ Zone</button>
+          </div>
+          ${zonesEval.zones.map((z) => `
+            <div class="row-between" style="font-size:12.5px;">
+              <span><strong>${escapeHtml(z.zoneName)}</strong> ${z.wheelchairAccessible !== false ? '♿ Accessible' : ''} ${z.isSensoryQuietZone ? '• 🤫 Sensory-Quiet' : ''}</span>
+              <button type="button" data-v1940-az-del="${escapeHtml(z.id)}" data-v1940-drawer="${escapeHtml(drawerId)}">✕</button>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    `;
+
+    return drawerHtml(
+      drawerId,
+      '🚛 Camp-Truck Audio Cockpit, PA Soundboard, Bilingual (EN/ES) Guide &amp; Adaptive Access',
+      `<span class="pill ${largeOn ? 'good' : ''}">${largeOn ? '14pt AAA Print' : `${zonesEval.totalZones} Access Zones`}</span>`,
+      body
+    );
+  };
+
 
   // =========================================================================
   // 1. CUB SCOUTS (PACKS) WORKSPACE
@@ -6442,6 +7042,7 @@ function render() {
     } else if (activeStage === 'SAFETY') {
       cubStageHtml = `
         ${renderDressRehearsalSimulatorDrawerHtml('cub-dress-rehearsal', cubActs)}
+        ${renderAccessibilityPaAndBilingualDrawerHtml('cub-access-pa', cubActs)}
         ${renderNwsWeatherDrawerHtml('CUB_SCOUTS', 'cub-weather', cubActs)}
         ${renderSafeAndRangeDrawerHtml('CUB_SCOUTS', 'cub-w3-safe', cubActs)}
         ${drawerHtml('cub-rotation', `🔔 Den &amp; Pack Station Bell Rotation Matrix`, `<span class="pill">Period ${appState.rotationConfig?.activePeriodNumber || 1}</span>`, renderRotationBodyHtml())}
@@ -6453,6 +7054,7 @@ function render() {
         ${renderMultiDeviceHqRoomDrawerHtml('cub-hq-room')}
         ${renderExpressQrGateAndAveryDrawerHtml('cub-qr-express', cubActs, true)}
         ${drawerHtml('cub-derby', '🏎️ Pinewood Derby Perfect-N 4-Lane Engine &amp; Electronic Timer', `<span class="pill good">${cars.length} Cars • ${dc.heatsCompleted || 0}/${heats.length} Heats</span>`, derbyDrawerBody)}
+        ${renderTrackTimerBallotAndShowrunnerDrawerHtml('cub-timer-ballot')}
         ${renderDerbyPitQueueDrawerHtml('cub-w4-pit', cubActs)}
         ${renderDoubleElimBracketDrawerHtml('cub-de-bracket')}
         ${renderFishingDerbyDrawerHtml('cub-fishing')}
@@ -6463,6 +7065,7 @@ function render() {
       `;
     } else {
       cubStageHtml = `
+        ${renderTrackTimerBallotAndShowrunnerDrawerHtml('cub-closeout-showrunner')}
         ${renderCertificatesDrawerHtml('CUB_SCOUTS', 'cub-certs', cubActs)}
         ${renderSupplyBurnDrawerHtml('cub-w4-burn', cubActs)}
         ${renderCarryoverCreditDrawerHtml('cub-carryover', cubActs)}
@@ -6598,6 +7201,7 @@ function render() {
       bsaStageHtml = `
         ${drawerHtml('bsa-plan-events', `📅 ${yr} Troop Events, Budget Simulator &amp; Troops Roster`, `<span class="pill good">${bsaActs.length} Events • ${troopsOnly.length} Troops</span>`, bsaPlanEventsBody)}
         ${renderHybridAiCoPilotDrawerHtml('bsa-ai-copilot', bsaActs)}
+        ${renderCrossCommitteeSynergyDrawerHtml('bsa-cross-synergy')}
         ${renderLeaderGuideDrawerHtml('SCOUTS_BSA', 'bsa-v13-guide', bsaActs)}
         ${renderMidwayMatrixDrawerHtml('bsa-midway', 'SCOUTS_BSA')}
         ${renderAdvancementDrawerHtml('SCOUTS_BSA', 'bsa-v13-adv', bsaActs)}
@@ -6607,6 +7211,7 @@ function render() {
     } else if (activeStage === 'SAFETY') {
       bsaStageHtml = `
         ${renderDressRehearsalSimulatorDrawerHtml('bsa-dress-rehearsal', bsaActs)}
+        ${renderAccessibilityPaAndBilingualDrawerHtml('bsa-access-pa', bsaActs)}
         ${renderOfflineVectorTrailMapDrawerHtml('bsa-trail-map')}
         ${renderNwsWeatherDrawerHtml('SCOUTS_BSA', 'bsa-weather', bsaActs)}
         ${renderSafeAndRangeDrawerHtml('SCOUTS_BSA', 'bsa-w3-safe', bsaActs)}
@@ -6741,6 +7346,7 @@ function render() {
     } else if (activeStage === 'SAFETY') {
       campStageHtml = `
         ${renderDressRehearsalSimulatorDrawerHtml('camp-dress-rehearsal', dayCampActs)}
+        ${renderAccessibilityPaAndBilingualDrawerHtml('camp-access-pa', dayCampActs)}
         ${renderOfflineVectorTrailMapDrawerHtml('camp-trail-map')}
         ${renderNwsWeatherDrawerHtml('DAY_CAMP', 'camp-weather', dayCampActs)}
         ${renderNcapShortTermCampVaultDrawerHtml('camp-ncap')}
@@ -7247,7 +7853,8 @@ function render() {
     let stageHtml = '';
     if (curStage === 'PLAN') {
       stageHtml = `
-        <div class="org-section-label">1. Plan &amp; Schedule — Hybrid AI Chair Co-Pilot, Smart OCR Importer, Quick-Command Bar, Monthly Brief &amp; Roundtable</div>
+        <div class="org-section-label">1. Plan &amp; Schedule — Cross-Committee Synergy, Hybrid AI Chair Co-Pilot, Smart OCR Importer, Quick-Command Bar &amp; Roundtable</div>
+        ${renderCrossCommitteeSynergyDrawerHtml('dist-cross-synergy')}
         ${renderHybridAiCoPilotDrawerHtml('dist-ai-copilot', yrActs)}
         ${renderSmartDocOcrTableDrawerHtml('dist-smart-ocr', yrActs)}
         ${renderNlCommandBarDrawerHtml('dist-nl-cmd')}
@@ -7264,8 +7871,9 @@ function render() {
       `;
     } else if (curStage === 'SAFETY') {
       stageHtml = `
-        <div class="org-section-label">2. Safety &amp; Setup — 48h Dress Rehearsal, Offline GeoJSON/GPX Camp Map, Credential Matcher, Trailer Load-Plan, Venues &amp; SAFE</div>
+        <div class="org-section-label">2. Safety &amp; Setup — 48h Dress Rehearsal, Bilingual Guides &amp; Adaptive Access, Offline Camp Map, Credential Matcher &amp; SAFE</div>
         ${renderDressRehearsalSimulatorDrawerHtml('dist-dress-rehearsal', yrActs)}
+        ${renderAccessibilityPaAndBilingualDrawerHtml('dist-access-safety', yrActs)}
         ${renderOfflineVectorTrailMapDrawerHtml('dist-trail-map')}
         ${renderCredentialMatcherDrawerHtml('dist-cred-matcher', yrActs)}
         ${renderCrestAndAllWeatherDrawerHtml('dist-crest-ergo')}
@@ -7278,7 +7886,8 @@ function render() {
       `;
     } else if (curStage === 'LIVE') {
       stageHtml = `
-        <div class="org-section-label">3. Live Ops &amp; Scoring — Live Command Pill, Multi-Device HQ Command Room, Unit Live Board, Express QR &amp; Watch 4</div>
+        <div class="org-section-label">3. Live Ops &amp; Scoring — Camp-Truck Cockpit &amp; PA Soundboard, Live Command Pill, Multi-Device HQ Room &amp; Watch 4</div>
+        ${renderAccessibilityPaAndBilingualDrawerHtml('dist-access-live', yrActs)}
         ${renderLiveCommandPillControlDrawerHtml('dist-live-pill')}
         ${renderMultiDeviceHqRoomDrawerHtml('dist-hq-room')}
         ${drawerHtml('dist-live', '📻 Two-Way Unit Leader Live Board, 30m Weather Hold &amp; Radio Dispatch', `<span class="pill ${board.isLive ? 'good' : ''}">${board.isLive && board.boardCode ? `LIVE • ${escapeHtml(board.boardCode)}` : `${activeDispatches.length} Dispatches`}</span>`, liveOpsBody)}
@@ -7862,8 +8471,9 @@ function render() {
     let stageHtml = '';
     if (curStage === 'PLAN') {
       stageHtml = `
-        <div class="org-section-label">1. Plan &amp; Schedule — Beaver Service Center Staff, Smart OCR Table Importer, Cross-District Templates, 18-Month Date Locks, Facility/COI, Patch Quotes &amp; Sponsors</div>
+        <div class="org-section-label">1. Plan &amp; Schedule — Beaver Service Center Staff, Multi-Year Inflation &amp; 3-Tier Pricing, Smart OCR, Cross-District Templates, 18m Date Locks &amp; COI</div>
         ${drawerHtml('hmc-plan-staff', '🦅 Beaver Family Service Center Staff Directory • (610) 926-3406', `<span class="pill good">${beaverCouncilContacts.length} Staff</span>`, beaverStaffBody)}
+        ${renderFiscalForecasterAndBeaverVaultDrawerHtml('hmc-fiscal-forecaster', yrActs)}
         ${renderSmartDocOcrTableDrawerHtml('hmc-smart-ocr', yrActs)}
         ${renderCrossDistrictTemplateDrawerHtml('hmc-cross-tpl', yrActs)}
         ${drawerHtml('hmc-gmail', '✉️ 1-Click Pre-Addressed Gmail &amp; Printable PDF Briefs (Abby, Cole, Victoria, Rimby)', `<span class="pill">4 Key Partners</span>`, gmailCommsBody)}
@@ -7874,8 +8484,9 @@ function render() {
       `;
     } else if (curStage === 'SAFETY') {
       stageHtml = `
-        <div class="org-section-label">2. Safety &amp; Setup — 48h Dress Rehearsal, Council SAFE &amp; Range Ratios, NCAP Short-Term Camp Vault, Zero-PII Health Log &amp; Station QR Placards</div>
+        <div class="org-section-label">2. Safety &amp; Setup — 48h Dress Rehearsal, Bilingual Guides &amp; Adaptive Access, Council SAFE &amp; Range Ratios, NCAP Vault &amp; Health Log</div>
         ${renderDressRehearsalSimulatorDrawerHtml('hmc-dress-rehearsal', yrActs)}
+        ${renderAccessibilityPaAndBilingualDrawerHtml('hmc-access-safety', yrActs)}
         ${renderSafeAndRangeDrawerHtml('HAWK_MOUNTAIN_COUNCIL', 'hmc-w3-safe', yrActs)}
         ${renderNcapShortTermCampVaultDrawerHtml('hmc-ncap')}
         ${drawerHtml('hmc-safety', '🩺 Zero-PII Council Event Health Officer &amp; Near-Miss Log (ext. 1233)', `<span class="pill">${incidents.length} Cases</span>`, safetyBody)}
@@ -7889,7 +8500,8 @@ function render() {
       `;
     } else {
       stageHtml = `
-        <div class="org-section-label">4. Closeout &amp; Restock — Master Fiscal Rollup, Smart Invoice OCR, Chair Handover Capsule, Reimbursements, Scout Shop (ext. 1210), Credits &amp; Binder</div>
+        <div class="org-section-label">4. Closeout &amp; Restock — Indexed Council Fiscal Audit Bundle, Campership Waivers &amp; PA Tax Guard, Fiscal Rollup, Smart Invoice OCR &amp; Binder</div>
+        ${renderFiscalForecasterAndBeaverVaultDrawerHtml('hmc-fiscal-audit-vault', yrActs)}
         ${renderAnnualFiscalRollupDrawerHtml('hmc-fiscal-rollup')}
         ${renderSmartDocOcrTableDrawerHtml('hmc-smart-ocr-closeout', yrActs)}
         ${renderHandoverCapsuleDrawerHtml('hmc-handover')}
@@ -8010,7 +8622,7 @@ function render() {
     const dlFahBtn = document.getElementById('downloadFahBackupBtn');
     if (dlFahBtn) {
       dlFahBtn.onclick = () => {
-        const json = V700.encodeWebFahBackupBundle(appState, '19.0.0');
+        const json = V700.encodeWebFahBackupBundle(appState, '19.4.0');
         const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
@@ -8033,7 +8645,7 @@ function render() {
           onConfirm: async () => {
             setSheetsBackupNotice('Uploading .fahbackup snapshot to Google Drive...');
             try {
-              const bundle = V700.encodeWebFahBackupBundle(appState, '19.0.0');
+              const bundle = V700.encodeWebFahBackupBundle(appState, '19.4.0');
               const uploaded = await V700.uploadFahBackupToGoogleDrive(mapsServerConfig?.googleClientId || '', fileName, bundle);
               setSheetsBackupNotice(
                 uploaded?.webViewLink
@@ -13551,6 +14163,579 @@ function render() {
       openPrintWindow(V700.buildWebDressRehearsalPrintHtml(appState, actId), 'Allow popups to print the 48-Hour Dress Rehearsal 25-Point Flight-Check PDF.');
     };
   });
+
+  // =========================================================================
+  // v19.4.0 — TRACK TIMER / BALLOT / AWARDS, CROSS-COMMITTEE SYNERGY,
+  //           FISCAL FORECASTER & CAMP-TRUCK / BILINGUAL / PA HANDLERS
+  // =========================================================================
+  const ingestElectronicTimerFrame = (rawFrame, dId = 'cub-timer-ballot') => {
+    const lenFt = Number(document.querySelector(`[data-v1940-trk-len="${dId}"]`)?.value) || Number(appState.trackTimerAndBallot?.trackLengthFt) || 42;
+    const scaleF = Number(document.querySelector(`[data-v1940-trk-scale="${dId}"]`)?.value) || Number(appState.trackTimerAndBallot?.scaleFactor) || 25;
+    const parsed = V700.parseWebElectronicTrackTimerFrame(rawFrame, lenFt, scaleF);
+    if (!parsed.lanes.length) {
+      showBanner('Enter or stream valid lane finish times (e.g. L1=3.041s L2=3.088s L3=3.112s L4=3.195s).', true);
+      return;
+    }
+    keepOnlyDrawerOpen(dId);
+    let heatUpdatedNum = 0;
+    ensureSignedInAndSave((st) => {
+      st.trackTimerAndBallot = {
+        ...(st.trackTimerAndBallot || V700.buildDefaultWebTrackTimerAndBallot()),
+        trackLengthFt: parsed.trackLengthFt,
+        scaleFactor: parsed.scaleFactor,
+        timerProtocol: parsed.protocolDetected,
+      };
+      const heats = st.derbyAndCheckIn?.perfectNHeats || [];
+      const targetHeat = heats.find((h) => !h.completed) || heats[heats.length - 1];
+      if (targetHeat && Array.isArray(targetHeat.lanes)) {
+        heatUpdatedNum = targetHeat.heatNumber;
+        targetHeat.lanes = targetHeat.lanes.map((ln) => {
+          const hit = parsed.lanes.find((p) => p.laneNumber === Number(ln.laneNumber));
+          return hit
+            ? { ...ln, elapsedSec: hit.elapsedSec, finishPlace: hit.finishPlace, scaleMph: hit.scaleMph }
+            : ln;
+        });
+        targetHeat.completed = targetHeat.lanes.every((l) => Number(l.finishPlace) > 0);
+        st.derbyAndCheckIn.heatsCompleted = heats.filter((h) => h.completed).length;
+      }
+    });
+    const best = parsed.lanes.find((l) => l.finishPlace === 1) || parsed.lanes[0];
+    showBanner(
+      heatUpdatedNum
+        ? `⚡ Heat #${heatUpdatedNum} ingested (${parsed.protocolDetected}) — Winner Lane ${best.laneNumber}: ${best.elapsedSec.toFixed(3)}s (${best.scaleMph} Scale MPH) ✓`
+        : `⚡ Parsed ${parsed.lanes.length} lanes (${best.elapsedSec.toFixed(3)}s • ${best.scaleMph} Scale MPH) — build Perfect-N heats to auto-apply!`
+    );
+  };
+
+  document.querySelectorAll('[data-v1940-apply-frame]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.getAttribute('data-v1940-apply-frame') || 'cub-timer-ballot';
+      const raw = document.querySelector(`[data-v1940-timer-frame="${dId}"]`)?.value || '';
+      ingestElectronicTimerFrame(raw, dId);
+    };
+  });
+
+  document.querySelectorAll('[data-v1940-serial-connect]').forEach((btn) => {
+    btn.onclick = async () => {
+      const dId = btn.getAttribute('data-v1940-serial-connect') || 'cub-timer-ballot';
+      keepOnlyDrawerOpen(dId);
+      if (window.__fahSerialPortConn) {
+        await window.__fahSerialPortConn.disconnect();
+        window.__fahSerialPortConn = null;
+        showBanner('Disconnected USB WebSerial Pinewood Track Timer.');
+        render();
+        return;
+      }
+      try {
+        window.__fahSerialPortConn = await V700.connectWebSerialPinewoodTimer((frame) => {
+          ingestElectronicTimerFrame(frame, dId);
+        });
+        showBanner('🟢 Connected USB Electronic Pinewood Track Timer (9600 baud) — awaiting finish frames ✓');
+        render();
+      } catch (err) {
+        showBanner(`USB Timer notice: ${err?.message || err}`, true);
+      }
+    };
+  });
+
+  document.querySelectorAll('[data-v1940-speed-cards]').forEach((btn) => {
+    btn.onclick = () => {
+      openPrintWindow(
+        V700.buildWebTrackSpeedKeepsakePrintHtml(appState),
+        'Allow popups to print Official Half-Page Track Speed & Scale MPH Keepsake Cards.'
+      );
+    };
+  });
+
+  document.querySelectorAll('[data-v1940-launch-awards-tv]').forEach((btn) => {
+    btn.onclick = () => {
+      gymTvMode = 'AWARDS_REVEAL';
+      gymTvActive = true;
+      render();
+    };
+  });
+
+  document.querySelectorAll('[data-v1940-ballot-open]').forEach((btn) => {
+    btn.onclick = async () => {
+      const dId = btn.getAttribute('data-v1940-ballot-open') || 'cub-timer-ballot';
+      keepOnlyDrawerOpen(dId);
+      const code = appState.trackTimerAndBallot?.ballotCode || V700.generateWebDerbyBallotCode();
+      const cars = (appState.derbyAndCheckIn?.derbyCars || []).map((c) => ({
+        carNumber: c.carNumber,
+        unitLabel: c.unitLabel,
+        rankLabel: c.rankLabel,
+      }));
+      ensureSignedInAndSave((st) => {
+        st.trackTimerAndBallot = {
+          ...(st.trackTimerAndBallot || V700.buildDefaultWebTrackTimerAndBallot()),
+          ballotCode: code,
+          ballotIsOpen: true,
+        };
+      });
+      try {
+        const res = await fetch(`/api/derby-ballot/${encodeURIComponent(code)}/sync`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ isOpen: true, eligibleCars: cars }),
+        });
+        if (res.ok) {
+          const snap = await res.json();
+          window.__fahHqBallotServerTallies = snap.tallies || null;
+          render();
+        }
+      } catch (_) {}
+      showBanner(`📲 Spectator People's Choice QR Ballot LIVE (${code}) ✓`);
+    };
+  });
+
+  document.querySelectorAll('[data-v1940-ballot-close]').forEach((btn) => {
+    btn.onclick = async () => {
+      const dId = btn.getAttribute('data-v1940-ballot-close') || 'cub-timer-ballot';
+      keepOnlyDrawerOpen(dId);
+      const code = appState.trackTimerAndBallot?.ballotCode || '';
+      ensureSignedInAndSave((st) => {
+        st.trackTimerAndBallot = {
+          ...(st.trackTimerAndBallot || V700.buildDefaultWebTrackTimerAndBallot()),
+          ballotIsOpen: false,
+        };
+      });
+      if (code) {
+        fetch(`/api/derby-ballot/${encodeURIComponent(code)}/sync`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ isOpen: false }),
+        }).catch(() => {});
+      }
+      showBanner('🔒 Locked Spectator People’s Choice Ballot for Closing Awards ✓');
+    };
+  });
+
+  document.querySelectorAll('[data-v1940-hq-vote-add]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.getAttribute('data-v1940-hq-vote-add') || 'cub-timer-ballot';
+      const cat = document.querySelector(`[data-v1940-hq-vote-cat="${dId}"]`)?.value || 'CRAFTSMANSHIP';
+      const car = (document.querySelector(`[data-v1940-hq-vote-car="${dId}"]`)?.value || '').replace(/^#/, '').trim();
+      if (!car) {
+        showBanner('Enter a Car # to tally (Zero Youth PII).', true);
+        return;
+      }
+      keepOnlyDrawerOpen(dId);
+      ensureSignedInAndSave((st) => {
+        const cur = st.trackTimerAndBallot || V700.buildDefaultWebTrackTimerAndBallot();
+        st.trackTimerAndBallot = {
+          ...cur,
+          localBallotVotes: V700.recordWebLocalDerbyBallotVote(
+            cur.localBallotVotes || [],
+            `hq-paper-${Date.now()}`,
+            cat,
+            car
+          ),
+        };
+      });
+      showBanner(`Tallied People's Choice vote for Car #${car} (${cat}) ✓`);
+    };
+  });
+
+  document.querySelectorAll('[data-v1940-speak-emcee]').forEach((btn) => {
+    btn.onclick = () => {
+      const deck = V700.buildWebClosingAwardsEmceeScript(appState, window.__fahHqBallotServerTallies || null);
+      speakBrowserPa(deck.scriptText);
+    };
+  });
+
+  document.querySelectorAll('[data-v1940-copy-emcee]').forEach((btn) => {
+    btn.onclick = async () => {
+      const deck = V700.buildWebClosingAwardsEmceeScript(appState, window.__fahHqBallotServerTallies || null);
+      await navigator.clipboard?.writeText(deck.scriptText).catch(() => {});
+      showBanner('Copied Closing Ceremony Emcee Script ✓');
+    };
+  });
+
+  // Cross-Committee Synergy Handlers
+  document.querySelectorAll('[data-v1940-oa-add]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.getAttribute('data-v1940-oa-add') || 'dist-cross-synergy';
+      const role = (document.querySelector(`[data-v1940-oa-role="${dId}"]`)?.value || '').trim();
+      const youth = Math.max(1, Math.round(Number(document.querySelector(`[data-v1940-oa-youth="${dId}"]`)?.value) || 4));
+      const ad1 = (document.querySelector(`[data-v1940-oa-ad1="${dId}"]`)?.value || '').trim();
+      const ad2 = (document.querySelector(`[data-v1940-oa-ad2="${dId}"]`)?.value || '').trim();
+      if (!role) {
+        showBanner('Enter an OA Lodge/Chapter ceremony or station role (Zero Youth PII).', true);
+        return;
+      }
+      keepOnlyDrawerOpen(dId);
+      ensureSignedInAndSave((st) => {
+        const syn = st.crossCommitteeSynergy || V700.buildDefaultWebCrossCommitteeSynergy();
+        st.crossCommitteeSynergy = {
+          ...syn,
+          oaYouthStaffBlocks: [
+            {
+              id: `oa-${Date.now()}`,
+              stationOrCeremonyRole: role,
+              aggregateYouthArrowmenCount: youth,
+              adultAdviserPrimary: ad1,
+              adultAdviserPartner: ad2,
+              yptVerified: true,
+            },
+            ...(syn.oaYouthStaffBlocks || []),
+          ],
+        };
+      });
+      showBanner(`Logged Kittatinny OA Youth Crew (${role}) with 2-Deep check ✓`);
+    };
+  });
+
+  document.querySelectorAll('[data-v1940-oa-del]').forEach((btn) => {
+    btn.onclick = () => {
+      const id = btn.getAttribute('data-v1940-oa-del') || '';
+      keepOnlyDrawerOpen(btn.getAttribute('data-v1940-drawer') || 'dist-cross-synergy');
+      ensureSignedInAndSave((st) => {
+        const syn = st.crossCommitteeSynergy || V700.buildDefaultWebCrossCommitteeSynergy();
+        st.crossCommitteeSynergy = {
+          ...syn,
+          oaYouthStaffBlocks: (syn.oaYouthStaffBlocks || []).filter((x) => x.id !== id),
+        };
+      });
+    };
+  });
+
+  document.querySelectorAll('[data-v1940-trn-add]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.getAttribute('data-v1940-trn-add') || 'dist-cross-synergy';
+      const courseCode = document.querySelector(`[data-v1940-trn-course="${dId}"]`)?.value || 'BALOO';
+      const targetDate = document.querySelector(`[data-v1940-trn-date="${dId}"]`)?.value || '';
+      const instructorOrLocation = (document.querySelector(`[data-v1940-trn-lead="${dId}"]`)?.value || '').trim() || 'HMSR Training Pavilion';
+      keepOnlyDrawerOpen(dId);
+      ensureSignedInAndSave((st) => {
+        const syn = st.crossCommitteeSynergy || V700.buildDefaultWebCrossCommitteeSynergy();
+        st.crossCommitteeSynergy = {
+          ...syn,
+          leaderTrainingBlocks: [
+            { id: `trn-${Date.now()}`, courseCode, targetDate, instructorOrLocation },
+            ...(syn.leaderTrainingBlocks || []),
+          ],
+        };
+      });
+      showBanner(`Co-scheduled ${courseCode} adult training block w/ Andrew Heizmann ✓`);
+    };
+  });
+
+  document.querySelectorAll('[data-v1940-trn-del]').forEach((btn) => {
+    btn.onclick = () => {
+      const id = btn.getAttribute('data-v1940-trn-del') || '';
+      keepOnlyDrawerOpen(btn.getAttribute('data-v1940-drawer') || 'dist-cross-synergy');
+      ensureSignedInAndSave((st) => {
+        const syn = st.crossCommitteeSynergy || V700.buildDefaultWebCrossCommitteeSynergy();
+        st.crossCommitteeSynergy = {
+          ...syn,
+          leaderTrainingBlocks: (syn.leaderTrainingBlocks || []).filter((x) => x.id !== id),
+        };
+      });
+    };
+  });
+
+  document.querySelectorAll('[data-v1940-bud-add]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.getAttribute('data-v1940-bud-add') || 'dist-cross-synergy';
+      const hostUnit = (document.querySelector(`[data-v1940-bud-unit="${dId}"]`)?.value || '').trim() || 'Frontier Open House';
+      const guestYouthCount = Math.max(0, Math.round(Number(document.querySelector(`[data-v1940-bud-youth="${dId}"]`)?.value) || 0));
+      const joinInquiriesCount = Math.max(0, Math.round(Number(document.querySelector(`[data-v1940-bud-leads="${dId}"]`)?.value) || 0));
+      keepOnlyDrawerOpen(dId);
+      ensureSignedInAndSave((st) => {
+        const syn = st.crossCommitteeSynergy || V700.buildDefaultWebCrossCommitteeSynergy();
+        st.crossCommitteeSynergy = {
+          ...syn,
+          bringABuddyLogs: [
+            { id: `bud-${Date.now()}`, hostUnit, guestYouthCount, guestParentCount: guestYouthCount, joinInquiriesCount },
+            ...(syn.bringABuddyLogs || []),
+          ],
+        };
+      });
+      showBanner(`Logged aggregate Bring-a-Buddy turnout for ${hostUnit} ✓`);
+    };
+  });
+
+  document.querySelectorAll('[data-v1940-buddy-print]').forEach((btn) => {
+    btn.onclick = () => {
+      openPrintWindow(
+        V700.buildWebBringABuddyWelcomePrintHtml(appState),
+        'Allow popups to print the Bring-a-Buddy Welcome & BeAScout.org QR Sheet.'
+      );
+    };
+  });
+
+  document.querySelectorAll('[data-v1940-copy-rimby]').forEach((btn) => {
+    btn.onclick = async () => {
+      const radar = V700.computeWebCommissionerMissedYouRadar(appState);
+      const txt = [
+        `FRONTIER COMMISSIONER SUPPORTIVE UNIT OUTREACH BRIEF (Andrew Rimby)`,
+        ...radar.missedUnits.map((u) => `• ${u.unitLabel}: ${u.outreachBrief}`),
+      ].join('\n');
+      await navigator.clipboard?.writeText(txt).catch(() => {});
+      showBanner('Copied Commissioner Supportive Unit Outreach Brief ✓');
+    };
+  });
+
+  document.querySelectorAll('[data-v1940-act-add]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.getAttribute('data-v1940-act-add') || 'dist-cross-synergy';
+      const pillar = document.querySelector(`[data-v1940-act-pillar="${dId}"]`)?.value || 'ACTIVITIES';
+      const title = (document.querySelector(`[data-v1940-act-title="${dId}"]`)?.value || '').trim();
+      const dueDate = document.querySelector(`[data-v1940-act-due="${dId}"]`)?.value || '';
+      if (!title) {
+        showBanner('Enter a cross-committee action item.', true);
+        return;
+      }
+      keepOnlyDrawerOpen(dId);
+      ensureSignedInAndSave((st) => {
+        const syn = st.crossCommitteeSynergy || V700.buildDefaultWebCrossCommitteeSynergy();
+        st.crossCommitteeSynergy = {
+          ...syn,
+          crossChairActions: [
+            { id: `xact-${Date.now()}`, pillar, title, dueDate, done: false },
+            ...(syn.crossChairActions || []),
+          ],
+        };
+      });
+      showBanner('Added Cross-Chair District Committee action ✓');
+    };
+  });
+
+  document.querySelectorAll('[data-v1940-act-toggle]').forEach((btn) => {
+    btn.onclick = () => {
+      const id = btn.getAttribute('data-v1940-act-toggle') || '';
+      keepOnlyDrawerOpen(btn.getAttribute('data-v1940-drawer') || 'dist-cross-synergy');
+      ensureSignedInAndSave((st) => {
+        const syn = st.crossCommitteeSynergy || V700.buildDefaultWebCrossCommitteeSynergy();
+        st.crossCommitteeSynergy = {
+          ...syn,
+          crossChairActions: (syn.crossChairActions || []).map((a) => (a.id === id ? { ...a, done: !a.done } : a)),
+        };
+      });
+    };
+  });
+
+  document.querySelectorAll('[data-v1940-act-del]').forEach((btn) => {
+    btn.onclick = () => {
+      const id = btn.getAttribute('data-v1940-act-del') || '';
+      keepOnlyDrawerOpen(btn.getAttribute('data-v1940-drawer') || 'dist-cross-synergy');
+      ensureSignedInAndSave((st) => {
+        const syn = st.crossCommitteeSynergy || V700.buildDefaultWebCrossCommitteeSynergy();
+        st.crossCommitteeSynergy = {
+          ...syn,
+          crossChairActions: (syn.crossChairActions || []).filter((a) => a.id !== id),
+        };
+      });
+    };
+  });
+
+  // Fiscal Forecaster, 3-Tier Pricing, Campership Waivers & Audit Bundle Handlers
+  document.querySelectorAll('[data-v1940-inf-save]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.getAttribute('data-v1940-inf-save') || 'hmc-fiscal-forecaster';
+      const pct = Number(document.querySelector(`[data-v1940-inf-pct="${dId}"]`)?.value) || 4.0;
+      const endYr = Number(document.querySelector(`[data-v1940-inf-end="${dId}"]`)?.value) || 2031;
+      keepOnlyDrawerOpen(dId);
+      ensureSignedInAndSave((st) => {
+        st.fiscalForecastAndVault = {
+          ...(st.fiscalForecastAndVault || V700.buildDefaultWebFiscalForecastAndVault()),
+          annualInflationPct: pct,
+          forecastThroughYear: endYr,
+        };
+      });
+      showBanner(`Updated multi-year cost inflation model (${pct}%/yr through ${endYr}) ✓`);
+    };
+  });
+
+  document.querySelectorAll('[data-v1940-t3-save]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.getAttribute('data-v1940-t3-save') || 'hmc-fiscal-forecaster';
+      const fixedCost = Number(document.querySelector(`[data-v1940-t3-fixed="${dId}"]`)?.value) || 0;
+      const variablePerScout = Number(document.querySelector(`[data-v1940-t3-var="${dId}"]`)?.value) || 0;
+      const expectedYouth = Math.max(1, Number(document.querySelector(`[data-v1940-t3-youth="${dId}"]`)?.value) || 100);
+      const earlyFee = Number(document.querySelector(`[data-v1940-t3-early="${dId}"]`)?.value) || 0;
+      const regularFee = Number(document.querySelector(`[data-v1940-t3-reg="${dId}"]`)?.value) || 0;
+      const walkInFee = Number(document.querySelector(`[data-v1940-t3-walk="${dId}"]`)?.value) || 0;
+      keepOnlyDrawerOpen(dId);
+      ensureSignedInAndSave((st) => {
+        const cur = st.fiscalForecastAndVault || V700.buildDefaultWebFiscalForecastAndVault();
+        st.fiscalForecastAndVault = {
+          ...cur,
+          threeTierModel: {
+            ...(cur.threeTierModel || {}),
+            fixedCost,
+            variablePerScout,
+            expectedYouth,
+            earlyFee,
+            regularFee,
+            walkInFee,
+          },
+        };
+      });
+      showBanner('Updated 3-Tier Early-Bird / Regular / Walk-In Pricing Simulator ✓');
+    };
+  });
+
+  document.querySelectorAll('[data-v1940-cw-add]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.getAttribute('data-v1940-cw-add') || 'hmc-fiscal-forecaster';
+      const unitLabel = (document.querySelector(`[data-v1940-cw-unit="${dId}"]`)?.value || '').trim();
+      const youthSpotsCovered = Math.max(1, Math.round(Number(document.querySelector(`[data-v1940-cw-spots="${dId}"]`)?.value) || 1));
+      const feeWaivedPerSpotUsd = Math.max(0, Number(document.querySelector(`[data-v1940-cw-amt="${dId}"]`)?.value) || 0);
+      const sponsorOrFundLabel = (document.querySelector(`[data-v1940-cw-fund="${dId}"]`)?.value || '').trim() || 'Council Campership (ext. 1216)';
+      if (!unitLabel) {
+        showBanner('Enter a Unit # for anonymous campership offset (Zero Youth PII).', true);
+        return;
+      }
+      keepOnlyDrawerOpen(dId);
+      ensureSignedInAndSave((st) => {
+        const cur = st.fiscalForecastAndVault || V700.buildDefaultWebFiscalForecastAndVault();
+        st.fiscalForecastAndVault = {
+          ...cur,
+          campershipWaivers: [
+            { id: `cw-${Date.now()}`, unitLabel, youthSpotsCovered, feeWaivedPerSpotUsd, sponsorOrFundLabel },
+            ...(cur.campershipWaivers || []),
+          ],
+        };
+      });
+      showBanner(`Recorded anonymous campership waiver offset for ${unitLabel} ✓`);
+    };
+  });
+
+  document.querySelectorAll('[data-v1940-cw-del]').forEach((btn) => {
+    btn.onclick = () => {
+      const id = btn.getAttribute('data-v1940-cw-del') || '';
+      keepOnlyDrawerOpen(btn.getAttribute('data-v1940-drawer') || 'hmc-fiscal-forecaster');
+      ensureSignedInAndSave((st) => {
+        const cur = st.fiscalForecastAndVault || V700.buildDefaultWebFiscalForecastAndVault();
+        st.fiscalForecastAndVault = {
+          ...cur,
+          campershipWaivers: (cur.campershipWaivers || []).filter((x) => x.id !== id),
+        };
+      });
+    };
+  });
+
+  document.querySelectorAll('[data-v1940-print-audit-bundle]').forEach((btn) => {
+    btn.onclick = () => {
+      openPrintWindow(
+        V700.buildWebIndexedCouncilFiscalAuditBundleHtml(appState),
+        'Allow popups to print the Indexed Beaver Service Center Council Fiscal Audit Bundle PDF.'
+      );
+    };
+  });
+
+  // Camp-Truck Cockpit, PA Soundboard, Watch 4 Tactile Signatures, Bilingual Guide & Adaptive Access
+  document.querySelectorAll('[data-v1940-toggle-14pt]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.getAttribute('data-v1940-toggle-14pt') || '';
+      if (dId) keepOnlyDrawerOpen(dId);
+      let nextOn = false;
+      ensureSignedInAndSave((st) => {
+        const cur = st.accessibilityAndCockpit || V700.buildDefaultWebAccessibilityAndCockpit();
+        nextOn = !cur.largePrintPdfEnabled;
+        st.accessibilityAndCockpit = { ...cur, largePrintPdfEnabled: nextOn };
+      });
+      showBanner(nextOn ? '🔎 14pt WCAG AAA Large-Print Outdoor Mode Enabled ✓' : 'Standard print sizing restored.');
+    };
+  });
+
+  document.querySelectorAll('[data-v1940-open-cockpit]').forEach((btn) => {
+    btn.onclick = () => openCampTruckCockpitModal();
+  });
+
+  document.querySelectorAll('[data-v1940-pa-preset]').forEach((btn) => {
+    btn.onclick = () => {
+      const code = btn.getAttribute('data-v1940-pa-preset') || '';
+      const entry = V700.WEB_PA_SOUNDBOARD_ANNOUNCEMENTS.find(([c]) => c === code);
+      if (!entry) return;
+      V700.ringWebPeriodBellChime();
+      setTimeout(() => speakBrowserPa(entry[2]), 420);
+      showBanner(`📢 PA Broadcast: ${entry[1]} ✓`);
+    };
+  });
+
+  document.querySelectorAll('[data-v1940-test-haptic]').forEach((btn) => {
+    btn.onclick = () => {
+      const code = btn.getAttribute('data-v1940-test-haptic') || 'SCORE_SUBMITTED';
+      const sig = V700.WEB_WATCH4_TACTILE_SIGNATURES.find((s) => s.code === code) || V700.WEB_WATCH4_TACTILE_SIGNATURES[0];
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        try { navigator.vibrate(sig.patternMs); } catch (_) {}
+      }
+      keepOnlyDrawerOpen(btn.getAttribute('data-v1940-drawer') || '');
+      ensureSignedInAndSave((st) => {
+        st.accessibilityAndCockpit = {
+          ...(st.accessibilityAndCockpit || V700.buildDefaultWebAccessibilityAndCockpit()),
+          lastTactileSignatureCode: sig.code,
+        };
+      });
+      showBanner(`⌚ Tactile Signature Armed: ${sig.label} (${sig.description}) ✓`);
+    };
+  });
+
+  document.querySelectorAll('[data-v1940-bi-act]').forEach((sel) => {
+    sel.onchange = () => {
+      window.__fahV1940BilingualActId = sel.value;
+    };
+  });
+
+  document.querySelectorAll('[data-v1940-print-bilingual]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.getAttribute('data-v1940-print-bilingual') || '';
+      const actId = document.querySelector(`[data-v1940-bi-act="${dId}"]`)?.value || window.__fahV1940BilingualActId || '';
+      const esNote = (document.querySelector(`[data-v1940-bi-es-note="${dId}"]`)?.value || '').trim();
+      if (esNote !== (appState.accessibilityAndCockpit?.bilingualSpanishNotes || '')) {
+        appState.accessibilityAndCockpit = {
+          ...(appState.accessibilityAndCockpit || V700.buildDefaultWebAccessibilityAndCockpit()),
+          bilingualSpanishNotes: esNote,
+        };
+        saveLocalCache();
+      }
+      openPrintWindow(
+        V700.buildWebBilingualParentWelcomeGuidePrintHtml(appState, actId),
+        'Allow popups to print the Bilingual (English + Español) Parent Welcome & Packing Guide PDF.'
+      );
+    };
+  });
+
+  document.querySelectorAll('[data-v1940-az-add]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.getAttribute('data-v1940-az-add') || '';
+      const zoneName = (document.querySelector(`[data-v1940-az-name="${dId}"]`)?.value || '').trim();
+      const wheelchairAccessible = document.querySelector(`[data-v1940-az-wc="${dId}"]`)?.checked !== false;
+      const isSensoryQuietZone = Boolean(document.querySelector(`[data-v1940-az-quiet="${dId}"]`)?.checked);
+      if (!zoneName) {
+        showBanner('Enter an accessible station, parking, or sensory-quiet zone name.', true);
+        return;
+      }
+      keepOnlyDrawerOpen(dId);
+      ensureSignedInAndSave((st) => {
+        const cur = st.accessibilityAndCockpit || V700.buildDefaultWebAccessibilityAndCockpit();
+        st.accessibilityAndCockpit = {
+          ...cur,
+          adaptiveZones: [
+            { id: `az-${Date.now()}`, zoneName, wheelchairAccessible, isSensoryQuietZone },
+            ...(cur.adaptiveZones || []),
+          ],
+        };
+      });
+      showBanner(`Added adaptive / sensory hospitality zone "${zoneName}" ✓`);
+    };
+  });
+
+  document.querySelectorAll('[data-v1940-az-del]').forEach((btn) => {
+    btn.onclick = () => {
+      const id = btn.getAttribute('data-v1940-az-del') || '';
+      keepOnlyDrawerOpen(btn.getAttribute('data-v1940-drawer') || '');
+      ensureSignedInAndSave((st) => {
+        const cur = st.accessibilityAndCockpit || V700.buildDefaultWebAccessibilityAndCockpit();
+        st.accessibilityAndCockpit = {
+          ...cur,
+          adaptiveZones: (cur.adaptiveZones || []).filter((z) => z.id !== id),
+        };
+      });
+    };
+  });
 }
 
 let expressQrMediaStream = null;
@@ -14484,6 +15669,57 @@ document.querySelectorAll('[data-marshal-sec]').forEach((btn) => {
     setMarshalFloorRunning(true);
   };
 });
+
+// =========================================================================
+// v19.4.0 Camp-Truck Hands-Free 4-Tile Driving & Staging Cockpit + 14pt AAA
+// =========================================================================
+const campTruckDialog = document.getElementById('campTruckCockpitDialog');
+function openCampTruckCockpitModal() {
+  const trEl = document.getElementById('campTruckCockpitTranscript');
+  if (trEl) trEl.textContent = V700.buildWebCampTruckCockpitBriefing(appState);
+  campTruckDialog?.showModal();
+}
+
+const cockpitTopBtn = document.getElementById('campTruckCockpitTopBtn');
+if (cockpitTopBtn) {
+  cockpitTopBtn.onclick = () => {
+    document.getElementById('quickToolsPopover')?.hidePopover?.();
+    openCampTruckCockpitModal();
+  };
+}
+const closeCockpitBtn = document.getElementById('closeCampTruckDialogBtn');
+if (closeCockpitBtn) {
+  closeCockpitBtn.onclick = () => campTruckDialog?.close();
+}
+const cockpitReadBtn = document.getElementById('cockpitTileReadEventBtn');
+if (cockpitReadBtn) {
+  cockpitReadBtn.onclick = () => {
+    const brief = V700.buildWebCampTruckCockpitBriefing(appState);
+    const trEl = document.getElementById('campTruckCockpitTranscript');
+    if (trEl) trEl.textContent = brief;
+    speakBrowserPa(brief);
+  };
+}
+const cockpitMemoBtn = document.getElementById('cockpitTileVoiceMemoBtn');
+if (cockpitMemoBtn) {
+  cockpitMemoBtn.onclick = () => {
+    campTruckDialog?.close();
+    openVoiceMemoModal();
+  };
+}
+const largePrintTopBtn = document.getElementById('largePrintTopBtn');
+if (largePrintTopBtn) {
+  largePrintTopBtn.onclick = () => {
+    document.getElementById('quickToolsPopover')?.hidePopover?.();
+    let nextOn = false;
+    ensureSignedInAndSave((st) => {
+      const cur = st.accessibilityAndCockpit || V700.buildDefaultWebAccessibilityAndCockpit();
+      nextOn = !cur.largePrintPdfEnabled;
+      st.accessibilityAndCockpit = { ...cur, largePrintPdfEnabled: nextOn };
+    });
+    showBanner(nextOn ? '🔎 14pt WCAG AAA Large-Print Outdoor Mode Enabled ✓' : 'Standard print sizing restored.');
+  };
+}
 
 render();
 initFirebase();

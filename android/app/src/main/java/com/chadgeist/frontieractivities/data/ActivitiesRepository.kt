@@ -1385,6 +1385,10 @@ object ActivitiesSeedAndCodec {
         root.put("hqCommandRoom", com.chadgeist.frontieractivities.util.V1900CommandSuite.encodeHqCommandRoomJson(state.hqCommandRoom))
         root.put("offlineTrailMap", com.chadgeist.frontieractivities.util.V1900CommandSuite.encodeOfflineTrailMapJson(state.offlineTrailMap))
         root.put("liveCommandPill", com.chadgeist.frontieractivities.util.V1900CommandSuite.encodeLiveCommandPillJson(state.liveCommandPill))
+        root.put("trackTimerAndBallot", com.chadgeist.frontieractivities.util.V1940CommandSuite.encodeTrackTimerAndBallotJson(state.trackTimerAndBallot))
+        root.put("crossCommitteeSynergy", com.chadgeist.frontieractivities.util.V1940CommandSuite.encodeCrossCommitteeSynergyJson(state.crossCommitteeSynergy))
+        root.put("fiscalForecastAndVault", com.chadgeist.frontieractivities.util.V1940CommandSuite.encodeFiscalForecastAndVaultJson(state.fiscalForecastAndVault))
+        root.put("accessibilityAndCockpit", com.chadgeist.frontieractivities.util.V1940CommandSuite.encodeAccessibilityAndCockpitJson(state.accessibilityAndCockpit))
 
         return root.toString(2)
     }
@@ -2837,6 +2841,18 @@ object ActivitiesSeedAndCodec {
             ),
             liveCommandPill = com.chadgeist.frontieractivities.util.V1900CommandSuite.decodeLiveCommandPillJson(
                 root.optJSONObject("liveCommandPill")
+            ),
+            trackTimerAndBallot = com.chadgeist.frontieractivities.util.V1940CommandSuite.decodeTrackTimerAndBallotJson(
+                root.optJSONObject("trackTimerAndBallot")
+            ),
+            crossCommitteeSynergy = com.chadgeist.frontieractivities.util.V1940CommandSuite.decodeCrossCommitteeSynergyJson(
+                root.optJSONObject("crossCommitteeSynergy")
+            ),
+            fiscalForecastAndVault = com.chadgeist.frontieractivities.util.V1940CommandSuite.decodeFiscalForecastAndVaultJson(
+                root.optJSONObject("fiscalForecastAndVault")
+            ),
+            accessibilityAndCockpit = com.chadgeist.frontieractivities.util.V1940CommandSuite.decodeAccessibilityAndCockpitJson(
+                root.optJSONObject("accessibilityAndCockpit")
             ),
             dayCampSupport = dayCampSupport,
             meetingNotes = meetingNotes,

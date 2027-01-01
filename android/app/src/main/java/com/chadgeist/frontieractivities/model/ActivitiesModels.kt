@@ -471,6 +471,14 @@ data class ActivitiesHubState(
         com.chadgeist.frontieractivities.util.OfflineTrailMapConfig(),
     val liveCommandPill: com.chadgeist.frontieractivities.util.LiveCommandPillConfig =
         com.chadgeist.frontieractivities.util.LiveCommandPillConfig(),
+    val trackTimerAndBallot: com.chadgeist.frontieractivities.util.TrackTimerAndBallotConfig =
+        com.chadgeist.frontieractivities.util.TrackTimerAndBallotConfig(),
+    val crossCommitteeSynergy: com.chadgeist.frontieractivities.util.CrossCommitteeSynergyConfig =
+        com.chadgeist.frontieractivities.util.CrossCommitteeSynergyConfig(),
+    val fiscalForecastAndVault: com.chadgeist.frontieractivities.util.FiscalForecastAndVaultConfig =
+        com.chadgeist.frontieractivities.util.FiscalForecastAndVaultConfig(),
+    val accessibilityAndCockpit: com.chadgeist.frontieractivities.util.AccessibilityAndCockpitConfig =
+        com.chadgeist.frontieractivities.util.AccessibilityAndCockpitConfig(),
     val dayCampSupport: List<DayCampSupportItem> = emptyList(),
     val meetingNotes: List<MeetingNote> = emptyList(),
     val actionItems: List<CommitteeActionItem> = emptyList(),

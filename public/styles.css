@@ -578,9 +578,66 @@ body.winter-glove-mode .stage-pill {
   font-size: 15px;
 }
 
+/* v19.4.0 WCAG AAA 14pt+ Large-Print Outdoor Clipboard & Print Mode + Camp-Truck 4-Tile Audio Cockpit */
+body.large-print-wcag-aaa {
+  font-size: 18.5px;
+  line-height: 1.55;
+}
+body.large-print-wcag-aaa .muted,
+body.large-print-wcag-aaa .pill,
+body.large-print-wcag-aaa input,
+body.large-print-wcag-aaa select,
+body.large-print-wcag-aaa textarea,
+body.large-print-wcag-aaa button {
+  font-size: 16.5px;
+}
+.camp-truck-cockpit-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+@media (max-width: 580px) {
+  .camp-truck-cockpit-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.camp-truck-tile {
+  min-height: 92px;
+  border-radius: 18px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 6px;
+  font-weight: 800;
+  font-size: 17px;
+  text-align: left;
+  border: 2px solid var(--border);
+  background: var(--surface-high);
+  color: var(--text);
+  text-decoration: none;
+  cursor: pointer;
+}
+.camp-truck-tile:hover,
+.camp-truck-tile:focus-visible {
+  border-color: var(--copper);
+}
+
 @media print {
   body { background: #fff; color: #111; }
+  body.large-print-wcag-aaa,
+  body.large-print-wcag-aaa table,
+  body.large-print-wcag-aaa td,
+  body.large-print-wcag-aaa th,
+  body.large-print-wcag-aaa p,
+  body.large-print-wcag-aaa div {
+    font-size: 14pt !important;
+    line-height: 1.5 !important;
+    color: #000 !important;
+  }
   .topbar, .nav-dock, .lifecycle-bar, .no-print { display: none !important; }
   .card, .subtile, details.org-drawer { border-color: #ccc; background: #fff; color: #111; break-inside: avoid; }
 }
+
 

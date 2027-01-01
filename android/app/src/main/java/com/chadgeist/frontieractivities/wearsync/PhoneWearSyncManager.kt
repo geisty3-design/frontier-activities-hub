@@ -506,6 +506,19 @@ object PhoneWearSyncManager {
             dc.unitCheckIns.sumOf { it.youthCount },
             yearActs.sumOf { it.checkedInYouth },
         )
+        val laneBias = com.chadgeist.frontieractivities.util.V1940CommandSuite
+            .computeTrackLaneBiasDiagnostics(dc.perfectNHeats, state.trackTimerAndBallot.laneBiasThresholdSec)
+        val ballotTally = com.chadgeist.frontieractivities.util.V1940CommandSuite
+            .tallySpectatorDerbyBallots(state.trackTimerAndBallot.localBallotVotes)
+        val leadCraft = ballotTally.craftsmanship.firstOrNull()
+        val leadSpirit = ballotTally.scoutSpirit.firstOrNull()
+        val leadDesign = ballotTally.design.firstOrNull()
+        val ballotSummary = when {
+            leadCraft != null -> "🗳️ Craft: Car #${leadCraft.carNumber} (${leadCraft.votes}/${ballotTally.totalVotes} votes)"
+            leadSpirit != null -> "🗳️ Spirit: Car #${leadSpirit.carNumber} (${leadSpirit.votes}/${ballotTally.totalVotes} votes)"
+            leadDesign != null -> "🗳️ Design: Car #${leadDesign.carNumber} (${leadDesign.votes}/${ballotTally.totalVotes} votes)"
+            else -> "🗳️ Ballot Ready (${ballotTally.totalVotes} votes)"
+        }
         root.put("v19Command", JSONObject().apply {
             put("wayfinderTargetName", activeWp?.name.orEmpty())
             put("wayfinderSummary", wpBearing?.summaryLabel.orEmpty())
@@ -522,6 +535,12 @@ object PhoneWearSyncManager {
             put("checkedInUnitCount", checkedUnitsCount)
             put("checkedInYouthTotal", checkedYouthSum)
             put("livePillActive", state.liveCommandPill.isActive)
+            put("laneBiasBadge", laneBias.overallBadge)
+            put("laneBiasNeedsAttention", laneBias.flaggedSlowLanesCount > 0)
+            put("ballotSummary", ballotSummary)
+            put("tactileSignatureCode", state.accessibilityAndCockpit.lastTactileSignatureCode)
+            put("tactileFiredEpochMs", state.accessibilityAndCockpit.lastTactileFiredEpochMs)
+            put("largePrint14pt", state.accessibilityAndCockpit.largePrintPdfEnabled)
         })
 
         return root.toString()
@@ -576,12 +595,33 @@ object PhoneWearSyncManager {
                 )
             }
 
+            "TRIGGER_WRIST_TACTILE_SIGNATURE" -> {
+                val sigCode = obj.optString("signatureCode", "TWO_MIN_WARNING").trim().ifBlank { "TWO_MIN_WARNING" }
+                val sigLabel = com.chadgeist.frontieractivities.util.V1940CommandSuite
+                    .WATCH4_TACTILE_SIGNATURES.firstOrNull { it.code == sigCode }?.label ?: sigCode
+                val nextAcc = state.accessibilityAndCockpit.copy(
+                    lastTactileSignatureCode = sigCode,
+                    lastTactileFiredEpochMs = nowEpochMs,
+                )
+                WatchCommandOutcome(
+                    updatedState = state.copy(accessibilityAndCockpit = nextAcc),
+                    stateChanged = true,
+                    summaryLabel = "Watch 4 Tactile Signature: $sigLabel",
+                )
+            }
+
             "SPEAK_PA" -> {
                 val paKind = obj.optString("paKind", "DERBY_HEAT")
                 val slots = V400CommandSuite.generateStationRotationGrid(state.rotationConfig)
                 val activeSlot = slots.firstOrNull { it.periodNumber == state.rotationConfig.activePeriodNumber }
                     ?: slots.firstOrNull()
                 val text = when (paKind) {
+                    "OPENING_FLAGS",
+                    "PASSING_BELL_5M",
+                    "LUNCH_WAVE",
+                    "SCALE_CLOSING_15M",
+                    "WEATHER_HOLD_30M",
+                    "LNT_PATCH_PICKUP" -> com.chadgeist.frontieractivities.util.V1940CommandSuite.buildPaSoundboardScript(paKind)
                     "CHAIR_BRIEFING" -> com.chadgeist.frontieractivities.util.V800CommandSuite.buildChairMorningAudioBriefing(state)
                     "WEATHER_HOLD" -> V500CommandSuite.buildWeatherHoldPaAnnouncement()
                     "SHELTER_ROLL_CALL" -> {
@@ -626,7 +666,7 @@ object PhoneWearSyncManager {
                     updatedState = state,
                     stateChanged = false,
                     paAnnouncementToSpeak = text,
-                    summaryLabel = "Bluetooth PA voice announcement triggered from Pixel Watch 4",
+                    summaryLabel = "Bluetooth PA voice announcement ($paKind) triggered from Pixel Watch 4",
                 )
             }
 

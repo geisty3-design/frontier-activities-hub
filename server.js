@@ -95,14 +95,140 @@ function broadcastHqRoomEvent(rm, eventName, payloadObj) {
   }
 }
 
+const DERBY_BALLOTS = new Map();
+const MAX_DERBY_BALLOTS = 24;
+const BALLOT_TTL_MS = 18 * 60 * 60 * 1000;
+
+function getOrCreateDerbyBallotRoom(code) {
+  const now = Date.now();
+  for (const [k, rm] of DERBY_BALLOTS.entries()) {
+    if (now - rm.updatedAtMs > BALLOT_TTL_MS) DERBY_BALLOTS.delete(k);
+  }
+  while (DERBY_BALLOTS.size >= MAX_DERBY_BALLOTS && !DERBY_BALLOTS.has(code)) {
+    const oldest = DERBY_BALLOTS.keys().next().value;
+    if (!oldest) break;
+    DERBY_BALLOTS.delete(oldest);
+  }
+  let rm = DERBY_BALLOTS.get(code);
+  if (!rm) {
+    rm = {
+      ballotCode: code,
+      eventTitle: 'Frontier District Pinewood Derby',
+      isOpen: true,
+      eligibleCars: [],
+      votesByKey: new Map(),
+      updatedAtMs: now,
+    };
+    DERBY_BALLOTS.set(code, rm);
+  }
+  return rm;
+}
+
+function serializeDerbyBallotRoom(rm) {
+  const counts = { CRAFTSMANSHIP: {}, SCOUT_SPIRIT: {}, DESIGN: {} };
+  for (const v of rm.votesByKey.values()) {
+    const cat = counts[v.category] ? v.category : 'CRAFTSMANSHIP';
+    counts[cat][v.carNumber] = (counts[cat][v.carNumber] || 0) + 1;
+  }
+  const rankCat = (obj) =>
+    Object.entries(obj)
+      .map(([carNumber, votes]) => ({ carNumber, votes }))
+      .sort((a, b) => b.votes - a.votes || a.carNumber.localeCompare(b.carNumber, undefined, { numeric: true }));
+  return {
+    ballotCode: rm.ballotCode,
+    eventTitle: rm.eventTitle,
+    isOpen: rm.isOpen,
+    totalVotes: rm.votesByKey.size,
+    eligibleCars: rm.eligibleCars,
+    tallies: {
+      CRAFTSMANSHIP: rankCat(counts.CRAFTSMANSHIP),
+      SCOUT_SPIRIT: rankCat(counts.SCOUT_SPIRIT),
+      DESIGN: rankCat(counts.DESIGN),
+    },
+  };
+}
+
 const server = http.createServer((req, res) => {
   const reqUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
   let pathname = decodeURIComponent(reqUrl.pathname);
 
   if (pathname === '/api/health') {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-    res.end(JSON.stringify({ status: 'ok', app: 'Frontier Activities Hub', version: '19.0.0' }));
+    res.end(JSON.stringify({ status: 'ok', app: 'Frontier Activities Hub', version: '19.4.0' }));
     return;
+  }
+
+  // v19.4.0 Zero-PII Spectator QR "People's Choice" Craftsmanship Ballot (Car # Only, 1-Vote-Per-Device)
+  const ballotMatch = pathname.match(/^\/api\/derby-ballot\/([A-Za-z0-9-]{4,20})(?:\/(sync|vote))?$/);
+  if (ballotMatch) {
+    const ballotCode = ballotMatch[1].toUpperCase();
+    const ballotAction = ballotMatch[2] || 'get';
+    const room = getOrCreateDerbyBallotRoom(ballotCode);
+
+    if (ballotAction === 'get' && req.method === 'GET') {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify(serializeDerbyBallotRoom(room)));
+      return;
+    }
+
+    if ((ballotAction === 'sync' || ballotAction === 'vote') && req.method === 'POST') {
+      let bodyRaw = '';
+      req.on('data', (chunk) => {
+        bodyRaw += chunk;
+        if (bodyRaw.length > 16384) req.destroy();
+      });
+      req.on('end', () => {
+        try {
+          const parsed = JSON.parse(bodyRaw || '{}');
+          if (ballotAction === 'sync') {
+            if (Array.isArray(parsed.eligibleCars)) {
+              room.eligibleCars = parsed.eligibleCars
+                .slice(0, 200)
+                .map((c) => ({
+                  carNumber: String(c?.carNumber || '').replace(/[^A-Za-z0-9#-]/g, '').slice(0, 12),
+                  unitLabel: scrubServerZeroPii(c?.unitLabel || 'Frontier Pack').slice(0, 28),
+                  rankLabel: scrubServerZeroPii(c?.rankLabel || 'Cub Scout').slice(0, 24),
+                }))
+                .filter((c) => Boolean(c.carNumber));
+            }
+            if (typeof parsed.isOpen === 'boolean') room.isOpen = parsed.isOpen;
+            if (parsed.eventTitle) room.eventTitle = scrubServerZeroPii(parsed.eventTitle).slice(0, 80);
+            room.updatedAtMs = Date.now();
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ ok: true, ...serializeDerbyBallotRoom(room) }));
+            return;
+          }
+
+          if (!room.isOpen) {
+            res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ error: 'Spectator ballot is currently closed by HQ.' }));
+            return;
+          }
+          const voterToken = String(parsed.voterToken || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 48);
+          const category = ['CRAFTSMANSHIP', 'SCOUT_SPIRIT', 'DESIGN'].includes(parsed.category)
+            ? parsed.category
+            : 'CRAFTSMANSHIP';
+          const carNumber = String(parsed.carNumber || '').replace(/^#/, '').replace(/[^A-Za-z0-9-]/g, '').slice(0, 12);
+          if (!voterToken || voterToken.length < 6 || !carNumber) {
+            res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ error: 'Valid device voterToken and Car # required (Zero Youth PII).' }));
+            return;
+          }
+          room.votesByKey.set(`${voterToken}::${category}`, {
+            category,
+            carNumber,
+            castAtIso: new Date().toISOString(),
+          });
+          room.updatedAtMs = Date.now();
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ ok: true, category, carNumber, ...serializeDerbyBallotRoom(room) }));
+        } catch {
+          res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ error: 'Invalid ballot JSON payload' }));
+        }
+      });
+      return;
+    }
   }
 
   const hqMatch = pathname.match(/^\/api\/hq-room\/([A-Za-z0-9-]{4,20})\/(stream|snapshot|events)$/);
