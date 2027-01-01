@@ -48,6 +48,8 @@ const eventBoardParam = (urlParams.get('eventBoard') || '').trim().toUpperCase()
 const volunteerBoardParam = (urlParams.get('volunteerBoard') || '').trim().toUpperCase();
 const coLeadBoardParam = (urlParams.get('coLeadBoard') || '').trim().toUpperCase();
 const guestRoomParam = (urlParams.get('judgeRoom') || '').trim().toUpperCase();
+const hqRoomParam = (urlParams.get('hqRoom') || '').trim().toUpperCase();
+const hqRoleParam = (urlParams.get('hqRole') || 'GATE_CHECKIN').trim().toUpperCase();
 const rawStationParam = (urlParams.get('station') || 'Station 1').trim();
 let guestStationSelected = VALID_STATIONS.includes(rawStationParam) ? rawStationParam : 'Station 1';
 
@@ -560,6 +562,13 @@ function buildDefaultState() {
       councilAuthorizationStatus: 'IN_PREP',
       checkedStandardIds: [],
       writtenPlanNotes: '',
+    },
+    aiCoPilotDrafts: [],
+    hqCommandRoom: V700.buildDefaultWebHqCommandRoom(),
+    offlineTrailMap: V700.buildDefaultWebOfflineTrailMap(),
+    liveCommandPill: {
+      enabled: false,
+      activeCountdownSec: 1500,
     },
   };
 }
@@ -5985,6 +5994,368 @@ function render() {
     );
   };
 
+  // =========================================================================
+  // v19.0.0 — MAJOR PLATFORM UPGRADE I:
+  //   Hybrid AI Chair Co-Pilot • Multi-Device HQ Command Room • Offline GeoJSON/GPX
+  //   Trail Maps • Live Event-Day Command Pill • Smart Doc OCR • 25-Pt Dress Rehearsal
+  // =========================================================================
+  const renderLiveCommandPillBannerHtml = () => {
+    const pillCfg = appState.liveCommandPill || { enabled: false, activeCountdownSec: 1500 };
+    if (!pillCfg.enabled) return '';
+    const rotCfg = appState.rotationConfig || {};
+    const curPeriod = Number(rotCfg.activePeriodNumber) || 1;
+    const totalPeriods = Math.max(1, (rotCfg.stationNames || []).length || 6);
+    const heats = appState.derbyAndCheckIn?.perfectNHeats || [];
+    const activeHeat = heats.find((h) => !h.completed);
+    const remSec = Number(window.__fahLivePillRemSec ?? pillCfg.activeCountdownSec ?? ((Number(rotCfg.blockMinutes) || 25) * 60));
+    const running = Boolean(window.__fahLivePillTimerId);
+    const hydEval = V700.evaluateWebHeatIndexHydrationTier(
+      appState.hydrationBellConfig?.observedTempF ?? 76,
+      appState.hydrationBellConfig?.observedHumidityPct ?? 50
+    );
+    const hqRm = appState.hqCommandRoom || {};
+    const connCount = (window.__fahHqConnectedDevices || []).length;
+    const blockLabel = activeHeat
+      ? `Heat #${activeHeat.heatNumber}/${heats.length}`
+      : `Period ${curPeriod}/${totalPeriods}`;
+    return `
+      <div role="region" aria-label="Event-Day Live Command Pill" style="position:sticky;top:8px;z-index:35;margin-bottom:10px;padding:10px 14px;border-radius:999px;background:linear-gradient(90deg,#082029,#0f3340);border:1.5px solid var(--emerald);box-shadow:0 8px 22px rgba(0,0,0,0.35);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span class="pill good">🟢 LIVE PILL • ${escapeHtml(blockLabel)}</span>
+          <strong id="v1900LivePillClock" style="font-variant-numeric:tabular-nums;font-size:15px;">⏱️ ${escapeHtml(V700.formatWebDurationMmSs(remSec))}</strong>
+          <span class="pill ${ weatherHold ? 'urgent' : hydEval.pillCls }">${escapeHtml(weatherHold ? '⚡ 30m Weather Hold' : `${hydEval.heatIndexF}°F HI • ${hydEval.badge}`)}</span>
+          ${hqRm.isRoomActive && hqRm.roomCode ? `<span class="pill good">📡 ${escapeHtml(hqRm.roomCode)} (${Math.max(1, connCount)} dev)</span>` : ''}
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <button type="button" id="v1900PillToggleTimerBtn">${running ? '⏸ Pause' : '▶ Start'}</button>
+          <button type="button" class="primary" id="v1900PillNextBlockBtn">⏭ Next Block</button>
+          <button type="button" class="emerald" id="v1900PillRingBellBtn">🔔 PA Bell</button>
+          <button type="button" id="v1900PillDismissBtn" aria-label="Close Live Command Pill">✕</button>
+        </div>
+      </div>
+    `;
+  };
+
+  const renderHybridAiCoPilotDrawerHtml = (drawerId, scopedActs = []) => {
+    const drafts = Array.isArray(appState.aiCoPilotDrafts) ? appState.aiCoPilotDrafts : [];
+    const pool = scopedActs.length ? scopedActs : (appState.activities || []);
+    const selMode = window.__fahV1900CoPilotMode || 'SCENARIO_AND_THEME';
+    const selActId = window.__fahV1900CoPilotActId || pool[0]?.id || '';
+    const engineBadge = window.__fahV1900AiEngineLabel || 'Zero-PII Hybrid AI Ready';
+    const latest = drafts[0] || null;
+
+    const body = `
+      <div class="row-between" style="flex-wrap:wrap;gap:8px;">
+        <div class="muted">Generates custom event themes, calibrated 100-pt station rubrics, weather packing &amp; tote pull-sheets, zero-deficit budget audits, and Committee minutes — using on-device <strong>Gemini Nano</strong> when available with automatic <strong>Zero-PII local scrubbing</strong> &amp; 100% offline fallback.</div>
+        <span class="pill good">${escapeHtml(engineBadge)}</span>
+      </div>
+      <div class="subtile" style="display:grid;gap:8px;">
+        <div style="display:grid;grid-template-columns:1.2fr 1fr;gap:8px;">
+          <select data-v1900-cp-mode="${escapeHtml(drawerId)}" aria-label="Co-Pilot generation mode">
+            ${V700.WEB_COPILOT_MODES.map(([code, lbl]) => `<option value="${escapeHtml(code)}" ${selMode === code ? 'selected' : ''}>${escapeHtml(lbl)}</option>`).join('')}
+          </select>
+          <select data-v1900-cp-act="${escapeHtml(drawerId)}" aria-label="Target event context">
+            <option value="">General Workspace Context</option>
+            ${pool.map((a) => `<option value="${escapeHtml(a.id)}" ${selActId === a.id ? 'selected' : ''}>${escapeHtml(a.title)} (${escapeHtml(a.targetDate || 'Date TBD')})</option>`).join('')}
+          </select>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr auto auto;gap:8px;">
+          <input data-v1900-cp-prompt="${escapeHtml(drawerId)}" aria-label="Theme or custom Co-Pilot instructions" value="${escapeHtml(window.__fahV1900CoPilotPrompt || '')}" placeholder="Theme or focus (e.g. Appalachian Mountain Rescue, Space Pioneers, Rainy-Day Backup)..." />
+          <button type="button" class="primary" data-v1900-cp-run="${escapeHtml(drawerId)}">✨ Generate Co-Pilot Draft</button>
+          <button type="button" class="emerald" data-v1900-cp-adopt-rubric="${escapeHtml(drawerId)}">+ Adopt 100-Pt Rubric</button>
+        </div>
+      </div>
+      ${latest ? `
+        <div class="subtile" style="display:grid;gap:6px;">
+          <div class="row-between" style="flex-wrap:wrap;gap:6px;">
+            <strong>${escapeHtml(latest.title)}</strong>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+              <span class="pill good">${escapeHtml(latest.engineUsed || 'Zero-PII Co-Pilot')}</span>
+              <button type="button" data-v1900-cp-copy="${escapeHtml(latest.id)}">📋 Copy</button>
+              <button type="button" data-v1900-cp-print="${escapeHtml(latest.id)}">🖨️ Print PDF</button>
+              <button type="button" data-v1900-cp-del="${escapeHtml(latest.id)}" data-v1900-drawer="${escapeHtml(drawerId)}">✕</button>
+            </div>
+          </div>
+          <pre style="white-space:pre-wrap;font-size:12px;line-height:1.45;margin:0;padding:10px;border-radius:10px;border:1px solid var(--border);max-height:240px;overflow:auto;">${escapeHtml(latest.outputText)}</pre>
+        </div>
+      ` : `<div class="muted">Select a Co-Pilot mode above and click <strong>✨ Generate Co-Pilot Draft</strong> — all personal names, emails &amp; phone numbers are scrubbed locally before synthesis.</div>`}
+    `;
+    return drawerHtml(
+      drawerId,
+      '🤖 Hybrid On-Device AI Chair Co-Pilot (Zero-PII Guardrailed)',
+      `<span class="pill good">${drafts.length ? `${drafts.length} Saved` : 'Gemini Nano + Offline'}</span>`,
+      body
+    );
+  };
+
+  const renderMultiDeviceHqRoomDrawerHtml = (drawerId) => {
+    const rm = appState.hqCommandRoom || V700.buildDefaultWebHqCommandRoom();
+    const pulses = Array.isArray(rm.recentPulses) ? rm.recentPulses : [];
+    const connected = Array.isArray(window.__fahHqConnectedDevices) ? window.__fahHqConnectedDevices : [];
+    const joinUrl = rm.roomCode
+      ? `${baseOrigin}/?hqRoom=${encodeURIComponent(rm.roomCode)}&hqRole=GATE_CHECKIN`
+      : '';
+    const body = `
+      <div class="row-between" style="flex-wrap:wrap;gap:8px;">
+        <div class="muted">Link 2–12 Support Team devices (<code>Gate</code>, <code>5.00 oz Scale</code>, <code>Pit Table</code>, <code>Chief Judge</code>, <code>Parking</code>, <code>Gym-TV</code>) via live Cloud SSE + local LAN/BroadcastChannel sync (<code>&lt;300ms</code>, Strictly Zero Youth PII).</div>
+        <span class="pill ${rm.isRoomActive && rm.roomCode ? 'good' : ''}">${rm.isRoomActive && rm.roomCode ? `LIVE • ${escapeHtml(rm.roomCode)} (${Math.max(1, connected.length)} Online)` : 'Room Standby'}</span>
+      </div>
+      <div class="subtile" style="display:grid;gap:8px;">
+        <div style="display:grid;grid-template-columns:0.9fr 0.6fr 1fr 1fr auto;gap:8px;align-items:center;">
+          <input data-v1900-hq-code="${escapeHtml(drawerId)}" aria-label="HQ Command Room Code" value="${escapeHtml(rm.roomCode || '')}" placeholder="Room (e.g. HQ-FRNT19)" />
+          <input data-v1900-hq-pin="${escapeHtml(drawerId)}" aria-label="4-Digit Room PIN" value="${escapeHtml(rm.roomPin || '1900')}" placeholder="PIN" />
+          <select data-v1900-hq-role="${escapeHtml(drawerId)}" aria-label="This device role">
+            ${V700.WEB_HQ_DEVICE_ROLES.map(([code, lbl]) => `<option value="${escapeHtml(code)}" ${(rm.myRole || 'CHAIR_HQ') === code ? 'selected' : ''}>${escapeHtml(lbl)}</option>`).join('')}
+          </select>
+          <input data-v1900-hq-dev="${escapeHtml(drawerId)}" aria-label="Device nickname" value="${escapeHtml(rm.myDeviceLabel || 'Chair HQ Console')}" placeholder="Device Label" />
+          <button type="button" class="primary" data-v1900-hq-toggle="${escapeHtml(drawerId)}">${rm.isRoomActive && rm.roomCode ? '⏸ Pause Room' : '📡 Open / Join HQ Room'}</button>
+        </div>
+        ${rm.roomCode ? `
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <button type="button" data-copy-judge="${escapeHtml(joinUrl)}">📋 Copy Crew Join Link (${escapeHtml(rm.roomCode)})</button>
+            <span class="muted" style="font-size:12px;">Connected Stations: ${connected.length ? connected.map((c) => `<strong>${escapeHtml(c.deviceLabel)}</strong> (${escapeHtml(c.role)})`).join(' • ') : 'This HQ Console (ready for crew)'}</span>
+          </div>
+        ` : ''}
+      </div>
+      <div class="subtile" style="display:grid;gap:8px;">
+        <strong>⚡ Broadcast Instant Field Update to All Connected Screens (&lt;300ms)</strong>
+        <div style="display:grid;grid-template-columns:1.1fr 1fr 0.7fr 1.2fr auto;gap:8px;align-items:center;">
+          <select data-v1900-pulse-kind="${escapeHtml(drawerId)}" aria-label="Field update kind">
+            ${V700.WEB_HQ_PULSE_KINDS.map(([code, lbl]) => `<option value="${escapeHtml(code)}">${escapeHtml(lbl)}</option>`).join('')}
+          </select>
+          <input data-v1900-pulse-unit="${escapeHtml(drawerId)}" aria-label="Unit or Car Number" placeholder="Pack 412 / Car #118" />
+          <input data-v1900-pulse-num="${escapeHtml(drawerId)}" type="number" step="0.01" value="5.00" aria-label="Count, weight oz, or points" title="Youth count, oz weight, or score" />
+          <input data-v1900-pulse-note="${escapeHtml(drawerId)}" aria-label="Short field status note" placeholder="Optional note (Zero Youth PII)" />
+          <button type="button" class="emerald" data-v1900-pulse-send="${escapeHtml(drawerId)}">🚀 Broadcast</button>
+        </div>
+      </div>
+      ${pulses.length ? `
+        <div style="display:grid;gap:6px;">
+          ${pulses.slice(0, 8).map((p) => `
+            <div class="subtile row-between" style="flex-wrap:wrap;gap:6px;">
+              <div>
+                <strong>[${escapeHtml(p.role)}] ${escapeHtml(p.summary)}</strong>
+                <div class="muted" style="font-size:11.5px;">${escapeHtml(p.deviceLabel)} • ${escapeHtml(new Date(p.createdAtIso || Date.now()).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }))}</div>
+              </div>
+              <span class="pill good">${escapeHtml(p.kind)}</span>
+            </div>
+          `).join('')}
+        </div>
+      ` : `<div class="muted">Open an HQ Room above to stream real-time Gate Check-Ins, 5.00 oz Scale passes, Pit updates &amp; Judge approvals across all team phones and Gym-TV.</div>`}
+    `;
+    return drawerHtml(
+      drawerId,
+      '📡 Real-Time Multi-Device HQ Command Room (&lt;300ms Live Sync)',
+      `<span class="pill ${rm.isRoomActive && rm.roomCode ? 'good' : ''}">${rm.isRoomActive && rm.roomCode ? `${escapeHtml(rm.roomCode)} • LIVE` : `${pulses.length} Pulses`}</span>`,
+      body
+    );
+  };
+
+  const renderOfflineVectorTrailMapDrawerHtml = (drawerId) => {
+    const tm = appState.offlineTrailMap || V700.buildDefaultWebOfflineTrailMap();
+    const wpts = Array.isArray(tm.waypoints) ? tm.waypoints : [];
+    const trls = Array.isArray(tm.trails) ? tm.trails : [];
+    const proj = V700.projectWebTrailMapSvgCoords(tm, 620, 260);
+    const fromWpt = wpts.find((w) => w.id === tm.activeFromId) || wpts[0] || null;
+    const toWpt = wpts.find((w) => w.id === tm.activeToId) || wpts[1] || wpts[0] || null;
+    const nav = fromWpt && toWpt && fromWpt.id !== toWpt.id
+      ? V700.computeWebGeodesicBearingAndDistance(fromWpt.lat, fromWpt.lon, toWpt.lat, toWpt.lon, tm.magneticDeclinationWestDeg ?? 11.5)
+      : null;
+
+    const body = `
+      <div class="row-between" style="flex-wrap:wrap;gap:8px;">
+        <div class="muted">Offline vector GeoJSON / GPX camp &amp; trail cartography with live magnetic compass azimuth (<code>${tm.magneticDeclinationWestDeg ?? 11.5}°W</code> Berks/Schuylkill declination) &amp; distance-to-station synced to Pixel Watch 4.</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="emerald" data-v1900-map-hmsr="${escapeHtml(drawerId)}">🗺️ Load HMSR Camp Map Pack</button>
+          <button type="button" data-v1900-map-print="${escapeHtml(drawerId)}">🖨️ Print Vector Trail Map PDF</button>
+        </div>
+      </div>
+      <div class="subtile" style="padding:8px;">
+        <svg viewBox="0 0 620 260" data-v1900-trail-svg="${escapeHtml(drawerId)}" style="width:100%;height:230px;border-radius:12px;background:#06161c;border:1px solid var(--border);cursor:crosshair;display:block;">
+          <line x1="155" y1="0" x2="155" y2="260" stroke="#13313d" stroke-dasharray="4 4"/>
+          <line x1="310" y1="0" x2="310" y2="260" stroke="#13313d" stroke-dasharray="4 4"/>
+          <line x1="465" y1="0" x2="465" y2="260" stroke="#13313d" stroke-dasharray="4 4"/>
+          <line x1="0" y1="86" x2="620" y2="86" stroke="#13313d" stroke-dasharray="4 4"/>
+          <line x1="0" y1="172" x2="620" y2="172" stroke="#13313d" stroke-dasharray="4 4"/>
+          <text x="12" y="20" fill="#6ee7b7" font-size="11" font-weight="800">N ↑ (${tm.magneticDeclinationWestDeg ?? 11.5}°W Declination) • ${escapeHtml(tm.venueTitle || 'Frontier Camp Map')}</text>
+          ${proj.projectedTrails.map((t) => `<polyline fill="none" stroke="${escapeHtml(t.colorHex || '#34d399')}" stroke-width="3" stroke-dasharray="6 3" points="${escapeHtml(t.svgPoints)}" />`).join('')}
+          ${fromWpt && toWpt && fromWpt.id !== toWpt.id ? (() => {
+            const fp = proj.projectedWaypoints.find((x) => x.id === fromWpt.id);
+            const tp = proj.projectedWaypoints.find((x) => x.id === toWpt.id);
+            return fp && tp ? `<line x1="${fp.x}" y1="${fp.y}" x2="${tp.x}" y2="${tp.y}" stroke="#fbbf24" stroke-width="2" stroke-dasharray="3 3" />` : '';
+          })() : ''}
+          ${proj.projectedWaypoints.map((w) => `
+            <g>
+              <circle cx="${w.x}" cy="${w.y}" r="7" fill="${V700.colorWebWaypointKind(w.kind)}" stroke="#ffffff" stroke-width="1.5" />
+              <text x="${Math.min(485, w.x + 10)}" y="${w.y + 4}" fill="#f1f8fa" font-size="11" font-weight="700">${escapeHtml(w.name.slice(0, 24))}</text>
+            </g>
+          `).join('')}
+        </svg>
+      </div>
+      ${wpts.length >= 2 ? `
+        <div class="subtile" style="display:grid;gap:6px;">
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <label class="muted" style="font-size:11.5px;">Compass Origin ("From")
+              <select data-v1900-map-from="${escapeHtml(drawerId)}">
+                ${wpts.map((w) => `<option value="${escapeHtml(w.id)}" ${w.id === fromWpt?.id ? 'selected' : ''}>${escapeHtml(w.name)}</option>`).join('')}
+              </select>
+            </label>
+            <label class="muted" style="font-size:11.5px;">Target Station ("To" • Syncs to Watch 4)
+              <select data-v1900-map-to="${escapeHtml(drawerId)}">
+                ${wpts.map((w) => `<option value="${escapeHtml(w.id)}" ${w.id === toWpt?.id ? 'selected' : ''}>${escapeHtml(w.name)}</option>`).join('')}
+              </select>
+            </label>
+          </div>
+          ${nav ? `<div style="font-weight:800;color:var(--emerald);">🧭 Bearing to ${escapeHtml(toWpt.name)}: ${escapeHtml(nav.summaryLabel)} (True ${String(nav.trueBearingDeg).padStart(3, '0')}°)</div>` : ''}
+        </div>
+      ` : ''}
+      <div class="subtile" style="display:grid;gap:8px;">
+        <div style="display:grid;grid-template-columns:1.2fr 1fr 0.7fr 0.7fr auto;gap:8px;align-items:center;">
+          <input data-v1900-wpt-name="${escapeHtml(drawerId)}" aria-label="Waypoint label" placeholder="Waypoint (e.g. Yukon Town 2 / Water Spigot) — or click map" />
+          <select data-v1900-wpt-kind="${escapeHtml(drawerId)}" aria-label="Waypoint category">
+            ${V700.WEB_TRAIL_WAYPOINT_KINDS.map(([code, lbl]) => `<option value="${escapeHtml(code)}">${escapeHtml(lbl)}</option>`).join('')}
+          </select>
+          <input data-v1900-wpt-lat="${escapeHtml(drawerId)}" type="number" step="0.0001" value="40.6354" aria-label="Latitude" />
+          <input data-v1900-wpt-lon="${escapeHtml(drawerId)}" type="number" step="0.0001" value="-76.0275" aria-label="Longitude" />
+          <button type="button" class="primary" data-v1900-wpt-add="${escapeHtml(drawerId)}">+ Pin</button>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <label class="btn-link" style="cursor:pointer;">📂 Import .geojson / .gpx
+            <input type="file" accept=".geojson,.json,.gpx,.xml" data-v1900-map-import="${escapeHtml(drawerId)}" style="display:none;" />
+          </label>
+          <button type="button" data-v1900-map-exp-geo="${escapeHtml(drawerId)}" ${wpts.length || trls.length ? '' : 'disabled'}>⬇ Export .geojson</button>
+          <button type="button" data-v1900-map-exp-gpx="${escapeHtml(drawerId)}" ${wpts.length || trls.length ? '' : 'disabled'}>⬇ Export .gpx</button>
+          ${wpts.length ? `<button type="button" data-v1900-map-clear="${escapeHtml(drawerId)}">✕ Clear Pins</button>` : ''}
+        </div>
+      </div>
+      ${wpts.length ? `
+        <div style="display:grid;gap:4px;">
+          ${wpts.slice(0, 8).map((w) => `
+            <div class="row-between muted" style="font-size:12px;">
+              <span><strong>${escapeHtml(V700.labelWebWaypointKind(w.kind))} • ${escapeHtml(w.name)}</strong> (${Number(w.lat).toFixed(4)}, ${Number(w.lon).toFixed(4)})</span>
+              <button type="button" data-v1900-wpt-del="${escapeHtml(w.id)}" data-v1900-drawer="${escapeHtml(drawerId)}">✕</button>
+            </div>
+          `).join('')}
+        </div>
+      ` : ''}
+    `;
+    return drawerHtml(
+      drawerId,
+      '🧭 Interactive Offline GeoJSON / GPX Camp &amp; Trail Wayfinder Map',
+      `<span class="pill ${wpts.length ? 'good' : ''}">${wpts.length} Pins • ${trls.length} Trail(s)</span>`,
+      body
+    );
+  };
+
+  const renderLiveCommandPillControlDrawerHtml = (drawerId) => {
+    const pillCfg = appState.liveCommandPill || { enabled: false, activeCountdownSec: 1500 };
+    const rotCfg = appState.rotationConfig || {};
+    const body = `
+      <div class="row-between" style="flex-wrap:wrap;gap:8px;">
+        <div class="muted">Pins a persistent live Event-Day Command Pill across all tabs (mirroring the <strong>Android 16 Promoted Lock-Screen Live Update</strong> on your Pixel &amp; <strong>Pixel Watch 4 Command Tile</strong>) showing active Period/Heat, Countdown, Weather/HI &amp; 1-tap Next Block.</div>
+        <button type="button" class="${pillCfg.enabled ? 'emerald' : 'primary'}" data-v1900-toggle-pill="${escapeHtml(drawerId)}">${pillCfg.enabled ? '🟢 Command Pill Active (Click to Hide)' : '🚀 Launch Event-Day Command Pill'}</button>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" data-v1900-pill-reset="${escapeHtml(drawerId)}">↺ Reset ${rotCfg.blockMinutes || 25}m Period Clock</button>
+        <button type="button" data-v1900-pill-next="${escapeHtml(drawerId)}">⏭ Advance Next Period + PA</button>
+      </div>
+    `;
+    return drawerHtml(
+      drawerId,
+      '📲 Event-Day Live Command Pill &amp; Lock-Screen Sync Bar',
+      `<span class="pill ${pillCfg.enabled ? 'good' : ''}">${pillCfg.enabled ? 'LIVE ON SCREEN' : 'Standby'}</span>`,
+      body
+    );
+  };
+
+  const renderSmartDocOcrTableDrawerHtml = (drawerId, scopedActs = []) => {
+    const rawDraft = window.__fahV1900OcrRaw || '';
+    const parsed = rawDraft.trim() ? V700.parseWebSmartDocumentTable(rawDraft, appState.selectedCycleYear || 2027) : null;
+    const pool = scopedActs.length ? scopedActs : (appState.activities || []);
+    const targetActId = window.__fahV1900OcrActId || pool[0]?.id || '';
+    const totalFound = parsed ? (parsed.expenseLines.length + parsed.dateMilestones.length + parsed.checklistTasks.length) : 0;
+
+    const body = `
+      <div class="muted">Drop a vendor quote text/CSV file or paste OCR text from an invoice, Council calendar flyer, or supply sheet to auto-extract itemized prices (<code>ext. 1212</code>), calendar dates, and playbook tasks (Zero Youth PII scrubbed).</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <label class="btn-link" style="cursor:pointer;">📄 Load Quote / Flyer (.txt, .csv, .md)
+          <input type="file" accept=".txt,.csv,.md,.ics" data-v1900-ocr-file="${escapeHtml(drawerId)}" style="display:none;" />
+        </label>
+        ${pool.length ? `
+          <select data-v1900-ocr-act="${escapeHtml(drawerId)}" aria-label="Target event for imported tasks and receipts">
+            ${pool.map((a) => `<option value="${escapeHtml(a.id)}" ${a.id === targetActId ? 'selected' : ''}>Link to: ${escapeHtml(a.title)}</option>`).join('')}
+          </select>
+        ` : ''}
+        <button type="button" class="primary" data-v1900-ocr-parse="${escapeHtml(drawerId)}">🔍 Extract Table</button>
+      </div>
+      <textarea data-v1900-ocr-input="${escapeHtml(drawerId)}" rows="4" aria-label="Vendor invoice or flyer OCR text" placeholder="Paste vendor quote, receipt lines, or Council flyer text here — e.g.&#10;Beaver Scout Shop Quote&#10;150 x 3-in Camporee Patches $247.50&#10;2027-10-16 — Frontier Fall Camporee @ HMSR&#10;- Reserve Archery &amp; BB Ranges with Cole (ext. 1218)">${escapeHtml(rawDraft)}</textarea>
+      ${parsed ? `
+        <div class="subtile" style="display:grid;gap:8px;">
+          <div class="row-between" style="flex-wrap:wrap;gap:6px;">
+            <strong>Detected Source: ${escapeHtml(parsed.detectedMerchant)} • Est. Total $${parsed.detectedGrandTotal.toFixed(2)}</strong>
+            <button type="button" class="emerald" data-v1900-ocr-import="${escapeHtml(drawerId)}" ${totalFound ? '' : 'disabled'}>✓ Import All (${totalFound} Extracted Items)</button>
+          </div>
+          ${parsed.expenseLines.length ? `<div><strong>💵 Line-Item Prices (${parsed.expenseLines.length}):</strong> ${parsed.expenseLines.map((r) => `${r.qty}× ${escapeHtml(r.description)} ($${r.lineTotal.toFixed(2)} • ${escapeHtml(r.category)})`).join('  |  ')}</div>` : ''}
+          ${parsed.dateMilestones.length ? `<div><strong>📅 Event Dates (${parsed.dateMilestones.length}):</strong> ${parsed.dateMilestones.map((d) => `${escapeHtml(d.isoDate)} → ${escapeHtml(d.title)} [${escapeHtml(d.suggestedTrack)}]`).join('  |  ')}</div>` : ''}
+          ${parsed.checklistTasks.length ? `<div><strong>☑️ Checklist Tasks (${parsed.checklistTasks.length}):</strong> ${parsed.checklistTasks.map((t) => escapeHtml(t.title)).join('  |  ')}</div>` : ''}
+          ${totalFound === 0 ? `<div class="muted">No structured prices ($0.00), dates (YYYY-MM-DD / Month DD, YYYY), or bulleted tasks detected yet.</div>` : ''}
+        </div>
+      ` : ''}
+    `;
+    return drawerHtml(
+      drawerId,
+      '🧾 Smart Document, Flyer &amp; Vendor Invoice OCR Table Importer',
+      `<span class="pill ${totalFound ? 'good' : ''}">${totalFound ? `${totalFound} Extracted` : 'OCR Parser'}</span>`,
+      body
+    );
+  };
+
+  const renderDressRehearsalSimulatorDrawerHtml = (drawerId, scopedActs = []) => {
+    const pool = scopedActs.length ? scopedActs : (appState.activities || []);
+    const selActId = window.__fahV1900DressActId || pool[0]?.id || '';
+    const sim = V700.runWebDressRehearsalSimulator(appState, selActId);
+    const showAll25 = Boolean(window.__fahV1900DressShowAll);
+
+    const body = `
+      <div class="row-between" style="flex-wrap:wrap;gap:8px;">
+        <div class="muted">Runs a 25-point preflight audit across Governance, SAFE/NCAP credentials, Rubrics/Maps, Weather/Hydration, and Zero-Deficit Fiscal break-even margin 48 hours before launch.</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+          ${pool.length > 1 ? `
+            <select data-v1900-dr-act="${escapeHtml(drawerId)}" aria-label="Select event for 48-hour dress rehearsal">
+              ${pool.map((a) => `<option value="${escapeHtml(a.id)}" ${a.id === selActId ? 'selected' : ''}>${escapeHtml(a.title)}</option>`).join('')}
+            </select>
+          ` : ''}
+          <button type="button" data-v1900-dr-toggle-all="${escapeHtml(drawerId)}">${showAll25 ? 'Show Punch-List Only' : `View All 25 Gates`}</button>
+          <button type="button" class="primary" data-v1900-dr-print="${escapeHtml(drawerId)}">🖨️ Print 48h Flight-Check PDF</button>
+        </div>
+      </div>
+      <div class="subtile row-between" style="flex-wrap:wrap;gap:8px;">
+        <div>
+          <strong>${escapeHtml(sim.evaluatedActivityTitle)} (${escapeHtml(sim.evaluatedActivityDate)})</strong>
+          <div class="muted">Projected Net Margin: <strong>${sim.projectedNetDollars >= 0 ? `+$${sim.projectedNetDollars.toFixed(2)} (Zero-Deficit ✓)` : `-$${Math.abs(sim.projectedNetDollars).toFixed(2)} (Deficit Risk)`}</strong> • ${sim.actionNeededItems.length} Open Punch-List Item(s)</div>
+        </div>
+        <span class="pill ${sim.pillCls}">${escapeHtml(sim.verdictBadge)}</span>
+      </div>
+      <div style="display:grid;gap:6px;">
+        ${(showAll25 ? sim.checks : sim.actionNeededItems).map((c) => `
+          <div class="subtile row-between" style="flex-wrap:wrap;gap:6px;">
+            <div>
+              <strong>#${c.num} [${escapeHtml(c.pillar)}] ${escapeHtml(c.label)}</strong>
+              ${!c.passed ? `<div class="muted" style="font-size:12px;">👉 ${escapeHtml(c.fixHint)}</div>` : ''}
+            </div>
+            <span class="pill ${c.passed ? 'good' : 'warn'}">${c.passed ? 'GO ✓' : 'ACTION'}</span>
+          </div>
+        `).join('') || `<div class="subtile"><strong style="color:var(--emerald);">🟢 All 25 Preflight Gates Passed — Frontier Event Cleared for Launch!</strong></div>`}
+      </div>
+    `;
+    return drawerHtml(
+      drawerId,
+      '🛫 48-Hour Pre-Event &ldquo;Dress Rehearsal&rdquo; 25-Point Readiness Simulator',
+      `<span class="pill ${sim.pillCls}">${sim.totalPassed}/25 (${sim.pctReady}%)</span>`,
+      body
+    );
+  };
+
 
   // =========================================================================
   // 1. CUB SCOUTS (PACKS) WORKSPACE
@@ -6061,6 +6432,7 @@ function render() {
     if (activeStage === 'PLAN') {
       cubStageHtml = `
         ${drawerHtml('cub-plan-events', `📅 ${yr} Cub Events, Budget Simulator &amp; Frontier Packs Roster`, `<span class="pill good">${cubActs.length} Events • ${packsOnly.length} Packs</span>`, cubPlanEventsBody)}
+        ${renderHybridAiCoPilotDrawerHtml('cub-ai-copilot', cubActs)}
         ${renderLeaderGuideDrawerHtml('CUB_SCOUTS', 'cub-v13-guide', cubActs)}
         ${renderMidwayMatrixDrawerHtml('cub-midway', 'CUB_SCOUTS')}
         ${renderAdvancementDrawerHtml('CUB_SCOUTS', 'cub-v13-adv', cubActs)}
@@ -6069,6 +6441,7 @@ function render() {
       `;
     } else if (activeStage === 'SAFETY') {
       cubStageHtml = `
+        ${renderDressRehearsalSimulatorDrawerHtml('cub-dress-rehearsal', cubActs)}
         ${renderNwsWeatherDrawerHtml('CUB_SCOUTS', 'cub-weather', cubActs)}
         ${renderSafeAndRangeDrawerHtml('CUB_SCOUTS', 'cub-w3-safe', cubActs)}
         ${drawerHtml('cub-rotation', `🔔 Den &amp; Pack Station Bell Rotation Matrix`, `<span class="pill">Period ${appState.rotationConfig?.activePeriodNumber || 1}</span>`, renderRotationBodyHtml())}
@@ -6076,6 +6449,8 @@ function render() {
       `;
     } else if (activeStage === 'LIVE') {
       cubStageHtml = `
+        ${renderLiveCommandPillControlDrawerHtml('cub-live-pill')}
+        ${renderMultiDeviceHqRoomDrawerHtml('cub-hq-room')}
         ${renderExpressQrGateAndAveryDrawerHtml('cub-qr-express', cubActs, true)}
         ${drawerHtml('cub-derby', '🏎️ Pinewood Derby Perfect-N 4-Lane Engine &amp; Electronic Timer', `<span class="pill good">${cars.length} Cars • ${dc.heatsCompleted || 0}/${heats.length} Heats</span>`, derbyDrawerBody)}
         ${renderDerbyPitQueueDrawerHtml('cub-w4-pit', cubActs)}
@@ -6096,6 +6471,7 @@ function render() {
 
     canvas.innerHTML = `
       <div class="org-workspace">
+        ${renderLiveCommandPillBannerHtml()}
         ${renderActiveShelterBannerHtml('CUB_SCOUTS', cubActs)}
         ${renderLifecycleStageBarHtml()}
         ${cubStageHtml}
@@ -6221,6 +6597,7 @@ function render() {
     if (activeStage === 'PLAN') {
       bsaStageHtml = `
         ${drawerHtml('bsa-plan-events', `📅 ${yr} Troop Events, Budget Simulator &amp; Troops Roster`, `<span class="pill good">${bsaActs.length} Events • ${troopsOnly.length} Troops</span>`, bsaPlanEventsBody)}
+        ${renderHybridAiCoPilotDrawerHtml('bsa-ai-copilot', bsaActs)}
         ${renderLeaderGuideDrawerHtml('SCOUTS_BSA', 'bsa-v13-guide', bsaActs)}
         ${renderMidwayMatrixDrawerHtml('bsa-midway', 'SCOUTS_BSA')}
         ${renderAdvancementDrawerHtml('SCOUTS_BSA', 'bsa-v13-adv', bsaActs)}
@@ -6229,6 +6606,8 @@ function render() {
       `;
     } else if (activeStage === 'SAFETY') {
       bsaStageHtml = `
+        ${renderDressRehearsalSimulatorDrawerHtml('bsa-dress-rehearsal', bsaActs)}
+        ${renderOfflineVectorTrailMapDrawerHtml('bsa-trail-map')}
         ${renderNwsWeatherDrawerHtml('SCOUTS_BSA', 'bsa-weather', bsaActs)}
         ${renderSafeAndRangeDrawerHtml('SCOUTS_BSA', 'bsa-w3-safe', bsaActs)}
         ${renderNcapShortTermCampVaultDrawerHtml('bsa-ncap')}
@@ -6237,6 +6616,8 @@ function render() {
       `;
     } else if (activeStage === 'LIVE') {
       bsaStageHtml = `
+        ${renderLiveCommandPillControlDrawerHtml('bsa-live-pill')}
+        ${renderMultiDeviceHqRoomDrawerHtml('bsa-hq-room')}
         ${renderExpressQrGateAndAveryDrawerHtml('bsa-qr-express', bsaActs, false)}
         ${drawerHtml('bsa-first-aid', '🩺 Live Multi-Judge Room &amp; 100-Pt First Aid Meet Scorer', `<span class="pill ${room.isOpen ? 'good' : ''}">${room.roomCode ? `${room.isOpen ? 'LIVE' : 'LOCKED'} • ${escapeHtml(room.roomCode)}` : `${standings.length} Patrols`}</span>`, firstAidBody)}
         ${drawerHtml('bsa-klondike', '🛷 Klondike Derby &amp; Camporee Scorer (Sled + 6 Towns + Sprint)', `<span class="pill good">${klondikeStandings.length} Patrols</span>`, klondikeBody)}
@@ -6259,6 +6640,7 @@ function render() {
 
     canvas.innerHTML = `
       <div class="org-workspace">
+        ${renderLiveCommandPillBannerHtml()}
         ${renderActiveShelterBannerHtml('SCOUTS_BSA', bsaActs)}
         ${renderLifecycleStageBarHtml()}
         ${bsaStageHtml}
@@ -6358,6 +6740,8 @@ function render() {
       `;
     } else if (activeStage === 'SAFETY') {
       campStageHtml = `
+        ${renderDressRehearsalSimulatorDrawerHtml('camp-dress-rehearsal', dayCampActs)}
+        ${renderOfflineVectorTrailMapDrawerHtml('camp-trail-map')}
         ${renderNwsWeatherDrawerHtml('DAY_CAMP', 'camp-weather', dayCampActs)}
         ${renderNcapShortTermCampVaultDrawerHtml('camp-ncap')}
         ${renderSafeAndRangeDrawerHtml('DAY_CAMP', 'camp-w3-safe', dayCampActs)}
@@ -6366,6 +6750,7 @@ function render() {
       `;
     } else if (activeStage === 'LIVE') {
       campStageHtml = `
+        ${renderLiveCommandPillControlDrawerHtml('camp-live-pill')}
         ${renderHeatIndexHydrationBellDrawerHtml('camp-hydration-bell')}
         ${renderDailyDenParityDrawerHtml('camp-den-parity')}
         ${renderOrienteeringGridDrawerHtml('camp-w4-ort', dayCampActs)}
@@ -6383,6 +6768,7 @@ function render() {
 
     canvas.innerHTML = `
       <div class="org-workspace">
+        ${renderLiveCommandPillBannerHtml()}
         ${renderActiveShelterBannerHtml('DAY_CAMP', dayCampActs)}
         ${renderLifecycleStageBarHtml()}
         ${campStageHtml}
@@ -6861,7 +7247,9 @@ function render() {
     let stageHtml = '';
     if (curStage === 'PLAN') {
       stageHtml = `
-        <div class="org-section-label">1. Plan &amp; Schedule — Quick-Command Bar, Smart Co-Pilot, Monthly Committee Brief, Roundtable &amp; Outreach</div>
+        <div class="org-section-label">1. Plan &amp; Schedule — Hybrid AI Chair Co-Pilot, Smart OCR Importer, Quick-Command Bar, Monthly Brief &amp; Roundtable</div>
+        ${renderHybridAiCoPilotDrawerHtml('dist-ai-copilot', yrActs)}
+        ${renderSmartDocOcrTableDrawerHtml('dist-smart-ocr', yrActs)}
         ${renderNlCommandBarDrawerHtml('dist-nl-cmd')}
         ${renderDateConflictAndAarCoPilotDrawerHtml('dist-copilot-aar', yrActs)}
         ${renderMonthlyChairBriefDrawerHtml('dist-monthly-brief')}
@@ -6876,7 +7264,9 @@ function render() {
       `;
     } else if (curStage === 'SAFETY') {
       stageHtml = `
-        <div class="org-section-label">2. Safety &amp; Setup — Credential Matcher, Crest &amp; All-Weather Ergonomics, Trailer Load-Plan, Venues, SAFE &amp; Placards</div>
+        <div class="org-section-label">2. Safety &amp; Setup — 48h Dress Rehearsal, Offline GeoJSON/GPX Camp Map, Credential Matcher, Trailer Load-Plan, Venues &amp; SAFE</div>
+        ${renderDressRehearsalSimulatorDrawerHtml('dist-dress-rehearsal', yrActs)}
+        ${renderOfflineVectorTrailMapDrawerHtml('dist-trail-map')}
         ${renderCredentialMatcherDrawerHtml('dist-cred-matcher', yrActs)}
         ${renderCrestAndAllWeatherDrawerHtml('dist-crest-ergo')}
         ${renderVehicleLoadManifestDrawerHtml('dist-load-plan')}
@@ -6888,7 +7278,9 @@ function render() {
       `;
     } else if (curStage === 'LIVE') {
       stageHtml = `
-        <div class="org-section-label">3. Live Ops &amp; Scoring — Unit Live Board, Express QR &amp; Timeclock, Parking Ticker, Watch 4 Command, Mesh Sync &amp; Shelter Roll-Call</div>
+        <div class="org-section-label">3. Live Ops &amp; Scoring — Live Command Pill, Multi-Device HQ Command Room, Unit Live Board, Express QR &amp; Watch 4</div>
+        ${renderLiveCommandPillControlDrawerHtml('dist-live-pill')}
+        ${renderMultiDeviceHqRoomDrawerHtml('dist-hq-room')}
         ${drawerHtml('dist-live', '📻 Two-Way Unit Leader Live Board, 30m Weather Hold &amp; Radio Dispatch', `<span class="pill ${board.isLive ? 'good' : ''}">${board.isLive && board.boardCode ? `LIVE • ${escapeHtml(board.boardCode)}` : `${activeDispatches.length} Dispatches`}</span>`, liveOpsBody)}
         ${renderUniversalQrAndVolunteerTimeclockDrawerHtml('dist-qr-timeclock')}
         ${renderParkingBellNightDrawerHtml('dist-parking-night')}
@@ -6917,6 +7309,7 @@ function render() {
 
     canvas.innerHTML = `
       <div class="org-workspace">
+        ${renderLiveCommandPillBannerHtml()}
         ${renderActiveShelterBannerHtml('FRONTIER_DISTRICT', yrActs)}
         ${renderLifecycleStageBarHtml()}
         ${stageHtml}
@@ -7469,8 +7862,9 @@ function render() {
     let stageHtml = '';
     if (curStage === 'PLAN') {
       stageHtml = `
-        <div class="org-section-label">1. Plan &amp; Schedule — Beaver Service Center Staff, Cross-District Templates, 18-Month Date Locks, Facility/COI, Patch Quotes &amp; Sponsors</div>
+        <div class="org-section-label">1. Plan &amp; Schedule — Beaver Service Center Staff, Smart OCR Table Importer, Cross-District Templates, 18-Month Date Locks, Facility/COI, Patch Quotes &amp; Sponsors</div>
         ${drawerHtml('hmc-plan-staff', '🦅 Beaver Family Service Center Staff Directory • (610) 926-3406', `<span class="pill good">${beaverCouncilContacts.length} Staff</span>`, beaverStaffBody)}
+        ${renderSmartDocOcrTableDrawerHtml('hmc-smart-ocr', yrActs)}
         ${renderCrossDistrictTemplateDrawerHtml('hmc-cross-tpl', yrActs)}
         ${drawerHtml('hmc-gmail', '✉️ 1-Click Pre-Addressed Gmail &amp; Printable PDF Briefs (Abby, Cole, Victoria, Rimby)', `<span class="pill">4 Key Partners</span>`, gmailCommsBody)}
         ${drawerHtml('hmc-date-locks', `📅 18-Month Council Activities Date-Lock Radar (${yr})`, `<span class="pill good">${locked}/${distActs.length} Locked</span>`, dateLocksBody)}
@@ -7480,7 +7874,8 @@ function render() {
       `;
     } else if (curStage === 'SAFETY') {
       stageHtml = `
-        <div class="org-section-label">2. Safety &amp; Setup — Council SAFE &amp; Range Ratios, NCAP Short-Term Camp Vault, Zero-PII Health Log &amp; Station QR Placards</div>
+        <div class="org-section-label">2. Safety &amp; Setup — 48h Dress Rehearsal, Council SAFE &amp; Range Ratios, NCAP Short-Term Camp Vault, Zero-PII Health Log &amp; Station QR Placards</div>
+        ${renderDressRehearsalSimulatorDrawerHtml('hmc-dress-rehearsal', yrActs)}
         ${renderSafeAndRangeDrawerHtml('HAWK_MOUNTAIN_COUNCIL', 'hmc-w3-safe', yrActs)}
         ${renderNcapShortTermCampVaultDrawerHtml('hmc-ncap')}
         ${drawerHtml('hmc-safety', '🩺 Zero-PII Council Event Health Officer &amp; Near-Miss Log (ext. 1233)', `<span class="pill">${incidents.length} Cases</span>`, safetyBody)}
@@ -7494,8 +7889,9 @@ function render() {
       `;
     } else {
       stageHtml = `
-        <div class="org-section-label">4. Closeout &amp; Restock — Master Fiscal Rollup, Chair Handover Capsule, Reimbursements, Scout Shop (ext. 1210), Credits &amp; Binder</div>
+        <div class="org-section-label">4. Closeout &amp; Restock — Master Fiscal Rollup, Smart Invoice OCR, Chair Handover Capsule, Reimbursements, Scout Shop (ext. 1210), Credits &amp; Binder</div>
         ${renderAnnualFiscalRollupDrawerHtml('hmc-fiscal-rollup')}
+        ${renderSmartDocOcrTableDrawerHtml('hmc-smart-ocr-closeout', yrActs)}
         ${renderHandoverCapsuleDrawerHtml('hmc-handover')}
         ${renderReimbursementVoucherDrawerHtml('hmc-reimbursement')}
         ${drawerHtml('hmc-proc', '🏅 Scout Shop Procurement (ext. 1210) &amp; Accounting Closeout Ledger (ext. 1212)', `<span class="pill good">$${totalReceipts.toFixed(2)} Receipts</span>`, procLedgerBody)}
@@ -7509,6 +7905,7 @@ function render() {
 
     canvas.innerHTML = `
       <div class="org-workspace">
+        ${renderLiveCommandPillBannerHtml()}
         ${renderLifecycleStageBarHtml()}
         ${stageHtml}
       </div>
@@ -7613,7 +8010,7 @@ function render() {
     const dlFahBtn = document.getElementById('downloadFahBackupBtn');
     if (dlFahBtn) {
       dlFahBtn.onclick = () => {
-        const json = V700.encodeWebFahBackupBundle(appState, '18.3.0');
+        const json = V700.encodeWebFahBackupBundle(appState, '19.0.0');
         const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
@@ -7636,7 +8033,7 @@ function render() {
           onConfirm: async () => {
             setSheetsBackupNotice('Uploading .fahbackup snapshot to Google Drive...');
             try {
-              const bundle = V700.encodeWebFahBackupBundle(appState, '18.3.0');
+              const bundle = V700.encodeWebFahBackupBundle(appState, '19.0.0');
               const uploaded = await V700.uploadFahBackupToGoogleDrive(mapsServerConfig?.googleClientId || '', fileName, bundle);
               setSheetsBackupNotice(
                 uploaded?.webViewLink
@@ -12622,6 +13019,536 @@ function render() {
     btn.onclick = () => {
       const html = V700.buildWebNcapReadinessPacketPrintHtml(appState);
       openPrintWindow(html, 'Allow popups to print the Scouting America NCAP Readiness Packet PDF.');
+    };
+  });
+
+  // =========================================================================
+  // v19.0.0 — MAJOR PLATFORM UPGRADE I EVENT HANDLERS & LIVE HQ SSE SYNC
+  // =========================================================================
+  if (!window.__fahV1900AiProbed) {
+    window.__fahV1900AiProbed = true;
+    V700.detectWebBuiltInAiAvailability().then((res) => {
+      window.__fahV1900AiEngineLabel = res.engineLabel;
+    }).catch(() => {});
+  }
+
+  // Auto-join HQ Command Room if ?hqRoom=<CODE> was scanned
+  if (hqRoomParam && !window.__fahV1900UrlRoomJoined) {
+    window.__fahV1900UrlRoomJoined = true;
+    appState.hqCommandRoom = {
+      ...(appState.hqCommandRoom || V700.buildDefaultWebHqCommandRoom()),
+      roomCode: hqRoomParam,
+      myRole: V700.WEB_HQ_DEVICE_ROLES.some(([k]) => k === hqRoleParam) ? hqRoleParam : 'GATE_CHECKIN',
+      myDeviceLabel: `${hqRoleParam} Mobile`,
+      isRoomActive: true,
+    };
+    activeTab = 'FRONTIER_DISTRICT';
+    activeStageByOrg.FRONTIER_DISTRICT = 'LIVE';
+    keepOnlyDrawerOpen('dist-hq-room');
+    setTimeout(() => connectOrRefreshHqRoomSse(), 30);
+  }
+
+  function connectOrRefreshHqRoomSse() {
+    const rm = appState.hqCommandRoom || {};
+    if (typeof BroadcastChannel !== 'undefined' && !window.__fahHqBroadcast) {
+      window.__fahHqBroadcast = new BroadcastChannel('frontier-hq-room-v19');
+      window.__fahHqBroadcast.onmessage = (ev) => {
+        const msg = ev?.data;
+        if (!msg || msg.roomCode !== (appState.hqCommandRoom?.roomCode || '')) return;
+        if (msg.pulse && V700.applyWebHqRoomPulseToState(appState, msg.pulse)) {
+          saveLocalCache();
+          render();
+          showBanner(`📡 [${escapeHtml(msg.pulse.role)}] ${escapeHtml(msg.pulse.summary)}`);
+        }
+      };
+    }
+
+    const desiredKey = rm.isRoomActive && rm.roomCode ? `${rm.roomCode}::${rm.myRole || 'CHAIR_HQ'}::${rm.roomPin || ''}` : '';
+    if (window.__fahHqSseKey === desiredKey) return;
+    if (window.__fahHqEventSource) {
+      try { window.__fahHqEventSource.close(); } catch (_) {}
+      window.__fahHqEventSource = null;
+    }
+    window.__fahHqSseKey = desiredKey;
+    if (!desiredKey || typeof EventSource === 'undefined') return;
+
+    const streamUrl = `/api/hq-room/${encodeURIComponent(rm.roomCode)}/stream?role=${encodeURIComponent(rm.myRole || 'CHAIR_HQ')}&device=${encodeURIComponent(rm.myDeviceLabel || 'HQ Device')}&pin=${encodeURIComponent(rm.roomPin || '')}`;
+    try {
+      const es = new EventSource(streamUrl);
+      es.addEventListener('snapshot', (ev) => {
+        try {
+          const snap = JSON.parse(ev.data || '{}');
+          window.__fahHqConnectedDevices = Array.isArray(snap.connectedDevices) ? snap.connectedDevices : [];
+          let changed = false;
+          (snap.pulses || []).slice().reverse().forEach((p) => {
+            if (V700.applyWebHqRoomPulseToState(appState, p)) changed = true;
+          });
+          if (changed) saveLocalCache();
+          render();
+        } catch (_) {}
+      });
+      es.addEventListener('presence', (ev) => {
+        try {
+          const data = JSON.parse(ev.data || '{}');
+          window.__fahHqConnectedDevices = Array.isArray(data.connectedDevices) ? data.connectedDevices : [];
+          render();
+        } catch (_) {}
+      });
+      es.addEventListener('pulse', (ev) => {
+        try {
+          const data = JSON.parse(ev.data || '{}');
+          if (data.pulse && V700.applyWebHqRoomPulseToState(appState, data.pulse)) {
+            saveLocalCache();
+            render();
+            showBanner(`📡 [${escapeHtml(data.pulse.role)}] ${escapeHtml(data.pulse.summary)}`);
+          }
+        } catch (_) {}
+      });
+      window.__fahHqEventSource = es;
+    } catch (_) {}
+  }
+
+  connectOrRefreshHqRoomSse();
+
+  const advanceLiveCommandBlock = (speakCallout = true) => {
+    let nextP = 1;
+    let speech = '';
+    ensureSignedInAndSave((st) => {
+      st.rotationConfig = st.rotationConfig || { activePeriodNumber: 1, blockMinutes: 25, stationNames: ['S1', 'S2', 'S3', 'S4'] };
+      const totalP = Math.max(1, (st.rotationConfig.stationNames || []).length || 6);
+      nextP = ((Number(st.rotationConfig.activePeriodNumber) || 1) % totalP) + 1;
+      st.rotationConfig.activePeriodNumber = nextP;
+      const blockSec = (Math.max(10, Number(st.rotationConfig.blockMinutes) || 25)) * 60;
+      window.__fahLivePillRemSec = blockSec;
+      st.liveCommandPill = { ...(st.liveCommandPill || {}), enabled: true, activeCountdownSec: blockSec };
+      const slots = generateStationRotationGrid(st.rotationConfig);
+      const sl = slots.find((s) => s.periodNumber === nextP);
+      const assignTxt = (sl?.assignments || []).slice(0, 4).map((a) => `${a.group} to ${a.station}`).join(', ');
+      speech = V700.buildWebPeriodTransitionSpeech(nextP, sl?.startClock || '', assignTxt);
+    });
+    V700.ringWebPeriodBellChime();
+    if (speakCallout && speech) speakBrowserPa(speech);
+    showBanner(`⏭ Advanced to Period ${nextP} + Rang Passing Bell ✓`);
+  };
+
+  onId('v1900PillToggleTimerBtn', () => {
+    if (window.__fahLivePillTimerId) {
+      clearInterval(window.__fahLivePillTimerId);
+      window.__fahLivePillTimerId = null;
+      render();
+      return;
+    }
+    const blockSec = (Math.max(10, Number(appState.rotationConfig?.blockMinutes) || 25)) * 60;
+    if (!window.__fahLivePillRemSec || window.__fahLivePillRemSec <= 0) {
+      window.__fahLivePillRemSec = blockSec;
+    }
+    window.__fahLivePillTimerId = setInterval(() => {
+      window.__fahLivePillRemSec = Math.max(0, (Number(window.__fahLivePillRemSec) || 1) - 1);
+      if (window.__fahLivePillRemSec <= 0) {
+        advanceLiveCommandBlock(true);
+      } else {
+        const clk = document.getElementById('v1900LivePillClock');
+        if (clk) clk.textContent = `⏱️ ${V700.formatWebDurationMmSs(window.__fahLivePillRemSec)}`;
+      }
+    }, 1000);
+    render();
+  });
+
+  onId('v1900PillNextBlockBtn', () => advanceLiveCommandBlock(true));
+  onId('v1900PillRingBellBtn', () => {
+    V700.ringWebPeriodBellChime();
+    const curP = Number(appState.rotationConfig?.activePeriodNumber) || 1;
+    const slots = generateStationRotationGrid(appState.rotationConfig);
+    const sl = slots.find((s) => s.periodNumber === curP);
+    speakBrowserPa(`Attention Frontier District! Active rotation Period ${curP} (${sl?.startClock || ''} to ${sl?.endClock || ''}).`);
+    showBanner(`🔔 Rang Period ${curP} Bell + PA Callout ✓`);
+  });
+  onId('v1900PillDismissBtn', () => {
+    if (window.__fahLivePillTimerId) {
+      clearInterval(window.__fahLivePillTimerId);
+      window.__fahLivePillTimerId = null;
+    }
+    ensureSignedInAndSave((st) => {
+      st.liveCommandPill = { ...(st.liveCommandPill || {}), enabled: false };
+    });
+  });
+
+  document.querySelectorAll('[data-v1900-toggle-pill]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.getAttribute('data-v1900-toggle-pill') || '';
+      keepOnlyDrawerOpen(dId);
+      ensureSignedInAndSave((st) => {
+        const nextOn = !(st.liveCommandPill?.enabled);
+        const blockSec = (Math.max(10, Number(st.rotationConfig?.blockMinutes) || 25)) * 60;
+        if (nextOn && !window.__fahLivePillRemSec) window.__fahLivePillRemSec = blockSec;
+        st.liveCommandPill = { enabled: nextOn, activeCountdownSec: blockSec };
+      });
+    };
+  });
+
+  document.querySelectorAll('[data-v1900-pill-reset]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.getAttribute('data-v1900-pill-reset') || '';
+      keepOnlyDrawerOpen(dId);
+      window.__fahLivePillRemSec = (Math.max(10, Number(appState.rotationConfig?.blockMinutes) || 25)) * 60;
+      render();
+      showBanner('Reset Live Command Pill countdown ✓');
+    };
+  });
+
+  document.querySelectorAll('[data-v1900-pill-next]').forEach((btn) => {
+    btn.onclick = () => {
+      keepOnlyDrawerOpen(btn.getAttribute('data-v1900-pill-next') || '');
+      advanceLiveCommandBlock(true);
+    };
+  });
+
+  // 1. Hybrid On-Device AI Chair Co-Pilot Handlers
+  document.querySelectorAll('[data-v1900-cp-mode]').forEach((sel) => {
+    sel.onchange = () => {
+      window.__fahV1900CoPilotMode = sel.value;
+      keepOnlyDrawerOpen(sel.getAttribute('data-v1900-cp-mode') || '');
+      render();
+    };
+  });
+  document.querySelectorAll('[data-v1900-cp-act]').forEach((sel) => {
+    sel.onchange = () => {
+      window.__fahV1900CoPilotActId = sel.value;
+    };
+  });
+  document.querySelectorAll('[data-v1900-cp-run]').forEach((btn) => {
+    btn.onclick = async () => {
+      const dId = btn.getAttribute('data-v1900-cp-run') || 'dist-ai-copilot';
+      const mode = document.querySelector(`[data-v1900-cp-mode="${dId}"]`)?.value || 'SCENARIO_AND_THEME';
+      const actId = document.querySelector(`[data-v1900-cp-act="${dId}"]`)?.value || '';
+      const prompt = document.querySelector(`[data-v1900-cp-prompt="${dId}"]`)?.value || '';
+      window.__fahV1900CoPilotMode = mode;
+      window.__fahV1900CoPilotActId = actId;
+      window.__fahV1900CoPilotPrompt = prompt;
+      btn.disabled = true;
+      btn.textContent = '✨ Synthesizing (Zero-PII)...';
+      const draft = await V700.runWebHybridChairCoPilot(appState, mode, prompt, actId);
+      keepOnlyDrawerOpen(dId);
+      ensureSignedInAndSave((st) => {
+        st.aiCoPilotDrafts = [draft, ...(Array.isArray(st.aiCoPilotDrafts) ? st.aiCoPilotDrafts : [])].slice(0, 15);
+      });
+      showBanner(`🤖 Generated Zero-PII Co-Pilot Brief (${escapeHtml(draft.engineUsed)}) ✓`);
+    };
+  });
+  document.querySelectorAll('[data-v1900-cp-adopt-rubric]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.getAttribute('data-v1900-cp-adopt-rubric') || 'dist-ai-copilot';
+      const prompt = document.querySelector(`[data-v1900-cp-prompt="${dId}"]`)?.value || 'Frontier Co-Pilot Challenge';
+      const actId = document.querySelector(`[data-v1900-cp-act="${dId}"]`)?.value || '';
+      const track = activeTab === 'CUB_SCOUTS' ? 'CUB_SCOUTS' : activeTab === 'DAY_CAMP' ? 'DAY_CAMP' : 'SCOUTS_BSA';
+      const comp = V700.buildWebCoPilotRubricObject(prompt, track, actId);
+      keepOnlyDrawerOpen(dId);
+      ensureSignedInAndSave((st) => {
+        st.customCompetitions = [comp, ...(Array.isArray(st.customCompetitions) ? st.customCompetitions : [])];
+      });
+      showBanner(`🏆 Adopted 100-Pt Rubric "${escapeHtml(comp.title)}" into Live Scorecards ✓`);
+    };
+  });
+  document.querySelectorAll('[data-v1900-cp-copy]').forEach((btn) => {
+    btn.onclick = async () => {
+      const id = btn.getAttribute('data-v1900-cp-copy') || '';
+      const draft = (appState.aiCoPilotDrafts || []).find((d) => d.id === id);
+      if (draft?.outputText) {
+        await navigator.clipboard.writeText(draft.outputText).catch(() => {});
+        showBanner('Copied Zero-PII Co-Pilot brief to clipboard ✓');
+      }
+    };
+  });
+  document.querySelectorAll('[data-v1900-cp-print]').forEach((btn) => {
+    btn.onclick = () => {
+      const id = btn.getAttribute('data-v1900-cp-print') || '';
+      const draft = (appState.aiCoPilotDrafts || []).find((d) => d.id === id);
+      if (draft) {
+        openPrintWindow(V700.buildWebChairCoPilotPrintHtml(appState, draft), 'Allow popups to print the AI Chair Co-Pilot Brief PDF.');
+      }
+    };
+  });
+  document.querySelectorAll('[data-v1900-cp-del]').forEach((btn) => {
+    btn.onclick = () => {
+      const id = btn.getAttribute('data-v1900-cp-del') || '';
+      keepOnlyDrawerOpen(btn.getAttribute('data-v1900-drawer') || 'dist-ai-copilot');
+      ensureSignedInAndSave((st) => {
+        st.aiCoPilotDrafts = (st.aiCoPilotDrafts || []).filter((d) => d.id !== id);
+      });
+    };
+  });
+
+  // 2. Multi-Device HQ Command Room Handlers
+  document.querySelectorAll('[data-v1900-hq-toggle]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.getAttribute('data-v1900-hq-toggle') || 'dist-hq-room';
+      const rawCode = (document.querySelector(`[data-v1900-hq-code="${dId}"]`)?.value || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+      const roomCode = rawCode || appState.hqCommandRoom?.roomCode || V700.generateWebHqRoomCode();
+      const roomPin = (document.querySelector(`[data-v1900-hq-pin="${dId}"]`)?.value || '1900').trim().slice(0, 12);
+      const myRole = document.querySelector(`[data-v1900-hq-role="${dId}"]`)?.value || 'CHAIR_HQ';
+      const myDeviceLabel = (document.querySelector(`[data-v1900-hq-dev="${dId}"]`)?.value || 'Chair HQ Console').trim();
+      const nextActive = !(appState.hqCommandRoom?.isRoomActive && appState.hqCommandRoom?.roomCode === roomCode);
+      keepOnlyDrawerOpen(dId);
+      ensureSignedInAndSave((st) => {
+        st.hqCommandRoom = {
+          ...(st.hqCommandRoom || V700.buildDefaultWebHqCommandRoom()),
+          roomCode,
+          roomPin,
+          myRole,
+          myDeviceLabel,
+          isRoomActive: nextActive,
+        };
+      });
+      connectOrRefreshHqRoomSse();
+      showBanner(nextActive ? `📡 Multi-Device HQ Room ${escapeHtml(roomCode)} LIVE (<300ms SSE)` : `Paused HQ Room ${escapeHtml(roomCode)}`);
+    };
+  });
+
+  document.querySelectorAll('[data-v1900-pulse-send]').forEach((btn) => {
+    btn.onclick = async () => {
+      const dId = btn.getAttribute('data-v1900-pulse-send') || 'dist-hq-room';
+      const kind = document.querySelector(`[data-v1900-pulse-kind="${dId}"]`)?.value || 'GATE_ARRIVAL';
+      const unitOrCraft = (document.querySelector(`[data-v1900-pulse-unit="${dId}"]`)?.value || '').trim();
+      const numericVal = Number(document.querySelector(`[data-v1900-pulse-num="${dId}"]`)?.value) || 0;
+      const note = (document.querySelector(`[data-v1900-pulse-note="${dId}"]`)?.value || '').trim();
+      const rm = appState.hqCommandRoom || V700.buildDefaultWebHqCommandRoom();
+      const roomCode = rm.roomCode || V700.generateWebHqRoomCode();
+      const pulse = {
+        id: `hq-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        kind,
+        role: rm.myRole || 'CHAIR_HQ',
+        deviceLabel: rm.myDeviceLabel || 'Chair HQ Console',
+        unitOrCraft,
+        numericVal,
+        summary: `${kind.replace(/_/g, ' ')}: ${unitOrCraft || 'HQ'}${numericVal ? ` (${numericVal})` : ''}${note ? ` — ${note}` : ''}`,
+        pin: rm.roomPin || '',
+        createdAtIso: new Date().toISOString(),
+      };
+      keepOnlyDrawerOpen(dId);
+      ensureSignedInAndSave((st) => {
+        st.hqCommandRoom = { ...(st.hqCommandRoom || rm), roomCode, isRoomActive: true };
+        V700.applyWebHqRoomPulseToState(st, pulse);
+      });
+      window.__fahHqBroadcast?.postMessage({ roomCode, pulse });
+      try {
+        await fetch(`/api/hq-room/${encodeURIComponent(roomCode)}/events`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-HQ-Pin': rm.roomPin || '' },
+          body: JSON.stringify(pulse),
+        });
+      } catch (_) {}
+      connectOrRefreshHqRoomSse();
+      showBanner(`🚀 Broadcasted ${escapeHtml(pulse.summary)} to HQ Room ${escapeHtml(roomCode)} ✓`);
+    };
+  });
+
+  // 3. Interactive Offline GeoJSON / GPX Camp & Trail Map Handlers
+  document.querySelectorAll('[data-v1900-map-hmsr]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.getAttribute('data-v1900-map-hmsr') || 'dist-trail-map';
+      keepOnlyDrawerOpen(dId);
+      ensureSignedInAndSave((st) => {
+        st.offlineTrailMap = V700.buildHmsrPresetTrailPack();
+      });
+      showBanner('🗺️ Loaded HMSR Offline Vector Camp & Trail Map Pack (7 Waypoints + Ridge Loop) ✓');
+    };
+  });
+  document.querySelectorAll('[data-v1900-map-print]').forEach((btn) => {
+    btn.onclick = () => {
+      openPrintWindow(V700.buildWebCampTrailMapPrintHtml(appState), 'Allow popups to print the Offline Vector Camp & Trail Wayfinder Map PDF.');
+    };
+  });
+  document.querySelectorAll('[data-v1900-map-from]').forEach((sel) => {
+    sel.onchange = () => {
+      keepOnlyDrawerOpen(sel.getAttribute('data-v1900-map-from') || '');
+      ensureSignedInAndSave((st) => {
+        st.offlineTrailMap = { ...(st.offlineTrailMap || V700.buildDefaultWebOfflineTrailMap()), activeFromId: sel.value };
+      });
+    };
+  });
+  document.querySelectorAll('[data-v1900-map-to]').forEach((sel) => {
+    sel.onchange = () => {
+      keepOnlyDrawerOpen(sel.getAttribute('data-v1900-map-to') || '');
+      ensureSignedInAndSave((st) => {
+        st.offlineTrailMap = { ...(st.offlineTrailMap || V700.buildDefaultWebOfflineTrailMap()), activeToId: sel.value };
+      });
+    };
+  });
+  document.querySelectorAll('[data-v1900-trail-svg]').forEach((svg) => {
+    svg.onclick = (ev) => {
+      const dId = svg.getAttribute('data-v1900-trail-svg') || 'dist-trail-map';
+      const rect = svg.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const sx = ((ev.clientX - rect.left) / rect.width) * 620;
+      const sy = ((ev.clientY - rect.top) / rect.height) * 260;
+      const proj = V700.projectWebTrailMapSvgCoords(appState.offlineTrailMap || V700.buildDefaultWebOfflineTrailMap(), 620, 260);
+      const { lat, lon } = proj.toLatLon(sx, sy);
+      const nameInp = document.querySelector(`[data-v1900-wpt-name="${dId}"]`);
+      const kindSel = document.querySelector(`[data-v1900-wpt-kind="${dId}"]`);
+      const name = (nameInp?.value || '').trim() || `Station Pin ${(appState.offlineTrailMap?.waypoints || []).length + 1}`;
+      const kind = kindSel?.value || 'YUKON_TOWN';
+      keepOnlyDrawerOpen(dId);
+      ensureSignedInAndSave((st) => {
+        const tm = st.offlineTrailMap || V700.buildDefaultWebOfflineTrailMap();
+        const wpt = { id: `wpt-${Date.now()}`, name: V700.scrubWebTextForZeroPiiAi(name), kind, lat, lon, elevationFt: 740, notes: '' };
+        tm.waypoints = [...(tm.waypoints || []), wpt];
+        if (!tm.activeFromId) tm.activeFromId = wpt.id;
+        else tm.activeToId = wpt.id;
+        st.offlineTrailMap = tm;
+      });
+      showBanner(`📍 Dropped "${escapeHtml(name)}" (${lat.toFixed(4)}, ${lon.toFixed(4)}) ✓`);
+    };
+  });
+  document.querySelectorAll('[data-v1900-wpt-add]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.getAttribute('data-v1900-wpt-add') || 'dist-trail-map';
+      const name = (document.querySelector(`[data-v1900-wpt-name="${dId}"]`)?.value || '').trim();
+      if (!name) {
+        showBanner('Enter a station, campsite, water spigot, or EMS gate label first.', true);
+        return;
+      }
+      const kind = document.querySelector(`[data-v1900-wpt-kind="${dId}"]`)?.value || 'YUKON_TOWN';
+      const lat = Number(document.querySelector(`[data-v1900-wpt-lat="${dId}"]`)?.value) || 40.6350;
+      const lon = Number(document.querySelector(`[data-v1900-wpt-lon="${dId}"]`)?.value) || -76.0280;
+      keepOnlyDrawerOpen(dId);
+      ensureSignedInAndSave((st) => {
+        const tm = st.offlineTrailMap || V700.buildDefaultWebOfflineTrailMap();
+        const wpt = { id: `wpt-${Date.now()}`, name: V700.scrubWebTextForZeroPiiAi(name), kind, lat, lon, elevationFt: 740, notes: '' };
+        tm.waypoints = [...(tm.waypoints || []), wpt];
+        if (!tm.activeFromId) tm.activeFromId = wpt.id;
+        else tm.activeToId = wpt.id;
+        st.offlineTrailMap = tm;
+      });
+      showBanner(`📍 Added Waypoint "${escapeHtml(name)}" ✓`);
+    };
+  });
+  document.querySelectorAll('[data-v1900-wpt-del]').forEach((btn) => {
+    btn.onclick = () => {
+      const id = btn.getAttribute('data-v1900-wpt-del') || '';
+      keepOnlyDrawerOpen(btn.getAttribute('data-v1900-drawer') || 'dist-trail-map');
+      ensureSignedInAndSave((st) => {
+        const tm = st.offlineTrailMap || V700.buildDefaultWebOfflineTrailMap();
+        tm.waypoints = (tm.waypoints || []).filter((w) => w.id !== id);
+        st.offlineTrailMap = tm;
+      });
+    };
+  });
+  document.querySelectorAll('[data-v1900-map-clear]').forEach((btn) => {
+    btn.onclick = () => {
+      keepOnlyDrawerOpen(btn.getAttribute('data-v1900-map-clear') || 'dist-trail-map');
+      ensureSignedInAndSave((st) => {
+        st.offlineTrailMap = V700.buildDefaultWebOfflineTrailMap();
+      });
+    };
+  });
+  document.querySelectorAll('[data-v1900-map-import]').forEach((inp) => {
+    inp.onchange = async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const dId = inp.getAttribute('data-v1900-map-import') || 'dist-trail-map';
+      const raw = await file.text();
+      try {
+        const imported = file.name.toLowerCase().endsWith('.gpx') || raw.trim().startsWith('<')
+          ? V700.parseWebGpxTrailMap(raw)
+          : V700.parseWebGeoJsonTrailMap(raw);
+        keepOnlyDrawerOpen(dId);
+        ensureSignedInAndSave((st) => {
+          const tm = st.offlineTrailMap || V700.buildDefaultWebOfflineTrailMap();
+          tm.waypoints = [...(tm.waypoints || []), ...imported.waypoints];
+          tm.trails = [...(tm.trails || []), ...imported.trails];
+          if (!tm.activeFromId && tm.waypoints[0]) tm.activeFromId = tm.waypoints[0].id;
+          if (!tm.activeToId && tm.waypoints[1]) tm.activeToId = tm.waypoints[1].id;
+          st.offlineTrailMap = tm;
+        });
+        showBanner(`🗺️ Imported ${imported.waypoints.length} waypoint(s) & ${imported.trails.length} trail(s) from ${escapeHtml(file.name)} ✓`);
+      } catch (err) {
+        showBanner(`Could not parse GeoJSON/GPX file: ${err?.message || err}`, true);
+      }
+    };
+  });
+  document.querySelectorAll('[data-v1900-map-exp-geo]').forEach((btn) => {
+    btn.onclick = () => {
+      const json = V700.exportWebTrailMapToGeoJson(appState.offlineTrailMap || {});
+      const blob = new Blob([json], { type: 'application/geo+json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `frontier-camp-map-${new Date().toISOString().slice(0, 10)}.geojson`;
+      a.click();
+      URL.revokeObjectURL(url);
+    };
+  });
+  document.querySelectorAll('[data-v1900-map-exp-gpx]').forEach((btn) => {
+    btn.onclick = () => {
+      const gpx = V700.exportWebTrailMapToGpx(appState.offlineTrailMap || {});
+      const blob = new Blob([gpx], { type: 'application/gpx+xml;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `frontier-camp-map-${new Date().toISOString().slice(0, 10)}.gpx`;
+      a.click();
+      URL.revokeObjectURL(url);
+    };
+  });
+
+  // 4. Smart Document, Flyer & Vendor Invoice OCR Table Importer Handlers
+  document.querySelectorAll('[data-v1900-ocr-file]').forEach((inp) => {
+    inp.onchange = async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const dId = inp.getAttribute('data-v1900-ocr-file') || '';
+      window.__fahV1900OcrRaw = await file.text();
+      keepOnlyDrawerOpen(dId);
+      render();
+    };
+  });
+  document.querySelectorAll('[data-v1900-ocr-act]').forEach((sel) => {
+    sel.onchange = () => { window.__fahV1900OcrActId = sel.value; };
+  });
+  document.querySelectorAll('[data-v1900-ocr-parse]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.getAttribute('data-v1900-ocr-parse') || '';
+      window.__fahV1900OcrRaw = document.querySelector(`[data-v1900-ocr-input="${dId}"]`)?.value || '';
+      keepOnlyDrawerOpen(dId);
+      render();
+    };
+  });
+  document.querySelectorAll('[data-v1900-ocr-import]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.getAttribute('data-v1900-ocr-import') || '';
+      const raw = document.querySelector(`[data-v1900-ocr-input="${dId}"]`)?.value || window.__fahV1900OcrRaw || '';
+      const actId = document.querySelector(`[data-v1900-ocr-act="${dId}"]`)?.value || window.__fahV1900OcrActId || '';
+      const parsed = V700.parseWebSmartDocumentTable(raw, appState.selectedCycleYear || 2027);
+      let res = { addedExpenses: 0, addedDates: 0, addedTasks: 0 };
+      window.__fahV1900OcrRaw = '';
+      keepOnlyDrawerOpen(dId);
+      ensureSignedInAndSave((st) => {
+        res = V700.importWebSmartDocSelectionIntoState(st, parsed, { targetActivityId: actId });
+      });
+      showBanner(`🧾 Imported ${res.addedExpenses} line-item receipt(s), ${res.addedDates} event date(s) & ${res.addedTasks} playbook task(s) ✓`);
+    };
+  });
+
+  // 5. 48-Hour Dress Rehearsal Readiness Simulator Handlers
+  document.querySelectorAll('[data-v1900-dr-act]').forEach((sel) => {
+    sel.onchange = () => {
+      window.__fahV1900DressActId = sel.value;
+      keepOnlyDrawerOpen(sel.getAttribute('data-v1900-dr-act') || '');
+      render();
+    };
+  });
+  document.querySelectorAll('[data-v1900-dr-toggle-all]').forEach((btn) => {
+    btn.onclick = () => {
+      window.__fahV1900DressShowAll = !window.__fahV1900DressShowAll;
+      keepOnlyDrawerOpen(btn.getAttribute('data-v1900-dr-toggle-all') || '');
+      render();
+    };
+  });
+  document.querySelectorAll('[data-v1900-dr-print]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.getAttribute('data-v1900-dr-print') || '';
+      const actId = document.querySelector(`[data-v1900-dr-act="${dId}"]`)?.value || window.__fahV1900DressActId || '';
+      openPrintWindow(V700.buildWebDressRehearsalPrintHtml(appState, actId), 'Allow popups to print the 48-Hour Dress Rehearsal 25-Point Flight-Check PDF.');
     };
   });
 }

@@ -425,6 +425,27 @@ object CloudSyncManager {
         val mergedLoadManifest = (primary.vehicleLoadManifest + secondary.vehicleLoadManifest).distinctBy { it.id }
         val mergedCarryover = (primary.carryoverCredits + secondary.carryoverCredits).distinctBy { it.id }
         val mergedMileage = (primary.mileageLogs + secondary.mileageLogs).distinctBy { it.id }
+        val mergedAiDrafts = (primary.aiCoPilotDrafts + secondary.aiCoPilotDrafts).distinctBy { it.id }.take(30)
+        val mergedHqRoom = if (primary.hqCommandRoom.roomCode.isNotBlank()) {
+            primary.hqCommandRoom.copy(
+                recentPulses = (primary.hqCommandRoom.recentPulses + secondary.hqCommandRoom.recentPulses)
+                    .distinctBy { it.id }
+                    .take(40),
+            )
+        } else {
+            secondary.hqCommandRoom.copy(
+                recentPulses = (primary.hqCommandRoom.recentPulses + secondary.hqCommandRoom.recentPulses)
+                    .distinctBy { it.id }
+                    .take(40),
+            )
+        }
+        val mergedTrailMap = primary.offlineTrailMap.copy(
+            waypoints = (primary.offlineTrailMap.waypoints + secondary.offlineTrailMap.waypoints).distinctBy { it.id },
+            trails = (primary.offlineTrailMap.trails + secondary.offlineTrailMap.trails).distinctBy { it.id },
+            activeTargetWaypointId = primary.offlineTrailMap.activeTargetWaypointId.ifBlank {
+                secondary.offlineTrailMap.activeTargetWaypointId
+            },
+        )
 
         return primary.copy(
             schemaVersion = 6,
@@ -481,6 +502,9 @@ object CloudSyncManager {
             vehicleLoadManifest = mergedLoadManifest,
             carryoverCredits = mergedCarryover,
             mileageLogs = mergedMileage,
+            aiCoPilotDrafts = mergedAiDrafts,
+            hqCommandRoom = mergedHqRoom,
+            offlineTrailMap = mergedTrailMap,
             meetingNotes = mergedNotes,
         )
     }

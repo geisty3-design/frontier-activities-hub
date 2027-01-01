@@ -1381,6 +1381,10 @@ object ActivitiesSeedAndCodec {
         root.put("hydrationBellConfig", com.chadgeist.frontieractivities.util.V1830CommandSuite.encodeHydrationBellJson(state.hydrationBellConfig))
         root.put("campSupplyRations", com.chadgeist.frontieractivities.util.V1830CommandSuite.encodeCampSupplyRationsArray(state.campSupplyRations))
         root.put("ncapReadiness", com.chadgeist.frontieractivities.util.V1830CommandSuite.encodeNcapReadinessJson(state.ncapReadiness))
+        root.put("aiCoPilotDrafts", com.chadgeist.frontieractivities.util.V1900CommandSuite.encodeAiCoPilotDraftsArray(state.aiCoPilotDrafts))
+        root.put("hqCommandRoom", com.chadgeist.frontieractivities.util.V1900CommandSuite.encodeHqCommandRoomJson(state.hqCommandRoom))
+        root.put("offlineTrailMap", com.chadgeist.frontieractivities.util.V1900CommandSuite.encodeOfflineTrailMapJson(state.offlineTrailMap))
+        root.put("liveCommandPill", com.chadgeist.frontieractivities.util.V1900CommandSuite.encodeLiveCommandPillJson(state.liveCommandPill))
 
         return root.toString(2)
     }
@@ -2821,6 +2825,18 @@ object ActivitiesSeedAndCodec {
             ),
             ncapReadiness = com.chadgeist.frontieractivities.util.V1830CommandSuite.decodeNcapReadinessJson(
                 root.optJSONObject("ncapReadiness")
+            ),
+            aiCoPilotDrafts = com.chadgeist.frontieractivities.util.V1900CommandSuite.decodeAiCoPilotDraftsArray(
+                root.optJSONArray("aiCoPilotDrafts")
+            ),
+            hqCommandRoom = com.chadgeist.frontieractivities.util.V1900CommandSuite.decodeHqCommandRoomJson(
+                root.optJSONObject("hqCommandRoom")
+            ),
+            offlineTrailMap = com.chadgeist.frontieractivities.util.V1900CommandSuite.decodeOfflineTrailMapJson(
+                root.optJSONObject("offlineTrailMap")
+            ),
+            liveCommandPill = com.chadgeist.frontieractivities.util.V1900CommandSuite.decodeLiveCommandPillJson(
+                root.optJSONObject("liveCommandPill")
             ),
             dayCampSupport = dayCampSupport,
             meetingNotes = meetingNotes,

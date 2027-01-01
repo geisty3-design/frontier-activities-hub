@@ -213,6 +213,12 @@ fun OrganizationSectionsHost(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        V1900LiveCommandPillBanner(
+            state = state,
+            onUpdateState = onUpdateState,
+            onShowToast = onShowToast,
+        )
+
         if (activeWeatherHold != null) {
             Surface(
                 shape = RoundedCornerShape(20.dp),
@@ -313,6 +319,22 @@ fun OrganizationSectionsHost(
                             )
                         }
                         LifecycleAccordionCard(
+                            cardId = "cub-ai-copilot",
+                            title = "🤖 Hybrid On-Device Cub Event & Derby Co-Pilot",
+                            subtitle = "Zero-PII Cub themes, 100-pt station rubrics, tote plans & zero-deficit fee audits",
+                            badge = "Zero-PII AI",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1900HybridAiCoPilotCard(
+                                state = state,
+                                trackScope = ActivityTrack.CUB_SCOUTS,
+                                focusedActivityId = focusedActivityId,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
                             cardId = "cub-commissary",
                             title = "🛒 Cracker-Barrel & Pack Commissary Scaler",
                             subtitle = "Auto-scales snacks, hydration, ice, coolers & allergy-safe substitutes",
@@ -389,6 +411,35 @@ fun OrganizationSectionsHost(
                     }
 
                     EventLifecycleStage.SAFETY -> {
+                        LifecycleAccordionCard(
+                            cardId = "cub-dress-rehearsal",
+                            title = "🛫 48-Hour Derby / Cub Event Dress Rehearsal (25-Pt Audit)",
+                            subtitle = "Automated GO/HOLD readiness check across 18m lock, SAFE, 5.00oz scale, shelter & fee",
+                            badge = "Flight PDF",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1900DressRehearsalSimulatorCard(
+                                state = state,
+                                trackScope = ActivityTrack.CUB_SCOUTS,
+                                focusedActivityId = focusedActivityId,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
+                            cardId = "cub-trail-map",
+                            title = "🗺️ Offline GeoJSON / GPX Camp & Midway Map",
+                            subtitle = "Zero-bar vector map, 11.5°W compass bearings, Watch 4 Wayfinder & Landscape PDF",
+                            badge = "${state.offlineTrailMap.waypoints.size} Pins",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1900OfflineVectorTrailMapCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
                         LifecycleAccordionCard(
                             cardId = "cub-weather",
                             title = "🌤️ Live NWS Venue Weather & GTSS Radar",
@@ -493,6 +544,36 @@ fun OrganizationSectionsHost(
                     }
 
                     EventLifecycleStage.LIVE -> {
+                        LifecycleAccordionCard(
+                            cardId = "cub-hq-room",
+                            title = "📡 Multi-Device Derby & Gate HQ Room (Cloud + Hotspot LAN)",
+                            subtitle = "<300ms live sync across Gate Check-In, 5.00oz Inspection Scale, Pit Table & Gym-TV",
+                            badge = if (state.hqCommandRoom.isLive) state.hqCommandRoom.roomCode.ifBlank { "LIVE" } else "2–12 Devices",
+                            isHighlighted = state.hqCommandRoom.isLive,
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1900MultiDeviceHqRoomCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
+                            cardId = "cub-live-pill",
+                            title = "💊 Android 16 Lock-Screen Derby & Rotation Command Pill",
+                            subtitle = "Promoted lock-screen countdown with 1-tap Next Block & PA Bell",
+                            badge = if (state.liveCommandPill.isActive) "LIVE" else "Lock Screen",
+                            isHighlighted = state.liveCommandPill.isActive,
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1900LiveCommandPillControlCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
                         LifecycleAccordionCard(
                             cardId = "cub-qr-express",
                             title = "📷 Express QR Gate, Gate Passes & 30-Up Car Stickers",
@@ -764,6 +845,22 @@ fun OrganizationSectionsHost(
                             )
                         }
                         LifecycleAccordionCard(
+                            cardId = "bsa-ai-copilot",
+                            title = "🤖 Hybrid On-Device Camporee & First Aid Co-Pilot",
+                            subtitle = "Zero-PII trauma/Yukon scenarios, 100-pt patrol rubrics, tote plans & zero-deficit audits",
+                            badge = "Zero-PII AI",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1900HybridAiCoPilotCard(
+                                state = state,
+                                trackScope = ActivityTrack.SCOUTS_BSA,
+                                focusedActivityId = focusedActivityId,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
                             cardId = "bsa-commissary",
                             title = "🛒 Camporee & Klondike Commissary Scaler",
                             subtitle = "Bulk cracker-barrel quantities, hot broth/cocoa, water & allergy substitutes",
@@ -840,6 +937,35 @@ fun OrganizationSectionsHost(
                     }
 
                     EventLifecycleStage.SAFETY -> {
+                        LifecycleAccordionCard(
+                            cardId = "bsa-dress-rehearsal",
+                            title = "🛫 48-Hour Camporee / Meet Dress Rehearsal (25-Pt Audit)",
+                            subtitle = "Automated GO/HOLD check across 18m lock, SAFE/NCAP, EMT post, trail map & totes",
+                            badge = "Flight PDF",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1900DressRehearsalSimulatorCard(
+                                state = state,
+                                trackScope = ActivityTrack.SCOUTS_BSA,
+                                focusedActivityId = focusedActivityId,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
+                            cardId = "bsa-trail-map",
+                            title = "🗺️ Offline GeoJSON / GPX Klondike & Orienteering Trail Map",
+                            subtitle = "Import/export .geojson & .gpx, 11.5°W magnetic compass bearings, Watch 4 Wayfinder & PDF",
+                            badge = "${state.offlineTrailMap.waypoints.size} Pins",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1900OfflineVectorTrailMapCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
                         LifecycleAccordionCard(
                             cardId = "bsa-weather",
                             title = "🌤️ Live NWS Camp Weather & Wind-Chill Radar",
@@ -944,6 +1070,36 @@ fun OrganizationSectionsHost(
                     }
 
                     EventLifecycleStage.LIVE -> {
+                        LifecycleAccordionCard(
+                            cardId = "bsa-hq-room",
+                            title = "📡 Multi-Device Meet & Camporee HQ Room (Cloud + Hotspot LAN)",
+                            subtitle = "<300ms live sync across Gate, Station Judges, Yukon Towns, EMT & Gym-TV",
+                            badge = if (state.hqCommandRoom.isLive) state.hqCommandRoom.roomCode.ifBlank { "LIVE" } else "2–12 Devices",
+                            isHighlighted = state.hqCommandRoom.isLive,
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1900MultiDeviceHqRoomCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
+                            cardId = "bsa-live-pill",
+                            title = "💊 Android 16 Lock-Screen Meet & Rotation Command Pill",
+                            subtitle = "Promoted lock-screen station countdown with 1-tap Next Block & PA Horn",
+                            badge = if (state.liveCommandPill.isActive) "LIVE" else "Lock Screen",
+                            isHighlighted = state.liveCommandPill.isActive,
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1900LiveCommandPillControlCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
                         LifecycleAccordionCard(
                             cardId = "bsa-qr-express",
                             title = "📷 Express QR Gate & Tote Scanner + Gate-Pass Tickets",
@@ -1238,6 +1394,22 @@ fun OrganizationSectionsHost(
                             )
                         }
                         LifecycleAccordionCard(
+                            cardId = "camp-ai-copilot",
+                            title = "🤖 Hybrid On-Device Day Camp Co-Pilot",
+                            subtitle = "Zero-PII daily camp themes, 100-pt station rubrics, tote plans & zero-deficit audits",
+                            badge = "Zero-PII AI",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1900HybridAiCoPilotCard(
+                                state = state,
+                                trackScope = ActivityTrack.DAY_CAMP,
+                                focusedActivityId = focusedActivityId,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
                             cardId = "camp-roles",
                             title = "🧢 Supplemental Support Staffing Matrix",
                             subtitle = "Track Rangemasters, Health Officer, Den Guides & Tot-Lot coverage",
@@ -1327,6 +1499,35 @@ fun OrganizationSectionsHost(
                     }
 
                     EventLifecycleStage.SAFETY -> {
+                        LifecycleAccordionCard(
+                            cardId = "camp-dress-rehearsal",
+                            title = "🛫 48-Hour Camp Dress Rehearsal (25-Pt Audit)",
+                            subtitle = "Automated readiness check across NCAP, Health Officer, range ratios, water & totes",
+                            badge = "Flight PDF",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1900DressRehearsalSimulatorCard(
+                                state = state,
+                                trackScope = ActivityTrack.DAY_CAMP,
+                                focusedActivityId = focusedActivityId,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
+                            cardId = "camp-trail-map",
+                            title = "🗺️ Offline GeoJSON / GPX Camp & Range Trail Map",
+                            subtitle = "Zero-bar vector camp map, 11.5°W compass bearings, Watch 4 Wayfinder & Landscape PDF",
+                            badge = "${state.offlineTrailMap.waypoints.size} Pins",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1900OfflineVectorTrailMapCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
                         LifecycleAccordionCard(
                             cardId = "camp-weather",
                             title = "🌤️ Live NWS Camp Weather & Heat-Index Radar",
@@ -1430,6 +1631,36 @@ fun OrganizationSectionsHost(
                     }
 
                     EventLifecycleStage.LIVE -> {
+                        LifecycleAccordionCard(
+                            cardId = "camp-hq-room",
+                            title = "📡 Multi-Device Camp HQ Room (Cloud SSE + Hotspot LAN)",
+                            subtitle = "Live sync across Check-In Gate, Health Lodge, Archery/BB Ranges & Den Walkers",
+                            badge = if (state.hqCommandRoom.isLive) state.hqCommandRoom.roomCode.ifBlank { "LIVE" } else "2–12 Devices",
+                            isHighlighted = state.hqCommandRoom.isLive,
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1900MultiDeviceHqRoomCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
+                            cardId = "camp-live-pill",
+                            title = "💊 Android 16 Lock-Screen Camp Bell & Command Pill",
+                            subtitle = "Promoted lock-screen rotation countdown with 1-tap Next Period & PA Bell",
+                            badge = if (state.liveCommandPill.isActive) "LIVE" else "Lock Screen",
+                            isHighlighted = state.liveCommandPill.isActive,
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1900LiveCommandPillControlCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
                         LifecycleAccordionCard(
                             cardId = "camp-hydration-bell",
                             title = "💧 Heat-Index Hydration & Shade-Break PA Bell",
@@ -1615,6 +1846,36 @@ fun OrganizationSectionsHost(
                 when (activeStage) {
                     EventLifecycleStage.PLAN -> {
                         LifecycleAccordionCard(
+                            cardId = "dist-ai-copilot",
+                            title = "🤖 Hybrid On-Device Chair Co-Pilot",
+                            subtitle = "Zero-PII scenarios, 100-pt station rubrics, tote plans, RT briefs & zero-deficit audits",
+                            badge = "${state.aiCoPilotDrafts.size} Briefs",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1900HybridAiCoPilotCard(
+                                state = state,
+                                focusedActivityId = focusedActivityId,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
+                            cardId = "dist-smart-ocr",
+                            title = "🧾 Smart Document & Vendor Invoice OCR Importer",
+                            subtitle = "Snap/paste flyers or quotes -> extract ext. 1212 expenses, ISO dates & playbook tasks",
+                            badge = "ML Kit OCR",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1900SmartDocOcrTableImporterCard(
+                                state = state,
+                                focusedActivityId = focusedActivityId,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
                             cardId = "dist-nl-command",
                             title = "⚡ Offline Natural-Language Quick-Command Bar",
                             subtitle = "Type or speak commands to add events, sign out gear scales, add tasks, log receipts, or post #LF-XX items",
@@ -1798,6 +2059,34 @@ fun OrganizationSectionsHost(
 
                     EventLifecycleStage.SAFETY -> {
                         LifecycleAccordionCard(
+                            cardId = "dist-dress-rehearsal",
+                            title = "🛫 48-Hour Pre-Event Dress Rehearsal (25-Pt Audit)",
+                            subtitle = "Automated 25-gate GO/HOLD audit across Governance, SAFE/NCAP, Maps, Shelter & Fiscal",
+                            badge = "25 Gates",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1900DressRehearsalSimulatorCard(
+                                state = state,
+                                focusedActivityId = focusedActivityId,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
+                            cardId = "dist-trail-map",
+                            title = "🗺️ Offline GeoJSON / GPX Camp & Trail Map",
+                            subtitle = "Import/export .geojson & .gpx, 11.5°W compass bearings, Watch 4 Wayfinder & Landscape PDF",
+                            badge = "${state.offlineTrailMap.waypoints.size} Pins",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1900OfflineVectorTrailMapCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
                             cardId = "dist-crest-ergonomics",
                             title = "🎨 Event Crest Studio & All-Weather Field Ergonomics",
                             subtitle = "Customize PDF crests, palettes & patch art + toggle Winter-Glove buttons & Sunlight Max-Contrast",
@@ -1918,6 +2207,36 @@ fun OrganizationSectionsHost(
                     }
 
                     EventLifecycleStage.LIVE -> {
+                        LifecycleAccordionCard(
+                            cardId = "dist-hq-room",
+                            title = "📡 Multi-Device HQ Command Room (Cloud SSE + Hotspot LAN)",
+                            subtitle = "<300ms live sync across Gate, 5.00oz Scale, Pit, Chief Judge & Gym-TV + 0-bar Hotspot relay",
+                            badge = if (state.hqCommandRoom.isLive) state.hqCommandRoom.roomCode.ifBlank { "LIVE" } else "2–12 Devices",
+                            isHighlighted = state.hqCommandRoom.isLive,
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1900MultiDeviceHqRoomCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
+                            cardId = "dist-live-pill",
+                            title = "💊 Android 16 Lock-Screen Event-Day Command Pill",
+                            subtitle = "Promoted lock-screen & status-bar countdown with 1-tap Next Block & PA Bell",
+                            badge = if (state.liveCommandPill.isActive) "LIVE" else "Lock Screen",
+                            isHighlighted = state.liveCommandPill.isActive,
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1900LiveCommandPillControlCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
                         LifecycleAccordionCard(
                             cardId = "dist-live-board",
                             title = "🌐 Public Live Event QR Board & Radio Dispatch",
@@ -2282,6 +2601,36 @@ fun OrganizationSectionsHost(
                             }
                         }
                         LifecycleAccordionCard(
+                            cardId = "hmc-smart-ocr",
+                            title = "🧾 Smart Vendor Invoice & Flyer OCR Table Importer",
+                            subtitle = "Snap/paste quotes, Scout Shop invoices or flyers -> auto-extract ext. 1212 ledger items, dates & tasks",
+                            badge = "ML Kit OCR",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1900SmartDocOcrTableImporterCard(
+                                state = state,
+                                focusedActivityId = focusedActivityId,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
+                            cardId = "hmc-ai-copilot",
+                            title = "🤖 Hybrid On-Device Chair Co-Pilot & Fiscal Audit",
+                            subtitle = "Zero-PII budget break-even audits, Council Committee reports & 100-pt station rubrics",
+                            badge = "Zero-PII AI",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1900HybridAiCoPilotCard(
+                                state = state,
+                                focusedActivityId = focusedActivityId,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
                             cardId = "hmc-cross-district-template",
                             title = "📤 Sister-District Sanitized Playbook Template Exporter",
                             subtitle = "Share clean checklists + Run-of-Show + rubrics ONLY (zero workspace data) with Black Rock DE ext. 1217",
@@ -2340,6 +2689,20 @@ fun OrganizationSectionsHost(
                     }
 
                     EventLifecycleStage.SAFETY -> {
+                        LifecycleAccordionCard(
+                            cardId = "hmc-dress-rehearsal",
+                            title = "🛫 48-Hour Pre-Event Dress Rehearsal (25-Pt Audit)",
+                            subtitle = "Automated readiness check across 18m locks, SAFE/NCAP, maps, shelter & zero-deficit fee",
+                            badge = "Flight PDF",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1900DressRehearsalSimulatorCard(
+                                state = state,
+                                focusedActivityId = focusedActivityId,
+                                onShowToast = onShowToast,
+                            )
+                        }
                         LifecycleAccordionCard(
                             cardId = "hmc-safe",
                             title = "🛡️ Council SAFE & Range Compliance PDF Vault",
@@ -2471,6 +2834,21 @@ fun OrganizationSectionsHost(
                         ) {
                             V1400MileageReimbursementVoucherCard(
                                 state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
+                            cardId = "hmc-smart-ocr-closeout",
+                            title = "📷 Batch Receipt & Vendor Invoice ML Kit OCR Importer",
+                            subtitle = "Photograph multi-line receipts -> auto-populate itemized accounting ledger (ext. 1212)",
+                            badge = "ML Kit OCR",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V1900SmartDocOcrTableImporterCard(
+                                state = state,
+                                focusedActivityId = focusedActivityId,
                                 onUpdateState = onUpdateState,
                                 onShowToast = onShowToast,
                             )

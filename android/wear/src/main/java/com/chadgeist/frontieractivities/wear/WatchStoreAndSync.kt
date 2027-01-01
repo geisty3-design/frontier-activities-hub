@@ -264,6 +264,25 @@ data class WatchSnapshot(
     val springBracket: WatchSpringBracketStub = WatchSpringBracketStub(),
     val campfireCue: WatchCampfireCueStub = WatchCampfireCueStub(),
     val dayCampDirector: WatchDayCampDirectorStub = WatchDayCampDirectorStub(),
+    val v19Command: WatchV19CommandStub = WatchV19CommandStub(),
+)
+
+data class WatchV19CommandStub(
+    val wayfinderTargetName: String = "",
+    val wayfinderSummary: String = "",
+    val wayfinderMagneticDeg: Int = 0,
+    val wayfinderCardinal: String = "",
+    val wayfinderYards: Int = 0,
+    val waypointCount: Int = 0,
+    val hqRoomCode: String = "",
+    val hqRoomLive: Boolean = false,
+    val hqPeerCount: Int = 1,
+    val hqLatestPulse: String = "",
+    val dressRehearsalScorePct: Int = 0,
+    val dressRehearsalVerdict: String = "ACTION_NEEDED",
+    val checkedInUnitCount: Int = 0,
+    val checkedInYouthTotal: Int = 0,
+    val livePillActive: Boolean = false,
 )
 
 data class WatchSpringBracketStub(
@@ -782,6 +801,25 @@ object WatchStoreAndSync {
                     ncapReadyPct = dcd.optInt("ncapReadyPct", 0),
                 )
             } ?: WatchDayCampDirectorStub(),
+            v19Command = root.optJSONObject("v19Command")?.let { vc ->
+                WatchV19CommandStub(
+                    wayfinderTargetName = vc.optString("wayfinderTargetName", ""),
+                    wayfinderSummary = vc.optString("wayfinderSummary", ""),
+                    wayfinderMagneticDeg = vc.optInt("wayfinderMagneticDeg", 0),
+                    wayfinderCardinal = vc.optString("wayfinderCardinal", ""),
+                    wayfinderYards = vc.optInt("wayfinderYards", 0),
+                    waypointCount = vc.optInt("waypointCount", 0),
+                    hqRoomCode = vc.optString("hqRoomCode", ""),
+                    hqRoomLive = vc.optBoolean("hqRoomLive", false),
+                    hqPeerCount = vc.optInt("hqPeerCount", 1).coerceAtLeast(1),
+                    hqLatestPulse = vc.optString("hqLatestPulse", ""),
+                    dressRehearsalScorePct = vc.optInt("dressRehearsalScorePct", 0),
+                    dressRehearsalVerdict = vc.optString("dressRehearsalVerdict", "ACTION_NEEDED"),
+                    checkedInUnitCount = vc.optInt("checkedInUnitCount", 0),
+                    checkedInYouthTotal = vc.optInt("checkedInYouthTotal", 0),
+                    livePillActive = vc.optBoolean("livePillActive", false),
+                )
+            } ?: WatchV19CommandStub(),
         )
     }
 
@@ -795,6 +833,23 @@ object WatchStoreAndSync {
         put("eventBoardCode", s.eventBoardCode)
         put("volunteerBoardCode", s.volunteerBoardCode)
         put("vanityBaseUrl", s.vanityBaseUrl)
+        put("v19Command", JSONObject().apply {
+            put("wayfinderTargetName", s.v19Command.wayfinderTargetName)
+            put("wayfinderSummary", s.v19Command.wayfinderSummary)
+            put("wayfinderMagneticDeg", s.v19Command.wayfinderMagneticDeg)
+            put("wayfinderCardinal", s.v19Command.wayfinderCardinal)
+            put("wayfinderYards", s.v19Command.wayfinderYards)
+            put("waypointCount", s.v19Command.waypointCount)
+            put("hqRoomCode", s.v19Command.hqRoomCode)
+            put("hqRoomLive", s.v19Command.hqRoomLive)
+            put("hqPeerCount", s.v19Command.hqPeerCount)
+            put("hqLatestPulse", s.v19Command.hqLatestPulse)
+            put("dressRehearsalScorePct", s.v19Command.dressRehearsalScorePct)
+            put("dressRehearsalVerdict", s.v19Command.dressRehearsalVerdict)
+            put("checkedInUnitCount", s.v19Command.checkedInUnitCount)
+            put("checkedInYouthTotal", s.v19Command.checkedInYouthTotal)
+            put("livePillActive", s.v19Command.livePillActive)
+        })
         put("springBracket", JSONObject().apply {
             put("eventModeLabel", s.springBracket.eventModeLabel)
             put("hasActiveMatch", s.springBracket.hasActiveMatch)

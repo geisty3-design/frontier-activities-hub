@@ -438,6 +438,133 @@ object EventTimerNotificationHelper {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.cancel(9103)
     }
+
+    private const val CHANNEL_LIVE_PILL = "frontier_live_command_pill_channel"
+    private const val NOTIF_ID_LIVE_PILL = 9205
+
+    private fun ensurePromotedPillChannel(context: Context) {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (nm.getNotificationChannel(CHANNEL_LIVE_PILL) == null) {
+            val ch = NotificationChannel(
+                CHANNEL_LIVE_PILL,
+                "Android 16 Event-Day Live Command Pill",
+                NotificationManager.IMPORTANCE_DEFAULT,
+            ).apply {
+                description = "Promoted lock-screen & status-bar Event-Day Command Pill with 1-tap Next Block & PA Bell"
+                setSound(null, null)
+                enableVibration(false)
+                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+            }
+            nm.createNotificationChannel(ch)
+        }
+    }
+
+    /**
+     * Posts or cancels the Android 16 Promoted Ongoing ("Live Updates") Event-Day Command Pill
+     * (`POST_PROMOTED_NOTIFICATIONS` + `android.requestPromotedOngoing`) with lock-screen
+     * countdown chronometer and 1-tap `⏭ Next Block`, `🔔 PA Bell`, and `✕ End` actions.
+     */
+    fun syncEventDayLiveCommandPill(
+        context: Context,
+        state: com.chadgeist.frontieractivities.model.ActivitiesHubState,
+    ) {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val pill = state.liveCommandPill
+        if (!pill.isActive) {
+            nm.cancel(NOTIF_ID_LIVE_PILL)
+            return
+        }
+        if (!hasNotificationPermission(context)) return
+        ensurePromotedPillChannel(context)
+
+        val slots = V400CommandSuite.generateStationRotationGrid(state.rotationConfig)
+        val totalPeriods = slots.size.coerceAtLeast(1)
+        val curPeriod = state.rotationConfig.activePeriodNumber.coerceIn(1, totalPeriods)
+        val activeSlot = slots.firstOrNull { it.periodNumber == curPeriod }
+        val checkedUnits = state.derbyAndCheckIn.unitCheckIns.size
+        val hydEval = V1830CommandSuite.evaluateHeatIndexHydrationTier(
+            state.hydrationBellConfig.observedTempF,
+            state.hydrationBellConfig.observedHumidityPct,
+        )
+
+        val now = System.currentTimeMillis()
+        val baseStart = if (pill.startedEpochMs > 0L) pill.startedEpochMs else now
+        val endEpochMs = baseStart + pill.countdownMinutes.coerceAtLeast(1) * 60_000L
+        val headline = pill.headlineLabel.ifBlank { "Period $curPeriod/$totalPeriods Active" }
+        val subLine = buildString {
+            if (pill.subStatusLabel.isNotBlank()) {
+                append(pill.subStatusLabel)
+                append(" • ")
+            } else if (activeSlot != null) {
+                append("${activeSlot.startClock}–${activeSlot.endClock} • ")
+            }
+            append("$checkedUnits Units In • HI ${hydEval.heatIndexF}°F")
+            if (state.hqCommandRoom.isLive && state.hqCommandRoom.roomCode.isNotBlank()) {
+                append(" • ${state.hqCommandRoom.roomCode}")
+            }
+        }
+
+        val openPi = PendingIntent.getActivity(
+            context,
+            9250,
+            Intent(context, MainActivity::class.java).apply {
+                action = MainActivity.ACTION_EVENT_DAY
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val nextBlockPi = PendingIntent.getBroadcast(
+            context,
+            9251,
+            Intent(context, com.chadgeist.frontieractivities.service.LiveCommandActionReceiver::class.java).apply {
+                action = com.chadgeist.frontieractivities.service.LiveCommandActionReceiver.ACTION_LIVE_PILL_NEXT_PERIOD
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val ringBellPi = PendingIntent.getBroadcast(
+            context,
+            9252,
+            Intent(context, com.chadgeist.frontieractivities.service.LiveCommandActionReceiver::class.java).apply {
+                action = com.chadgeist.frontieractivities.service.LiveCommandActionReceiver.ACTION_LIVE_PILL_RING_BELL
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val dismissPi = PendingIntent.getBroadcast(
+            context,
+            9253,
+            Intent(context, com.chadgeist.frontieractivities.service.LiveCommandActionReceiver::class.java).apply {
+                action = com.chadgeist.frontieractivities.service.LiveCommandActionReceiver.ACTION_LIVE_PILL_DISMISS
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val promotedExtras = android.os.Bundle().apply {
+            putBoolean("android.requestPromotedOngoing", true)
+            putCharSequence("android.shortCriticalText", "P$curPeriod/$totalPeriods")
+        }
+
+        val notif = NotificationCompat.Builder(context, CHANNEL_LIVE_PILL)
+            .setSmallIcon(R.drawable.ic_qs_event_day)
+            .setContentTitle("⛺ $headline")
+            .setContentText(subLine)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(subLine))
+            .setWhen(if (endEpochMs > now) endEpochMs else now)
+            .setUsesChronometer(endEpochMs > now)
+            .setChronometerCountDown(true)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setContentIntent(openPi)
+            .addExtras(promotedExtras)
+            .addAction(0, "⏭ Next Block", nextBlockPi)
+            .addAction(0, "🔔 PA Bell", ringBellPi)
+            .addAction(0, "✕ End", dismissPi)
+            .build()
+
+        nm.notify(NOTIF_ID_LIVE_PILL, notif)
+    }
 }
 
 /**

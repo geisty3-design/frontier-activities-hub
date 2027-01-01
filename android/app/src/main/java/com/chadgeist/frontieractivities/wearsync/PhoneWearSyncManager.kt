@@ -482,6 +482,48 @@ object PhoneWearSyncManager {
             put("ncapReadyPct", ncapEval.pctReady)
         })
 
+        // Wave 5 (v19.0.0): Offline Trail Wayfinder, Multi-Device HQ Room & 25-Pt Dress Rehearsal
+        val mapCfg = state.offlineTrailMap
+        val activeWp = mapCfg.waypoints.firstOrNull { it.id == mapCfg.activeTargetWaypointId }
+            ?: mapCfg.waypoints.firstOrNull()
+        val wpBearing = activeWp?.let {
+            com.chadgeist.frontieractivities.util.V1900CommandSuite.computeGeodesicBearingAndDistance(
+                mapCfg.observerLat,
+                mapCfg.observerLon,
+                it.lat,
+                it.lon,
+                mapCfg.magneticDeclinationDeg,
+            )
+        }
+        val focusedForAudit = yearActs.firstOrNull() ?: state.activities.firstOrNull()
+        val dressEval = com.chadgeist.frontieractivities.util.V1900CommandSuite
+            .runDressRehearsalSimulator(state, focusedForAudit, today)
+        val checkedUnitsCount = maxOf(
+            dc.unitCheckIns.size,
+            gateUnits.count { it.participationStage == "CHECKED_IN" },
+        )
+        val checkedYouthSum = maxOf(
+            dc.unitCheckIns.sumOf { it.youthCount },
+            yearActs.sumOf { it.checkedInYouth },
+        )
+        root.put("v19Command", JSONObject().apply {
+            put("wayfinderTargetName", activeWp?.name.orEmpty())
+            put("wayfinderSummary", wpBearing?.summaryLabel.orEmpty())
+            put("wayfinderMagneticDeg", wpBearing?.magneticBearingDeg ?: 0)
+            put("wayfinderCardinal", wpBearing?.cardinalDirection.orEmpty())
+            put("wayfinderYards", wpBearing?.distanceYards ?: 0)
+            put("waypointCount", mapCfg.waypoints.size)
+            put("hqRoomCode", state.hqCommandRoom.roomCode)
+            put("hqRoomLive", state.hqCommandRoom.isLive)
+            put("hqPeerCount", state.hqCommandRoom.connectedPeerCount)
+            put("hqLatestPulse", state.hqCommandRoom.recentPulses.firstOrNull()?.summary.orEmpty())
+            put("dressRehearsalScorePct", dressEval.readinessScorePct)
+            put("dressRehearsalVerdict", dressEval.verdict)
+            put("checkedInUnitCount", checkedUnitsCount)
+            put("checkedInYouthTotal", checkedYouthSum)
+            put("livePillActive", state.liveCommandPill.isActive)
+        })
+
         return root.toString()
     }
 
@@ -617,7 +659,13 @@ object PhoneWearSyncManager {
                 if (slots.isEmpty()) return WatchCommandOutcome(state, stateChanged = false)
                 val nextP = (state.rotationConfig.activePeriodNumber % slots.size) + 1
                 val updatedCfg = state.rotationConfig.copy(activePeriodNumber = nextP)
-                val updated = state.copy(rotationConfig = updatedCfg)
+                val updatedPill = if (state.liveCommandPill.isActive) {
+                    state.liveCommandPill.copy(
+                        headlineLabel = "Period $nextP/${slots.size} Active",
+                        startedEpochMs = nowEpochMs,
+                    )
+                } else state.liveCommandPill
+                val updated = state.copy(rotationConfig = updatedCfg, liveCommandPill = updatedPill)
                 val nextSlot = slots.firstOrNull { it.periodNumber == nextP }
                 val pa = if (obj.optBoolean("speakPa", false)) {
                     V500CommandSuite.buildRotationBellPaAnnouncement(nextSlot)
@@ -627,6 +675,49 @@ object PhoneWearSyncManager {
                     stateChanged = true,
                     paAnnouncementToSpeak = pa,
                     summaryLabel = "Advanced to Period $nextP from Pixel Watch 4",
+                )
+            }
+
+            "CYCLE_WAYFINDER_TARGET" -> {
+                val wps = state.offlineTrailMap.waypoints
+                if (wps.isEmpty()) return WatchCommandOutcome(state, stateChanged = false)
+                val curIdx = wps.indexOfFirst { it.id == state.offlineTrailMap.activeTargetWaypointId }
+                val nextWp = wps[(curIdx + 1).mod(wps.size)]
+                val updated = state.copy(
+                    offlineTrailMap = state.offlineTrailMap.copy(activeTargetWaypointId = nextWp.id),
+                )
+                WatchCommandOutcome(
+                    updatedState = updated,
+                    stateChanged = true,
+                    summaryLabel = "Watch 4 Wayfinder → ${nextWp.name}",
+                )
+            }
+
+            "BROADCAST_HQ_WRIST_PULSE" -> {
+                val summary = obj.optString("summary", "Wrist HQ Check-In All Clear").trim()
+                val cfg = state.hqCommandRoom.let {
+                    if (it.roomCode.isBlank()) {
+                        it.copy(
+                            roomCode = com.chadgeist.frontieractivities.util.V1900CommandSuite.generateHqRoomCode(),
+                            roomPin = it.roomPin.ifBlank { com.chadgeist.frontieractivities.util.V1900CommandSuite.generateHqRoomPin() },
+                            isLive = true,
+                        )
+                    } else it.copy(isLive = true)
+                }
+                val pulse = com.chadgeist.frontieractivities.util.V1900CommandSuite.createHqPulse(
+                    config = cfg.copy(myDeviceLabel = "Pixel Watch 4"),
+                    pulseKind = obj.optString("pulseKind", "HEARTBEAT"),
+                    summary = summary,
+                    nowEpochMs = nowEpochMs,
+                )
+                val updated = com.chadgeist.frontieractivities.util.V1900CommandSuite.applyHqRoomPulseToState(
+                    state.copy(hqCommandRoom = cfg),
+                    pulse,
+                )
+                WatchCommandOutcome(
+                    updatedState = updated,
+                    stateChanged = true,
+                    summaryLabel = "HQ Room (${cfg.roomCode}): $summary",
                 )
             }
 

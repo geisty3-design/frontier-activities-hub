@@ -1,4 +1,4 @@
-const CACHE_NAME = 'frontier-activities-hub-v18.3.0';
+const CACHE_NAME = 'frontier-activities-hub-v19.0.0';
 const ASSETS = ['/', '/index.html', '/styles.css', '/app.js', '/v700.js', '/icon.svg', '/manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {
@@ -17,7 +17,7 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
-  if (url.origin !== self.location.origin) return;
+  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
   event.respondWith(
     fetch(event.request)
       .then((res) => {

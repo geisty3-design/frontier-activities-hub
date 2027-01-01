@@ -98,16 +98,39 @@ private val WatchRedNightColors = Colors(
 private val LocalWatchRedNight = compositionLocalOf { false }
 
 class WearMainActivity : ComponentActivity() {
+
+    companion object {
+        const val EXTRA_TILE_QUICK_ACTION = "tile_quick_action"
+    }
+
+    private var tileQuickActionState by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        tileQuickActionState = intent?.getStringExtra(EXTRA_TILE_QUICK_ACTION)
         setContent {
-            FrontierPixelWatch4App()
+            FrontierPixelWatch4App(
+                pendingTileQuickAction = tileQuickActionState,
+                onConsumeTileQuickAction = { tileQuickActionState = null },
+            )
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val act = intent.getStringExtra(EXTRA_TILE_QUICK_ACTION)
+        if (!act.isNullOrBlank()) {
+            tileQuickActionState = act
         }
     }
 }
 
 @Composable
-fun FrontierPixelWatch4App() {
+fun FrontierPixelWatch4App(
+    pendingTileQuickAction: String? = null,
+    onConsumeTileQuickAction: () -> Unit = {},
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val listState = rememberScalingLazyListState()
@@ -1174,6 +1197,145 @@ fun FrontierPixelWatch4App() {
                                 )
                             }
                         }
+                    }
+                }
+            }
+
+            // 0C. v19.0.0 Offline Trail Compass Wayfinder, Multi-Device HQ Room & 25-Pt Preflight Card
+            item {
+                val v19 = snapshot.v19Command
+                LaunchedEffect(pendingTileQuickAction) {
+                    val act = pendingTileQuickAction ?: return@LaunchedEffect
+                    onConsumeTileQuickAction()
+                    WatchHaptics.twoMinuteWarning(context)
+                    when (act) {
+                        "NEXT_PERIOD" -> {
+                            val totalP = snapshot.rotation.totalPeriods.coerceAtLeast(1)
+                            val nextP = (snapshot.rotation.activePeriodNumber % totalP) + 1
+                            snapshot = WatchStoreAndSync.saveSnapshotObject(
+                                context,
+                                snapshot.copy(rotation = snapshot.rotation.copy(activePeriodNumber = nextP)),
+                            )
+                            resetRotationClock(snapshot.rotation.blockMinutes * 60)
+                            toggleRotationClock()
+                            WatchStoreAndSync.sendCommandToPhone(
+                                context,
+                                JSONObject().put("action", "ADVANCE_ROTATION_PERIOD").put("speakPa", true),
+                            )
+                            wristToast = "⏭ Period $nextP/$totalP Active"
+                        }
+                        "RING_BELL" -> {
+                            WatchStoreAndSync.sendCommandToPhone(
+                                context,
+                                JSONObject().put("action", "SPEAK_PA").put("paKind", "ROTATION_BELL"),
+                            )
+                            wristToast = "🔔 Rotation Bell Sounded"
+                        }
+                    }
+                }
+
+                WatchDeckCard(
+                    eyebrow = if (v19.hqRoomLive && v19.hqRoomCode.isNotBlank()) {
+                        "📡 ${v19.hqRoomCode} (${v19.hqPeerCount}P) & WAYFINDER"
+                    } else {
+                        "🧭 TRAIL WAYFINDER & PREFLIGHT"
+                    },
+                    accent = WatchEmerald,
+                ) {
+                    if (v19.wayfinderTargetName.isNotBlank()) {
+                        Text(
+                            text = "🎯 ${v19.wayfinderTargetName}",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = WatchAmber,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text(
+                            text = "${v19.wayfinderMagneticDeg}°M ${v19.wayfinderCardinal} • ${v19.wayfinderYards} yd",
+                            fontSize = 12.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            color = WatchEmerald,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    } else {
+                        Text(
+                            text = "Plot GeoJSON/GPX pins on Pixel for 11.5°W wrist compass bearings",
+                            fontSize = 10.sp,
+                            color = WatchTextMuted,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+
+                    Text(
+                        text = buildString {
+                            append("🛫 Preflight ${v19.dressRehearsalScorePct}% (${v19.dressRehearsalVerdict})")
+                            if (v19.checkedInUnitCount > 0) {
+                                append(" • ${v19.checkedInUnitCount}U/${v19.checkedInYouthTotal}Y")
+                            }
+                        },
+                        fontSize = 9.5.sp,
+                        color = WatchTextMuted,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    if (v19.hqLatestPulse.isNotBlank()) {
+                        Text(
+                            text = "📡 ${v19.hqLatestPulse}",
+                            fontSize = 9.5.sp,
+                            color = WatchAmber,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        CompactChip(
+                            onClick = {
+                                WatchHaptics.tick(context)
+                                scope.launch {
+                                    val sent = WatchStoreAndSync.sendCommandToPhone(
+                                        context,
+                                        JSONObject().put("action", "CYCLE_WAYFINDER_TARGET"),
+                                    )
+                                    wristToast = if (sent) "🧭 Cycling Wayfinder Pin..." else "Connect Pixel to cycle pin"
+                                }
+                            },
+                            label = { Text("↻ Pin", fontSize = 10.sp) },
+                            colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                            modifier = Modifier.weight(1f),
+                        )
+                        CompactChip(
+                            onClick = {
+                                WatchHaptics.twoMinuteWarning(context)
+                                scope.launch {
+                                    val sent = WatchStoreAndSync.sendCommandToPhone(
+                                        context,
+                                        JSONObject()
+                                            .put("action", "BROADCAST_HQ_WRIST_PULSE")
+                                            .put("pulseKind", "HEARTBEAT")
+                                            .put("summary", "Chair Wrist Check: Period ${snapshot.rotation.activePeriodNumber} All Clear"),
+                                    )
+                                    wristToast = if (sent) "📡 HQ Pulse Sent ✓" else "Connect Pixel for HQ Room"
+                                }
+                            },
+                            label = { Text("📡 HQ Pulse", fontSize = 10.sp) },
+                            colors = ChipDefaults.primaryChipColors(backgroundColor = WatchEmerald, contentColor = Color.Black),
+                            modifier = Modifier.weight(1.15f),
+                        )
                     }
                 }
             }

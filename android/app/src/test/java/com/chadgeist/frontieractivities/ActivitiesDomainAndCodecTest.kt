@@ -2521,6 +2521,179 @@ class ActivitiesDomainAndCodecTest {
         assertEquals(18, dec.campSupplyRations.first().consumedByDay["MON"])
         assertEquals(10, dec.ncapReadiness.checkedStandardIds.size)
     }
+
+    @Test
+    fun v1900Wave5MajorUpgradeAiCoPilotHqRoomOfflineTrailMapsOcrAndDressRehearsalRoundTrip() {
+        val today = LocalDate.of(2027, 1, 15)
+        val clean = ActivitiesSeedAndCodec.createCleanBaselineState()
+        assertTrue(clean.aiCoPilotDrafts.isEmpty())
+        assertTrue(clean.offlineTrailMap.waypoints.isEmpty())
+        assertFalse(clean.hqCommandRoom.isLive)
+        assertFalse(clean.liveCommandPill.isActive)
+
+        // 1. Zero-PII AI Scrubber & Chair Co-Pilot + 100-Pt Rubric Generator
+        val scrubbed = V1900CommandSuite.scrubTextForZeroPiiAi(
+            "Contact parent@example.com or 610-555-1234 at 142 Oak Street for station notes",
+        )
+        assertFalse(scrubbed.contains("parent@example.com"))
+        assertFalse(scrubbed.contains("610-555-1234"))
+        assertTrue(scrubbed.contains("[REDACTED-EMAIL]"))
+        assertTrue(scrubbed.contains("[REDACTED-PHONE]"))
+
+        val act = DistrictActivity(
+            id = "act-klondike-v19",
+            title = "Frontier Winter Klondike",
+            track = ActivityTrack.SCOUTS_BSA,
+            categoryKey = "KLONDIKE",
+            cycleYear = 2027,
+            seasonLabel = "Winter",
+            targetDate = "2027-02-13",
+            dateLockStatus = DateLockStatus.COUNCIL_LOCKED,
+            venue = "Hawk Mountain Scout Reservation (HMSR)",
+            feePerYouth = 16.0,
+            fixedCostEstimate = 300.0,
+            perScoutVariableCost = 6.0,
+            expectedYouthForBudget = 60,
+            promoStage = PromoStage.ANNOUNCED_AT_RT,
+            safePreflightChecks = listOf("safe-supervision", "safe-assessment", "safe-equipment", "permit-coi", "permit-emt", "permit-radio"),
+            runOfShow = listOf(
+                RunOfShowBlock("r1", "8:00 AM", "Gate Open", "Gate"),
+                RunOfShowBlock("r2", "9:00 AM", "Flags", "Chair"),
+                RunOfShowBlock("r3", "9:30 AM", "Town Rotations", "Judges"),
+            ),
+        )
+        val rubricComp = V1900CommandSuite.buildCoPilotRubricCompetition(act, "Yukon Ice Rescue")
+        assertEquals(100, rubricComp.maxPossiblePoints)
+        val aiDraft = V1900CommandSuite.generateChairCoPilotDraft(
+            state = clean,
+            activity = act,
+            mode = AiCoPilotMode.STATION_RUBRIC,
+            customFocus = "Yukon Ice Rescue",
+            today = today,
+        )
+        assertTrue(aiDraft.outputMarkdown.contains("100 Points Total"))
+
+        // 2. Real-Time Multi-Device HQ Command Room Conflict-Free Pulse Merge
+        val roomCfg = HqCommandRoomConfig(
+            roomCode = "HQ-TEST19",
+            roomPin = "1927",
+            isLive = true,
+            myRole = HqRoomRole.GATE_CHECKIN,
+            myDeviceLabel = "Gate Canopy Tablet",
+        )
+        var working = clean.copy(
+            activities = listOf(act),
+            aiCoPilotDrafts = listOf(aiDraft),
+            customCompetitions = listOf(rubricComp),
+            hqCommandRoom = roomCfg,
+            liveCommandPill = LiveCommandPillConfig(
+                isActive = true,
+                headlineLabel = "Period 1/6 Active",
+                countdownMinutes = 25,
+                startedEpochMs = 1_700_000_000_000L,
+            ),
+        )
+        val gatePulse = V1900CommandSuite.createHqPulse(
+            config = roomCfg,
+            pulseKind = "GATE_UNIT_CHECKIN",
+            summary = "Troop 515 Checked In (14 Youth / 3 Adults)",
+            payload = org.json.JSONObject().put("unitLabel", "Troop 515").put("youthCount", 14).put("adultCount", 3),
+            nowEpochMs = 1_700_000_010_000L,
+        )
+        working = V1900CommandSuite.applyHqRoomPulseToState(working, gatePulse)
+        assertEquals(1, working.derbyAndCheckIn.unitCheckIns.size)
+        assertEquals(14, working.activities.first().checkedInYouth)
+
+        val pitPulse = V1900CommandSuite.createHqPulse(
+            config = roomCfg.copy(myRole = HqRoomRole.DERBY_SCALE_5OZ),
+            pulseKind = "PIT_REPAIR_QUEUE",
+            summary = "Car #208 -> Pit Repair (5.14 oz)",
+            payload = org.json.JSONObject().put("carNumber", "208").put("unitLabel", "Pack 412").put("weightOz", 5.14),
+            nowEpochMs = 1_700_000_020_000L,
+        )
+        working = V1900CommandSuite.applyHqRoomPulseToState(working, pitPulse)
+        assertEquals(1, working.derbyPitQueue.size)
+        assertEquals("208", working.derbyPitQueue.first().carNumber)
+
+        // 3. Offline GeoJSON / GPX Camp & Trail Map + 11.5°W Magnetic Compass Bearing
+        val hmsrPack = V1900CommandSuite.buildHmsrPresetTrailPack()
+        assertEquals(7, hmsrPack.waypoints.size)
+        assertEquals(1, hmsrPack.trails.size)
+        val geoJsonStr = V1900CommandSuite.exportTrailMapToGeoJson(hmsrPack)
+        val reParsedGeo = V1900CommandSuite.parseGeoJsonTrailMap(geoJsonStr)
+        assertEquals(7, reParsedGeo.waypoints.size)
+        assertEquals(1, reParsedGeo.trails.size)
+        val gpxStr = V1900CommandSuite.exportTrailMapToGpx(hmsrPack)
+        val reParsedGpx = V1900CommandSuite.parseGpxTrailMap(gpxStr)
+        assertEquals(7, reParsedGpx.waypoints.size)
+        assertEquals(1, reParsedGpx.trails.size)
+
+        val brg = V1900CommandSuite.computeGeodesicBearingAndDistance(
+            40.6350, -76.0280, 40.6386, -76.0315, -11.5,
+        )
+        assertTrue(brg.distanceYards in 450..620)
+        assertTrue(brg.magneticBearingDeg in 0..359)
+        working = working.copy(offlineTrailMap = hmsrPack)
+
+        // 4. Smart Document & Vendor Invoice OCR Table Importer
+        val invoiceSample = """
+            Crown Trophy Reading PA
+            Invoice Date: 2027-01-20
+            150 x Embroidered Klondike Patches 285.00
+            3 x Patrol Champion Ribbons 45.00
+            Total 330.00
+            - Submit final patch count to Victoria ext. 1210
+            - Confirm camp gate key with Cole ext. 1218
+        """.trimIndent()
+        val parsedDoc = V1900CommandSuite.parseSmartDocumentOcrTable(invoiceSample, today)
+        assertEquals(2, parsedDoc.lineItems.size)
+        assertEquals(330.0, parsedDoc.detectedTotal, 0.01)
+        assertEquals("2027-01-20", parsedDoc.invoiceDate)
+        assertEquals(2, parsedDoc.extractedChecklistTasks.size)
+        val (afterImport, _) = V1900CommandSuite.importSmartDocIntoState(working, parsedDoc, act.id)
+        working = afterImport
+        assertEquals(2, working.expenseLedger.size)
+        assertEquals(2, working.activities.first().checklist.size)
+
+        // 5. 48-Hour 25-Point Dress Rehearsal Simulator
+        val teamReady = listOf(
+            SupportTeamMember("tm1", "Chad Geist", ActivityTrack.SCOUTS_BSA, act.id, "Chair", stage = TeamMemberStage.APPOINTED, yptExpirationDate = "2028-05-01"),
+            SupportTeamMember("tm2", "Sarah EMT", ActivityTrack.SCOUTS_BSA, act.id, "Event EMT", stage = TeamMemberStage.CONFIRMED, credentialTags = listOf("EMT"), yptExpirationDate = "2028-05-01"),
+        )
+        working = working.copy(
+            teamMembers = teamReady,
+            gearTotes = listOf(EventGearTote("t1", "HQ Tote", "HQ", GearToteStatus.STAGED)),
+        )
+        val rehearsal = V1900CommandSuite.runDressRehearsalSimulator(working, working.activities.first(), today)
+        assertEquals(25, rehearsal.totalChecks)
+        assertEquals(0, rehearsal.holdCount)
+        assertEquals("GO", rehearsal.verdict)
+
+        // 6. Pixel Watch 4 v19Command Snapshot & Wrist Wayfinder / HQ Pulse Commands + Codec Round-Trip
+        val watchJson = com.chadgeist.frontieractivities.wearsync.PhoneWearSyncManager.buildWatchSnapshotJson(working, today)
+        val watchObj = org.json.JSONObject(watchJson)
+        val v19Watch = watchObj.getJSONObject("v19Command")
+        assertEquals("HQ-TEST19", v19Watch.getString("hqRoomCode"))
+        assertTrue(v19Watch.getInt("wayfinderYards") > 0)
+        assertEquals("GO", v19Watch.getString("dressRehearsalVerdict"))
+
+        val cycledOut = com.chadgeist.frontieractivities.wearsync.PhoneWearSyncManager.applyWatchCommandToState(
+            working,
+            """{"action":"CYCLE_WAYFINDER_TARGET"}""",
+        )
+        assertTrue(cycledOut.stateChanged)
+        assertNotEquals(
+            working.offlineTrailMap.activeTargetWaypointId,
+            cycledOut.updatedState.offlineTrailMap.activeTargetWaypointId,
+        )
+
+        val encoded = ActivitiesSeedAndCodec.encodeToJson(cycledOut.updatedState)
+        val decoded = ActivitiesSeedAndCodec.decodeFromJson(encoded)
+        assertEquals(1, decoded.aiCoPilotDrafts.size)
+        assertEquals("HQ-TEST19", decoded.hqCommandRoom.roomCode)
+        assertEquals(7, decoded.offlineTrailMap.waypoints.size)
+        assertTrue(decoded.liveCommandPill.isActive)
+    }
 }
 
 

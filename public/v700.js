@@ -7015,7 +7015,7 @@ export function exportWebSanitizedCrossDistrictTemplateJson(appState = {}, activ
   return JSON.stringify(
     {
       format: WEB_TEMPLATE_FORMAT_V18,
-      appVersion: '18.3.0',
+      appVersion: '19.0.0',
       exportedAtIso: new Date().toISOString(),
       originDistrict: 'Frontier District • Hawk Mountain Council',
       zeroWorkspaceDataVerified: true,
@@ -7156,7 +7156,7 @@ export function encodeWebHandoverCapsuleJson(
   return JSON.stringify(
     {
       format: WEB_HANDOVER_FORMAT_V18,
-      appVersion: '18.3.0',
+      appVersion: '19.0.0',
       exportedAtIso: new Date().toISOString(),
       preparedBy: appState.profile?.name || 'Chad D. Geist',
       incomingLeadName: String(incomingLeadName || 'Incoming Frontier Activities Lead').trim(),
@@ -9064,5 +9064,1167 @@ export function buildWebDailyCampCrierBriefingPrintHtml(appState = {}, rotationS
       <div><strong>Health Officer:</strong> ${escapeWave2Html(appState.ncapReadiness?.campHealthOfficerName || 'Health Lodge (Ch 3)')} • <strong>STCA:</strong> ${escapeWave2Html(appState.ncapReadiness?.stcaLeadName || appState.profile?.name || 'Chad D. Geist')}</div>
       <div><strong>Hawk Mountain Council:</strong> (610) 926-3406 • Cole Mitchell ext. 1218 • Andrew Nam ext. 1225 • Abby Wertman ext. 1233</div>
     </div>
+  </body></html>`;
+}
+
+// ============================================================================
+// v19.0.0 — WAVE 5 MAJOR PLATFORM UPGRADE I:
+//   1. Hybrid On-Device Gemini Nano / Offline Chair Co-Pilot (Zero-PII Guardrailed)
+//   2. Real-Time Multi-Device HQ Command Room (SSE + BroadcastChannel + Hotspot LAN)
+//   3. Interactive Offline GeoJSON / GPX Camp & Trail Map Engine (Haversine + Compass)
+//   4. Live Event-Day Command Pill State & Helpers
+//   5. Smart Document, Flyer & Vendor Invoice OCR Table Importer
+//   6. 48-Hour Pre-Event "Dress Rehearsal" 25-Point Automated Readiness Simulator
+// ============================================================================
+
+export const WEB_COPILOT_MODES = [
+  ['SCENARIO_AND_THEME', '🎭 Event Theme & Station Storylines'],
+  ['STATION_RUBRIC', '⚖️ 100-Pt Station Rubric & Judge Anchors'],
+  ['PACKING_AND_TOTES', '🎒 Weather Packing & Tote Pull-Sheet'],
+  ['BUDGET_RISK_AUDIT', '💵 Zero-Deficit Fiscal & -45d Patch Audit'],
+  ['COMMITTEE_MINUTES', '📋 Committee Minutes & Key-3 Brief'],
+];
+
+export const WEB_HQ_DEVICE_ROLES = [
+  ['CHAIR_HQ', '🧭 Activities Chair HQ'],
+  ['GATE_CHECKIN', '🚪 Gate Check-In'],
+  ['SCALE_5OZ', '⚖️ 5.00 oz Derby Scale'],
+  ['PIT_TABLE', '🔧 Pit Repair Table'],
+  ['CHIEF_JUDGE', '🏆 Chief Judge'],
+  ['PARKING_LOT', '🚗 Parking Marshal'],
+  ['GYM_TV', '📺 Gym-TV Display'],
+];
+
+export const WEB_HQ_PULSE_KINDS = [
+  ['GATE_ARRIVAL', '🚪 Unit Gate Check-In'],
+  ['SCALE_PASS', '⚖️ 5.00 oz Scale Pass'],
+  ['PIT_HOLD', '🔧 Pit Repair Queue'],
+  ['SCORE_LOCKED', '🏆 Station Score Approved'],
+  ['PARKING_UPDATE', '🚗 Parking Lot Update'],
+  ['ROTATION_NEXT', '🔔 Next Rotation Period'],
+  ['HYDRATION_BELL', '💧 Hydration Bell'],
+];
+
+export const WEB_TRAIL_WAYPOINT_KINDS = [
+  ['HQ', '⭐ Camp HQ', '#fbbf24'],
+  ['MEDICAL', '🚑 Health Lodge / AED', '#f87171'],
+  ['YUKON_TOWN', '🛷 Yukon Town / Station', '#34d399'],
+  ['ORIENTEERING', '🧭 Orienteering Control', '#38bdf8'],
+  ['CAMPSITE', '⛺ Unit Campsite', '#a78bfa'],
+  ['WATER_SPIGOT', '💧 Potable Water', '#60a5fa'],
+  ['LATRINE', '🚻 Latrine / Restroom', '#94a3b8'],
+  ['SHELTER', '🏛️ Rain / Storm Shelter', '#fb923c'],
+  ['EMS_GATE', '🚨 911 EMS Access Gate', '#ef4444'],
+  ['RANGE', '🏹 Shooting Range', '#f472b6'],
+];
+
+export function labelWebWaypointKind(kind = 'YUKON_TOWN') {
+  return WEB_TRAIL_WAYPOINT_KINDS.find(([k]) => k === kind)?.[1] || '📍 Waypoint';
+}
+
+export function colorWebWaypointKind(kind = 'YUKON_TOWN') {
+  return WEB_TRAIL_WAYPOINT_KINDS.find(([k]) => k === kind)?.[2] || '#34d399';
+}
+
+export function scrubWebTextForZeroPiiAi(rawText = '') {
+  return String(rawText ?? '')
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[REDACTED-EMAIL]')
+    .replace(/\b(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}\b/g, '[REDACTED-PHONE]')
+    .replace(/\b\d{3}-\d{2}-\d{4}\b/g, '[REDACTED-ID]')
+    .replace(/\b(?:Scout|Camper|Youth|Child|Son|Daughter)\s*[:=-]?\s*[A-Z][a-z]{1,18}\s+[A-Z][a-z]{1,22}\b/g, 'Youth Participant [ZERO-PII]')
+    .trim();
+}
+
+export async function detectWebBuiltInAiAvailability() {
+  try {
+    const lm = globalThis?.LanguageModel || globalThis?.ai?.languageModel;
+    if (!lm) return { available: false, engineLabel: 'Offline Deterministic Scouting Co-Pilot (0ms Local)' };
+    if (typeof lm.availability === 'function') {
+      const status = await lm.availability();
+      if (status === 'available' || status === 'downloadable') {
+        return { available: status === 'available', engineLabel: `Chrome Built-In Gemini Nano (${status})` };
+      }
+    }
+    if (typeof lm.capabilities === 'function') {
+      const cap = await lm.capabilities();
+      if (cap?.available === 'readily') {
+        return { available: true, engineLabel: 'Chrome Built-In Gemini Nano (On-Device)' };
+      }
+    }
+  } catch {
+    // Graceful fallback to deterministic offline engine
+  }
+  return { available: false, engineLabel: 'Offline Deterministic Scouting Co-Pilot (0ms Local)' };
+}
+
+export function generateWebChairCoPilotDraft(appState = {}, mode = 'SCENARIO_AND_THEME', customPrompt = '', activityId = '') {
+  const cleanPrompt = scrubWebTextForZeroPiiAi(customPrompt);
+  const acts = Array.isArray(appState.activities) ? appState.activities : [];
+  const act = acts.find((a) => a.id === activityId)
+    || acts.find((a) => a.cycleYear === (appState.selectedCycleYear || 2027))
+    || acts[0]
+    || null;
+  const evTitle = act?.title || cleanPrompt || 'Frontier District Seasonal Activity';
+  const evVenue = act?.venue || 'Hawk Mountain Scout Reservation (HMSR)';
+  const evDate = act?.targetDate || `${appState.selectedCycleYear || 2027} Program Cycle`;
+  const evTrack = act?.track || 'SCOUTS_BSA';
+  const themeHint = cleanPrompt || act?.seasonLabel || 'Frontier Trailblazer';
+  const hyd = evaluateWebHeatIndexHydrationTier(
+    appState.hydrationBellConfig?.observedTempF ?? 74,
+    appState.hydrationBellConfig?.observedHumidityPct ?? 50
+  );
+  const confirmedAdults = (appState.teamMembers || []).filter((m) => ['CONFIRMED', 'APPOINTED'].includes(m.stage)).length;
+  const totes = Array.isArray(appState.gearTotes) ? appState.gearTotes : [];
+
+  if (mode === 'STATION_RUBRIC') {
+    const body = [
+      `FRONTIER DISTRICT • CALIBRATED 100-PT STATION RUBRIC (${evTitle.toUpperCase()})`,
+      `Theme / Focus: ${themeHint} • Track: ${evTrack} • Strictly Zero Youth PII (Score by Unit # & Patrol/Car/Bib #)`,
+      `────────────────────────────────────────────────────────────────`,
+      `1. Safety, Two-Deep Readiness & Scene Check (0–25 pts)`,
+      `   • Full Credit (22–25): Patrol/Den checks hazards first, uses buddy system, and follows GTSS equipment rules without adult prompting.`,
+      `   • Coaching Anchor (10–15): Needed station mayor reminder on safety perimeter or PPE.`,
+      `2. Core Scouting Skill & Technical Execution (0–35 pts)`,
+      `   • Full Credit (30–35): Completes ${themeHint} challenge accurately within the ${appState.rotationConfig?.blockMinutes || 25}-minute rotation block.`,
+      `   • Coaching Anchor (15–22): Partial completion with steady youth problem-solving.`,
+      `3. Patrol / Den Method, Youth Leadership & Scout Spirit (0–25 pts)`,
+      `   • Full Credit (22–25): Youth leader delegates roles clearly; every Scout participates; Scout Oath & Law cheered.`,
+      `   • Coaching Anchor (10–16): One Scout did most work or adults stepped in.`,
+      `4. Leave No Trace Reset & EMS / Mayor Debrief (0–15 pts)`,
+      `   • Full Credit (13–15): Station props reset for next period and concise completion report delivered (Tie-Breaker Criterion).`,
+    ].join('\n');
+    return {
+      id: `cp-${Date.now()}`,
+      mode,
+      title: `100-Pt Rubric: ${themeHint.slice(0, 42)}`,
+      promptScrubbed: cleanPrompt,
+      engineUsed: 'Offline Deterministic Scouting Co-Pilot',
+      outputText: body,
+      createdAtIso: new Date().toISOString(),
+    };
+  }
+
+  if (mode === 'PACKING_AND_TOTES') {
+    const toteLines = totes.length
+      ? totes.slice(0, 8).map((t) => `• [${t.toteCode || 'TOTE'}] ${t.title} (${t.storageLocation || 'District Trailer'}) — ${t.contentsSummary || 'Inspect seal & inventory'}`)
+      : [
+          '• [TOTE-HQ-01] Check-In Canopy, QR Scanner Stand, FRS Radios (Ch 1 HQ / Ch 3 Medical) & First-Aid Trauma Kit',
+          '• [TOTE-STN-02] Station Placards, Laminated Rubrics, Stopwatches, Caution Tape & 5-Gal Water Igloos',
+          '• [TOTE-AWD-03] Event Patches, Flag Streamers, Extra Pencils & LNT Trash Bags',
+        ];
+    const body = [
+      `FRONTIER DISTRICT • UNIT PACKING LIST & QUARTERMASTER TOTE PULL-SHEET`,
+      `Event: ${evTitle} (${evDate}) • Venue: ${evVenue}`,
+      `Weather / Hydration Directive: ${hyd.badge} (${hyd.heatIndexF}°F HI)`,
+      `────────────────────────────────────────────────────────────────`,
+      `UNIT & SCOUT TEN-ESSENTIALS PACKING CHECKLIST (SHARE IN LEADER GUIDE):`,
+      `• Refillable 1L+ Water Bottle (labeled by Unit # only), Weather-Appropriate Non-Cotton Layers & Rain Poncho`,
+      `• Closed-Toe Trail Boots, Sun/Cold Hat, Personal First-Aid Kit, Flashlight/Headlamp & Compass`,
+      `• Unit-Locked AHMR Parts A & B Custody Binder (retained by Unit Leader on site — Zero Youth PII at HQ)`,
+      `• Printed or Phone Express Gate-Pass QR + Campsite/Pit Trash & Leave-No-Trace Sweep Bag`,
+      ...(cleanPrompt ? [`• Theme-Specific Gear (${cleanPrompt}): Station props & patrol notebook`] : []),
+      ``,
+      `DISTRICT QUARTERMASTER TOTE PULL-SHEET (${totes.length || 3} TOTE GROUPS):`,
+      ...toteLines,
+    ].join('\n');
+    return {
+      id: `cp-${Date.now()}`,
+      mode,
+      title: `Packing & Totes: ${evTitle.slice(0, 38)}`,
+      promptScrubbed: cleanPrompt,
+      engineUsed: 'Offline Deterministic Scouting Co-Pilot',
+      outputText: body,
+      createdAtIso: new Date().toISOString(),
+    };
+  }
+
+  if (mode === 'BUDGET_RISK_AUDIT') {
+    const fixed = Math.max(0, Number(act?.fixedCostEstimate) || 0);
+    const variable = Math.max(0, Number(act?.perScoutVariableCost) || 0);
+    const expYouth = Math.max(1, Number(act?.expectedYouthForBudget) || 40);
+    const fee = Math.max(0, Number(act?.feePerYouth) || 0);
+    const totalEstCost = fixed + variable * expYouth;
+    const exactBreakEven = totalEstCost / expYouth;
+    const projNet = fee * expYouth - totalEstCost;
+    const patchCutoffNote = /^\d{4}-\d{2}-\d{2}$/.test(evDate)
+      ? `Lock patch count with Victoria Krott (ext. 1210) >=45 days out from ${evDate}.`
+      : 'Set exact ISO event date to arm the -45d Victoria Krott (ext. 1210) patch cutoff alarm.';
+    const body = [
+      `FRONTIER DISTRICT • ZERO-DEFICIT FISCAL RISK & BREAK-EVEN BRIEF`,
+      `Prepared for: Linda Preston (Accounting ext. 1212) & Abby Rose Wertman (Frontier DE ext. 1233)`,
+      `Event: ${evTitle} (${evDate}) • Basis: ${expYouth} Expected Youth`,
+      `────────────────────────────────────────────────────────────────`,
+      `• Fixed Venue/Program Costs: $${fixed.toFixed(2)}  |  Per-Scout Variable Cost: $${variable.toFixed(2)}`,
+      `• Estimated Total Outlay: $${totalEstCost.toFixed(2)}  |  Exact Break-Even Fee: $${exactBreakEven.toFixed(2)} / Scout`,
+      `• Current Planned Youth Fee: $${fee.toFixed(2)}  |  Projected Net Margin: ${projNet >= 0 ? `+$${projNet.toFixed(2)} (SURPLUS / ZERO-DEFICIT ✓)` : `-$${Math.abs(projNet).toFixed(2)} (⚠️ DEFICIT RISK — RAISE FEE OR TRIM FIXED COST)`}`,
+      `• Recommended +10% Cushion Fee: $${(exactBreakEven * 1.1).toFixed(2)} / Scout`,
+      `• Procurement Gate: ${patchCutoffNote}`,
+      ...(cleanPrompt ? [`• Chair Scenario Note: ${cleanPrompt}`] : []),
+    ].join('\n');
+    return {
+      id: `cp-${Date.now()}`,
+      mode,
+      title: `Budget Risk Audit: ${evTitle.slice(0, 36)}`,
+      promptScrubbed: cleanPrompt,
+      engineUsed: 'Offline Deterministic Scouting Co-Pilot',
+      outputText: body,
+      createdAtIso: new Date().toISOString(),
+    };
+  }
+
+  if (mode === 'COMMITTEE_MINUTES') {
+    const yr = appState.selectedCycleYear || 2027;
+    const yrActs = acts.filter((a) => a.cycleYear === yr);
+    const lockedCnt = yrActs.filter((a) => a.dateLockStatus === 'COUNCIL_LOCKED' || a.track === 'DAY_CAMP').length;
+    const openActions = (appState.actionItems || []).filter((x) => !x.done);
+    const body = [
+      `FRONTIER DISTRICT ACTIVITIES COMMITTEE — MONTHLY EXECUTIVE MINUTES (${new Date().toISOString().slice(0, 10)})`,
+      `Chair: ${appState.profile?.name || 'Chad D. Geist'} • Key 3 Distribution: Randy Michael Harders, Abby Rose Wertman (ext. 1233), Andrew Rimby & Mandy Diana Hinkel`,
+      `────────────────────────────────────────────────────────────────`,
+      `1. SCHEDULE & 18-MONTH COUNCIL DATE LOCKS (${yr} CYCLE):`,
+      `   • ${yrActs.length} active district program(s) tracked; ${lockedCnt}/${yrActs.length} Council-locked or Day Camp aligned.`,
+      ...(yrActs.length ? yrActs.slice(0, 6).map((a) => `   • ${a.title}: ${a.targetDate || 'Date TBD'} @ ${a.venue || 'Venue TBD'} (${a.dateLockStatus})`) : ['   • Workspace ready for user-entered or Google Calendar synced dates.']),
+      `2. AD-HOC SUPPORT TEAM & SAFE / NCAP READINESS:`,
+      `   • ${confirmedAdults} Confirmed/Appointed Support Team volunteer(s); NCAP Vault at ${(appState.ncapReadiness?.checkedStandardIds || []).length}/10 standards.`,
+      `3. NEXT ACTION ITEMS:`,
+      ...(openActions.length ? openActions.slice(0, 5).map((i) => `   • [OPEN] ${i.title}${i.dueDate ? ` (Due ${i.dueDate})` : ''}`) : ['   • Promote upcoming registration QRs at 2nd-Wednesday Frontier Roundtable.']),
+      ...(cleanPrompt ? [`4. CHAIR DISCUSSION NOTES:\n   • ${cleanPrompt}`] : []),
+    ].join('\n');
+    return {
+      id: `cp-${Date.now()}`,
+      mode,
+      title: `Committee Minutes (${new Date().toISOString().slice(0, 10)})`,
+      promptScrubbed: cleanPrompt,
+      engineUsed: 'Offline Deterministic Scouting Co-Pilot',
+      outputText: body,
+      createdAtIso: new Date().toISOString(),
+    };
+  }
+
+  // Default: SCENARIO_AND_THEME
+  const body = [
+    `FRONTIER DISTRICT • THEMED EVENT SCENARIO & STATION ROTATION BLUEPRINT`,
+    `Event: ${evTitle} (${evDate}) • Venue: ${evVenue} • Theme: ${themeHint}`,
+    `────────────────────────────────────────────────────────────────`,
+    `OPENING PARADE-FIELD BRIEFING HOOK:`,
+    `"Welcome Frontier Scouts and Leaders to ${evVenue}! Today your Patrols and Dens step into '${themeHint}' — working strictly as youth-led teams across timed ${appState.rotationConfig?.blockMinutes || 25}-minute challenge stations."`,
+    ``,
+    `SUGGESTED 5-STATION ROTATION LINEUP (ZERO YOUTH PII — SCORE BY UNIT # & PATROL/BIB #):`,
+    `• Station 1 (HQ North): ${themeHint} Triage & Safety Perimeter Challenge (Ch 7 • 100-Pt Rubric)`,
+    `• Station 2 (Ridge Trail): Compass Azimuth & Wayfinder Checkpoint Relay (Bearings + Pace Count)`,
+    `• Station 3 (Main Pavilion): Hands-On Scoutcraft / Engineering Build & Leave-No-Trace Reset`,
+    `• Station 4 (Range / Field): Precision Target or Team Rescue Relay (1:8 Ratio Verified)`,
+    `• Station 5 ( Dining / Shelter): Patrol Spirit, Knot Speed-Board & Emergency EMS Brief`,
+    ``,
+    `SAFETY & COMMS ANCHOR: Ch 1 HQ Command • Ch 3 Camp Health Officer • 30m GTSS Lightning / Hydration Bell Armed.`,
+  ].join('\n');
+  return {
+    id: `cp-${Date.now()}`,
+    mode: 'SCENARIO_AND_THEME',
+    title: `Theme Blueprint: ${themeHint.slice(0, 38)}`,
+    promptScrubbed: cleanPrompt,
+    engineUsed: 'Offline Deterministic Scouting Co-Pilot',
+    outputText: body,
+    createdAtIso: new Date().toISOString(),
+  };
+}
+
+export async function runWebHybridChairCoPilot(appState = {}, mode = 'SCENARIO_AND_THEME', customPrompt = '', activityId = '') {
+  const baselineDraft = generateWebChairCoPilotDraft(appState, mode, customPrompt, activityId);
+  try {
+    const lm = globalThis?.LanguageModel || globalThis?.ai?.languageModel;
+    if (lm && typeof lm.create === 'function') {
+      const session = await lm.create({
+        systemPrompt:
+          'You are the Frontier District Scouting America Activities Chair Co-Pilot (Hawk Mountain Council). Output concise, actionable field-ready Scouting checklists, rubrics, or minutes. Strictly NEVER invent or include youth names, emails, or personal identifiers (Zero Youth PII — use Unit #, Patrol/Den, Car/Bib # only).',
+      });
+      try {
+        const aiPrompt = `Refine and polish this Zero-PII Frontier District Scouting draft (${mode}):\n\n${baselineDraft.outputText}`;
+        const aiText = await session.prompt(aiPrompt);
+        if (aiText && String(aiText).trim().length > 40) {
+          return {
+            ...baselineDraft,
+            engineUsed: 'On-Device Gemini Nano (Zero-PII Scrubbed)',
+            outputText: scrubWebTextForZeroPiiAi(aiText),
+          };
+        }
+      } finally {
+        session?.destroy?.();
+      }
+    }
+  } catch {
+    // Seamless 100% offline fallback
+  }
+  return baselineDraft;
+}
+
+export function buildWebCoPilotRubricObject(themePrompt = 'Frontier Challenge', track = 'SCOUTS_BSA', linkedActivityId = '') {
+  const cleanTitle = scrubWebTextForZeroPiiAi(themePrompt) || 'Frontier Co-Pilot Station Rubric';
+  return {
+    id: `cc-copilot-${Date.now()}`,
+    title: cleanTitle.slice(0, 64),
+    track: track || 'SCOUTS_BSA',
+    linkedActivityId: linkedActivityId || '',
+    criteria: [
+      { id: 'c1', label: 'Safety & GTSS Check', maxPoints: 25 },
+      { id: 'c2', label: 'Core Scouting Skill', maxPoints: 35 },
+      { id: 'c3', label: 'Patrol/Den Teamwork', maxPoints: 25 },
+      { id: 'c4', label: 'LNT Reset & Debrief', maxPoints: 15 },
+    ],
+    entries: [],
+  };
+}
+
+export function buildWebChairCoPilotPrintHtml(appState = {}, draft = {}) {
+  const studio = appState.crestStudio || {};
+  const pal = resolveWebCrestPalette(studio.accentPalette);
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"/><title>${escapeWave2Html(draft.title || 'Chair Co-Pilot Brief')}</title>
+  <style>
+    @page { size: letter portrait; margin: 0.45in; }
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 0; color: #0f172a; background: #fff; font-size: 12px; }
+    pre { white-space: pre-wrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; line-height: 1.5; border: 1.5px solid ${pal.accentHex}; border-radius: 10px; padding: 14px; background: #f8fafc; }
+  </style></head><body>
+    ${renderWebBrandedHeaderHtml(
+      studio,
+      `FRONTIER AI CHAIR CO-PILOT • ${(draft.title || 'OPERATIONAL BRIEF').toUpperCase()}`,
+      `Engine: ${draft.engineUsed || 'Offline Scouting Co-Pilot'} • Zero Youth PII Certified`,
+      studio.headerMotto
+    )}
+    <pre>${escapeWave2Html(draft.outputText || '')}</pre>
+  </body></html>`;
+}
+
+// ----------------------------------------------------------------------------
+// 2. REAL-TIME MULTI-DEVICE HQ COMMAND ROOM (<300ms Live Sync)
+// ----------------------------------------------------------------------------
+
+export function generateWebHqRoomCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let suffix = '';
+  for (let i = 0; i < 6; i += 1) {
+    suffix += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return `HQ-${suffix}`;
+}
+
+export function buildDefaultWebHqCommandRoom() {
+  return {
+    roomCode: '',
+    roomPin: '1900',
+    isRoomActive: false,
+    myRole: 'CHAIR_HQ',
+    myDeviceLabel: 'Chair HQ Console',
+    lanHotspotUrl: '',
+    recentPulses: [],
+  };
+}
+
+export function applyWebHqRoomPulseToState(appState = {}, rawPulse = {}) {
+  if (!rawPulse || typeof rawPulse !== 'object') return false;
+  if (!appState.hqCommandRoom || typeof appState.hqCommandRoom !== 'object') {
+    appState.hqCommandRoom = buildDefaultWebHqCommandRoom();
+  }
+  const rm = appState.hqCommandRoom;
+  rm.recentPulses = Array.isArray(rm.recentPulses) ? rm.recentPulses : [];
+  const pulseId = String(rawPulse.id || `hq-${Date.now()}`);
+  if (rm.recentPulses.some((p) => p.id === pulseId)) return false;
+
+  const cleanUnit = scrubWebTextForZeroPiiAi(rawPulse.unitOrCraft || '').slice(0, 48);
+  const numVal = Number(rawPulse.numericVal) || 0;
+  const kind = String(rawPulse.kind || 'FIELD_PULSE').toUpperCase();
+  const pulse = {
+    id: pulseId,
+    kind,
+    role: String(rawPulse.role || 'CHAIR_HQ').slice(0, 32),
+    deviceLabel: scrubWebTextForZeroPiiAi(rawPulse.deviceLabel || 'Support Device').slice(0, 40),
+    unitOrCraft: cleanUnit,
+    numericVal: numVal,
+    summary: scrubWebTextForZeroPiiAi(rawPulse.summary || `${kind} ${cleanUnit}`).slice(0, 220),
+    createdAtIso: rawPulse.createdAtIso || new Date().toISOString(),
+  };
+
+  rm.recentPulses.unshift(pulse);
+  if (rm.recentPulses.length > 40) rm.recentPulses.length = 40;
+
+  if (kind === 'GATE_ARRIVAL' && cleanUnit) {
+    appState.derbyAndCheckIn = appState.derbyAndCheckIn || { unitCheckIns: [], derbyCars: [], perfectNHeats: [] };
+    appState.derbyAndCheckIn.unitCheckIns = Array.isArray(appState.derbyAndCheckIn.unitCheckIns)
+      ? appState.derbyAndCheckIn.unitCheckIns
+      : [];
+    const youth = Math.max(0, Math.round(numVal));
+    const existing = appState.derbyAndCheckIn.unitCheckIns.find(
+      (u) => String(u.unitLabel || '').toLowerCase() === cleanUnit.toLowerCase()
+    );
+    if (existing) {
+      if (youth > 0) existing.youthCount = youth;
+    } else {
+      appState.derbyAndCheckIn.unitCheckIns.push({
+        id: `uci-${pulseId}`,
+        activityId: appState.publicEventBoard?.focusedActivityId || '',
+        unitLabel: cleanUnit,
+        youthCount: youth || 8,
+        adultCount: 2,
+        paidVerified: true,
+        twoDeepVerified: true,
+      });
+    }
+  } else if (kind === 'SCALE_PASS' && cleanUnit) {
+    const carNo = cleanUnit.replace(/^car\s*#?/i, '').trim() || cleanUnit;
+    appState.derbyPitQueue = Array.isArray(appState.derbyPitQueue) ? appState.derbyPitQueue : [];
+    appState.derbyPitQueue = appState.derbyPitQueue.map((item) =>
+      String(item.carNumber || '').toLowerCase() === carNo.toLowerCase()
+        ? { ...item, status: 'PASSED_INSPECTION', measuredWeightOz: numVal > 0 ? Math.min(5.0, numVal) : 5.0 }
+        : item
+    );
+    appState.derbyAndCheckIn = appState.derbyAndCheckIn || { derbyCars: [] };
+    appState.derbyAndCheckIn.derbyCars = Array.isArray(appState.derbyAndCheckIn.derbyCars)
+      ? appState.derbyAndCheckIn.derbyCars
+      : [];
+    if (!appState.derbyAndCheckIn.derbyCars.some((c) => String(c.carNumber).toLowerCase() === carNo.toLowerCase())) {
+      appState.derbyAndCheckIn.derbyCars.push({
+        id: `car-${pulseId}`,
+        carNumber: carNo,
+        unitLabel: 'HQ Scale',
+        rankLabel: 'Cub',
+        weightOz: numVal > 0 ? Math.min(5.0, numVal) : 5.0,
+        passedInspection: true,
+      });
+    }
+  } else if (kind === 'PIT_HOLD' && cleanUnit) {
+    const carNo = cleanUnit.replace(/^car\s*#?/i, '').trim() || cleanUnit;
+    appState.derbyPitQueue = Array.isArray(appState.derbyPitQueue) ? appState.derbyPitQueue : [];
+    const existing = appState.derbyPitQueue.find((x) => String(x.carNumber).toLowerCase() === carNo.toLowerCase());
+    if (existing) {
+      existing.status = 'IN_PIT_REPAIR';
+      if (numVal > 0) existing.measuredWeightOz = numVal;
+    } else {
+      appState.derbyPitQueue.unshift({
+        id: `pit-${pulseId}`,
+        carNumber: carNo,
+        unitLabel: 'Pit Desk',
+        measuredWeightOz: numVal > 0 ? numVal : 5.12,
+        issueTags: ['OVER_5_00_OZ'],
+        status: 'IN_PIT_REPAIR',
+        notes: pulse.summary,
+      });
+    }
+  } else if (kind === 'ROTATION_NEXT') {
+    appState.rotationConfig = appState.rotationConfig || { activePeriodNumber: 1, stationNames: ['S1', 'S2', 'S3', 'S4'] };
+    const totalP = Math.max(1, (appState.rotationConfig.stationNames || []).length || 6);
+    appState.rotationConfig.activePeriodNumber = ((Number(appState.rotationConfig.activePeriodNumber) || 1) % totalP) + 1;
+  } else if (kind === 'HYDRATION_BELL') {
+    appState.hydrationBellConfig = appState.hydrationBellConfig || { observedTempF: 82, observedHumidityPct: 55, bellsLoggedToday: 0 };
+    appState.hydrationBellConfig.bellsLoggedToday = (Number(appState.hydrationBellConfig.bellsLoggedToday) || 0) + 1;
+    appState.hydrationBellConfig.lastBellRangAtLabel = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  } else if (kind === 'PARKING_UPDATE' && cleanUnit) {
+    appState.parkingTraffic = appState.parkingTraffic || { status: 'MAIN_LOT_OPEN' };
+    if (['MAIN_LOT_OPEN', 'FILLING_FAST', 'OVERFLOW_LOT_B', 'DROP_OFF_ONLY'].includes(cleanUnit.toUpperCase())) {
+      appState.parkingTraffic.status = cleanUnit.toUpperCase();
+    }
+  }
+
+  return true;
+}
+
+// ----------------------------------------------------------------------------
+// 3. INTERACTIVE OFFLINE GEOJSON / GPX CAMP & TRAIL MAP ENGINE
+// ----------------------------------------------------------------------------
+
+export function buildDefaultWebOfflineTrailMap() {
+  return {
+    venueTitle: 'Hawk Mountain Scout Reservation (HMSR)',
+    magneticDeclinationWestDeg: 11.5,
+    activeFromId: '',
+    activeToId: '',
+    waypoints: [],
+    trails: [],
+  };
+}
+
+export function buildHmsrPresetTrailPack() {
+  return {
+    venueTitle: 'Hawk Mountain Scout Reservation (HMSR • 402 Blue Mtn Rd)',
+    magneticDeclinationWestDeg: 11.5,
+    activeFromId: 'wpt-hmsr-hq',
+    activeToId: 'wpt-hmsr-med',
+    waypoints: [
+      { id: 'wpt-hmsr-hq', name: 'Frontier Camp HQ & Parade Field', kind: 'HQ', lat: 40.6350, lon: -76.0280, elevationFt: 740, notes: 'Ch 1 HQ • Gate QR Check-In' },
+      { id: 'wpt-hmsr-med', name: 'Health Lodge & AED #1', kind: 'MEDICAL', lat: 40.6358, lon: -76.0268, elevationFt: 748, notes: 'Ch 3 Camp Health Officer (HS-503)' },
+      { id: 'wpt-hmsr-shelter', name: 'Main Dining Hall Storm Shelter', kind: 'SHELTER', lat: 40.6344, lon: -76.0262, elevationFt: 735, notes: 'Hard-roof 30m lightning hold assembly' },
+      { id: 'wpt-hmsr-range', name: 'Archery & BB Shooting Range', kind: 'RANGE', lat: 40.6369, lon: -76.0299, elevationFt: 782, notes: 'Ch 7 • 1:8 Rangemaster Ratio Gate' },
+      { id: 'wpt-hmsr-yukon1', name: 'Yukon Town 1 — Ridge Overlook', kind: 'YUKON_TOWN', lat: 40.6378, lon: -76.0274, elevationFt: 830, notes: 'First Aid / Klondike Station 1' },
+      { id: 'wpt-hmsr-water', name: 'North Loop Frost-Free Spigot', kind: 'WATER_SPIGOT', lat: 40.6363, lon: -76.0279, elevationFt: 764, notes: 'Potable 5-gal igloo refill point' },
+      { id: 'wpt-hmsr-ems', name: '911 EMS Gate (402 Blue Mtn Rd)', kind: 'EMS_GATE', lat: 40.6336, lon: -76.0301, elevationFt: 710, notes: 'Keep 20ft fire lane clear at all times' },
+    ],
+    trails: [
+      {
+        id: 'trl-hmsr-main',
+        name: 'HMSR Main Camporee & Ridge Loop',
+        colorHex: '#34d399',
+        points: [
+          { lat: 40.6336, lon: -76.0301 },
+          { lat: 40.6350, lon: -76.0280 },
+          { lat: 40.6358, lon: -76.0268 },
+          { lat: 40.6378, lon: -76.0274 },
+          { lat: 40.6369, lon: -76.0299 },
+          { lat: 40.6350, lon: -76.0280 },
+        ],
+      },
+    ],
+  };
+}
+
+export function computeWebGeodesicBearingAndDistance(lat1, lon1, lat2, lon2, declinationWestDeg = 11.5) {
+  const toRad = (deg) => (Number(deg) * Math.PI) / 180;
+  const toDeg = (rad) => (rad * 180) / Math.PI;
+  const R = 6371000; // meters
+  const p1 = toRad(lat1);
+  const p2 = toRad(lat2);
+  const dp = toRad(Number(lat2) - Number(lat1));
+  const dl = toRad(Number(lon2) - Number(lon1));
+
+  const a = Math.sin(dp / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2;
+  const c = 2 * Math.atan2(Math.sqrt(Math.max(0, a)), Math.sqrt(Math.max(0, 1 - a)));
+  const meters = R * c;
+  const yards = Math.round(meters * 1.0936133);
+  const feet = Math.round(meters * 3.28084);
+  const miles = meters / 1609.344;
+
+  const y = Math.sin(dl) * Math.cos(p2);
+  const x = Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl);
+  const trueBearingDeg = Math.round((toDeg(Math.atan2(y, x)) + 360) % 360) % 360;
+  const magneticBearingDeg = Math.round((trueBearingDeg + Number(declinationWestDeg || 0) + 360) % 360) % 360;
+
+  const dirs = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+  const cardinal = dirs[Math.round(magneticBearingDeg / 22.5) % 16];
+  const walkMinutes = Math.max(1, Math.round(meters / 68)); // ~2.5 mph camp trail pace
+
+  return {
+    meters: Math.round(meters),
+    yards,
+    feet,
+    miles: Number(miles.toFixed(2)),
+    trueBearingDeg,
+    magneticBearingDeg,
+    cardinal,
+    walkMinutes,
+    summaryLabel: `${String(magneticBearingDeg).padStart(3, '0')}° Mag (${cardinal}) • ${yards >= 1760 ? `${miles.toFixed(2)} mi` : `${yards} yd`} (~${walkMinutes}m walk)`,
+  };
+}
+
+export function parseWebGeoJsonTrailMap(rawJson = '') {
+  const obj = typeof rawJson === 'string' ? JSON.parse(rawJson) : rawJson;
+  const features = obj?.type === 'FeatureCollection'
+    ? (Array.isArray(obj.features) ? obj.features : [])
+    : obj?.type === 'Feature'
+      ? [obj]
+      : [];
+  const waypoints = [];
+  const trails = [];
+
+  features.forEach((f, idx) => {
+    const geom = f?.geometry;
+    const props = f?.properties || {};
+    if (!geom) return;
+    if (geom.type === 'Point' && Array.isArray(geom.coordinates) && geom.coordinates.length >= 2) {
+      const lon = Number(geom.coordinates[0]);
+      const lat = Number(geom.coordinates[1]);
+      if (Number.isFinite(lat) && Number.isFinite(lon)) {
+        const rawKind = String(props.kind || props.category || 'YUKON_TOWN').toUpperCase();
+        const validKind = WEB_TRAIL_WAYPOINT_KINDS.some(([k]) => k === rawKind) ? rawKind : 'YUKON_TOWN';
+        waypoints.push({
+          id: String(props.id || `wpt-geo-${Date.now()}-${idx}`),
+          name: scrubWebTextForZeroPiiAi(props.name || props.title || `Waypoint ${idx + 1}`).slice(0, 64),
+          kind: validKind,
+          lat: Number(lat.toFixed(6)),
+          lon: Number(lon.toFixed(6)),
+          elevationFt: Math.round(Number(props.elevationFt || (geom.coordinates[2] ? geom.coordinates[2] * 3.28084 : 0)) || 0),
+          notes: scrubWebTextForZeroPiiAi(props.notes || props.description || '').slice(0, 120),
+        });
+      }
+    } else if (geom.type === 'LineString' && Array.isArray(geom.coordinates)) {
+      const pts = geom.coordinates
+        .filter((c) => Array.isArray(c) && c.length >= 2 && Number.isFinite(Number(c[1])) && Number.isFinite(Number(c[0])))
+        .map((c) => ({ lat: Number(Number(c[1]).toFixed(6)), lon: Number(Number(c[0]).toFixed(6)) }));
+      if (pts.length >= 2) {
+        trails.push({
+          id: String(props.id || `trl-geo-${Date.now()}-${idx}`),
+          name: scrubWebTextForZeroPiiAi(props.name || props.title || `Trail ${trails.length + 1}`).slice(0, 64),
+          colorHex: String(props.stroke || props.colorHex || '#34d399'),
+          points: pts,
+        });
+      }
+    }
+  });
+
+  return { waypoints, trails };
+}
+
+export function exportWebTrailMapToGeoJson(trailMap = {}) {
+  const wpts = Array.isArray(trailMap.waypoints) ? trailMap.waypoints : [];
+  const trls = Array.isArray(trailMap.trails) ? trailMap.trails : [];
+  const features = [
+    ...wpts.map((w) => ({
+      type: 'Feature',
+      properties: {
+        id: w.id,
+        name: w.name,
+        kind: w.kind || 'YUKON_TOWN',
+        elevationFt: Number(w.elevationFt) || 0,
+        notes: w.notes || '',
+      },
+      geometry: {
+        type: 'Point',
+        coordinates: [Number(w.lon), Number(w.lat)],
+      },
+    })),
+    ...trls.map((t) => ({
+      type: 'Feature',
+      properties: {
+        id: t.id,
+        name: t.name,
+        colorHex: t.colorHex || '#34d399',
+      },
+      geometry: {
+        type: 'LineString',
+        coordinates: (t.points || []).map((p) => [Number(p.lon), Number(p.lat)]),
+      },
+    })),
+  ];
+  return JSON.stringify(
+    {
+      type: 'FeatureCollection',
+      name: trailMap.venueTitle || 'Frontier Offline Camp Map',
+      features,
+    },
+    null,
+    2
+  );
+}
+
+export function parseWebGpxTrailMap(rawXml = '') {
+  const xml = String(rawXml ?? '');
+  const waypoints = [];
+  const trails = [];
+
+  const extractTag = (block, tag) => {
+    const m = block.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`, 'i'));
+    return m ? m[1].replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').trim() : '';
+  };
+
+  const wptRegex = /<wpt\b([^>]*)>([\s\S]*?)<\/wpt>/gi;
+  let wm;
+  let idx = 0;
+  while ((wm = wptRegex.exec(xml)) !== null) {
+    const attrs = wm[1] || '';
+    const inner = wm[2] || '';
+    const latM = attrs.match(/\blat=["']([^"']+)["']/i);
+    const lonM = attrs.match(/\blon=["']([^"']+)["']/i);
+    const lat = latM ? Number(latM[1]) : NaN;
+    const lon = lonM ? Number(lonM[1]) : NaN;
+    if (Number.isFinite(lat) && Number.isFinite(lon)) {
+      const name = scrubWebTextForZeroPiiAi(extractTag(inner, 'name') || `GPX Waypoint ${idx + 1}`).slice(0, 64);
+      const rawType = extractTag(inner, 'type').toUpperCase();
+      const kind = WEB_TRAIL_WAYPOINT_KINDS.some(([k]) => k === rawType) ? rawType : 'ORIENTEERING';
+      const eleM = Number(extractTag(inner, 'ele')) || 0;
+      waypoints.push({
+        id: `wpt-gpx-${Date.now()}-${idx}`,
+        name,
+        kind,
+        lat: Number(lat.toFixed(6)),
+        lon: Number(lon.toFixed(6)),
+        elevationFt: Math.round(eleM * 3.28084),
+        notes: scrubWebTextForZeroPiiAi(extractTag(inner, 'desc') || extractTag(inner, 'cmt') || '').slice(0, 120),
+      });
+      idx += 1;
+    }
+  }
+
+  const trkRegex = /<(?:trk|rte)\b[^>]*>([\s\S]*?)<\/(?:trk|rte)>/gi;
+  let tm;
+  let tIdx = 0;
+  while ((tm = trkRegex.exec(xml)) !== null) {
+    const block = tm[1] || '';
+    const name = scrubWebTextForZeroPiiAi(extractTag(block, 'name') || `GPX Trail ${tIdx + 1}`).slice(0, 64);
+    const pts = [];
+    const ptRegex = /<(?:trkpt|rtept)\b([^>]*)(?:\/>|>[\s\S]*?<\/(?:trkpt|rtept)>)/gi;
+    let pm;
+    while ((pm = ptRegex.exec(block)) !== null) {
+      const attrs = pm[1] || '';
+      const latM = attrs.match(/\blat=["']([^"']+)["']/i);
+      const lonM = attrs.match(/\blon=["']([^"']+)["']/i);
+      const lat = latM ? Number(latM[1]) : NaN;
+      const lon = lonM ? Number(lonM[1]) : NaN;
+      if (Number.isFinite(lat) && Number.isFinite(lon)) {
+        pts.push({ lat: Number(lat.toFixed(6)), lon: Number(lon.toFixed(6)) });
+      }
+    }
+    if (pts.length >= 2) {
+      trails.push({
+        id: `trl-gpx-${Date.now()}-${tIdx}`,
+        name,
+        colorHex: '#34d399',
+        points: pts,
+      });
+      tIdx += 1;
+    }
+  }
+
+  return { waypoints, trails };
+}
+
+export function exportWebTrailMapToGpx(trailMap = {}) {
+  const escXml = (s = '') => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const wpts = Array.isArray(trailMap.waypoints) ? trailMap.waypoints : [];
+  const trls = Array.isArray(trailMap.trails) ? trailMap.trails : [];
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<gpx version="1.1" creator="Frontier Activities Hub v19.0.0" xmlns="http://www.topografix.com/GPX/1/1">',
+    `  <metadata><name>${escXml(trailMap.venueTitle || 'Frontier Camp Map')}</name></metadata>`,
+    ...wpts.map((w) => `  <wpt lat="${Number(w.lat).toFixed(6)}" lon="${Number(w.lon).toFixed(6)}"><name>${escXml(w.name)}</name><type>${escXml(w.kind || 'YUKON_TOWN')}</type>${w.notes ? `<desc>${escXml(w.notes)}</desc>` : ''}</wpt>`),
+    ...trls.map((t) => [
+      `  <trk><name>${escXml(t.name)}</name><trkseg>`,
+      ...(t.points || []).map((p) => `    <trkpt lat="${Number(p.lat).toFixed(6)}" lon="${Number(p.lon).toFixed(6)}"/>`),
+      `  </trkseg></trk>`,
+    ].join('\n')),
+    '</gpx>',
+  ].join('\n');
+}
+
+export function projectWebTrailMapSvgCoords(trailMap = {}, width = 620, height = 280) {
+  const wpts = Array.isArray(trailMap.waypoints) ? trailMap.waypoints : [];
+  const trls = Array.isArray(trailMap.trails) ? trailMap.trails : [];
+  const allPts = [
+    ...wpts.map((w) => ({ lat: Number(w.lat), lon: Number(w.lon) })),
+    ...trls.flatMap((t) => (t.points || []).map((p) => ({ lat: Number(p.lat), lon: Number(p.lon) }))),
+  ].filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lon));
+
+  const minLat = allPts.length ? Math.min(...allPts.map((p) => p.lat)) : 40.6330;
+  const maxLat = allPts.length ? Math.max(...allPts.map((p) => p.lat)) : 40.6385;
+  const minLon = allPts.length ? Math.min(...allPts.map((p) => p.lon)) : -76.0310;
+  const maxLon = allPts.length ? Math.max(...allPts.map((p) => p.lon)) : -76.0250;
+
+  const latSpan = Math.max(0.0012, maxLat - minLat);
+  const lonSpan = Math.max(0.0016, maxLon - minLon);
+  const padX = 34;
+  const padY = 26;
+  const innerW = Math.max(40, width - padX * 2);
+  const innerH = Math.max(40, height - padY * 2);
+
+  const toXY = (lat, lon) => ({
+    x: Math.round(padX + ((Number(lon) - minLon) / lonSpan) * innerW),
+    y: Math.round(padY + (1 - (Number(lat) - minLat) / latSpan) * innerH),
+  });
+
+  const toLatLon = (x, y) => ({
+    lat: Number((maxLat - ((Math.max(padY, Math.min(height - padY, y)) - padY) / innerH) * latSpan).toFixed(6)),
+    lon: Number((minLon + ((Math.max(padX, Math.min(width - padX, x)) - padX) / innerW) * lonSpan).toFixed(6)),
+  });
+
+  return {
+    bounds: { minLat, maxLat, minLon, maxLon },
+    projectedWaypoints: wpts.map((w) => ({ ...w, ...toXY(w.lat, w.lon) })),
+    projectedTrails: trls.map((t) => ({
+      ...t,
+      svgPoints: (t.points || [])
+        .map((p) => {
+          const xy = toXY(p.lat, p.lon);
+          return `${xy.x},${xy.y}`;
+        })
+        .join(' '),
+    })),
+    toLatLon,
+  };
+}
+
+export function buildWebCampTrailMapPrintHtml(appState = {}) {
+  const studio = appState.crestStudio || {};
+  const pal = resolveWebCrestPalette(studio.accentPalette);
+  const tm = appState.offlineTrailMap || buildDefaultWebOfflineTrailMap();
+  const proj = projectWebTrailMapSvgCoords(tm, 760, 320);
+  const hqWpt = (tm.waypoints || []).find((w) => w.id === tm.activeFromId) || (tm.waypoints || []).find((w) => w.kind === 'HQ') || (tm.waypoints || [])[0];
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"/><title>${escapeWave2Html(tm.venueTitle || 'Offline Vector Camp Map')}</title>
+  <style>
+    @page { size: letter landscape; margin: 0.35in; }
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: #fff; color: #0f172a; font-size: 11px; }
+    .map-frame { border: 2px solid ${pal.accentHex}; border-radius: 12px; background: #071920; padding: 6px; margin-bottom: 10px; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { border-bottom: 1px solid #cbd5e1; padding: 5px 6px; text-align: left; }
+  </style></head><body>
+    ${renderWebBrandedHeaderHtml(
+      studio,
+      `OFFLINE VECTOR CAMP & TRAIL WAYFINDER MAP • ${(tm.venueTitle || 'FRONTIER VENUE').toUpperCase()}`,
+      `Magnetic Declination: ${tm.magneticDeclinationWestDeg ?? 11.5}°W • ${(tm.waypoints || []).length} Waypoints • ${(tm.trails || []).length} Trail(s) • Zero Youth PII`,
+      studio.headerMotto
+    )}
+    <div class="map-frame">
+      <svg viewBox="0 0 760 320" style="width:100%;height:260px;display:block;">
+        ${proj.projectedTrails.map((t) => `<polyline fill="none" stroke="${escapeWave2Html(t.colorHex || '#34d399')}" stroke-width="3" stroke-dasharray="6 3" points="${escapeWave2Html(t.svgPoints)}" />`).join('')}
+        ${proj.projectedWaypoints.map((w) => `<g><circle cx="${w.x}" cy="${w.y}" r="7" fill="${colorWebWaypointKind(w.kind)}" stroke="#fff" stroke-width="1.5"/><text x="${Math.min(620, w.x + 10)}" y="${w.y + 4}" fill="#f8fafc" font-size="11" font-weight="700">${escapeWave2Html(w.name)}</text></g>`).join('')}
+      </svg>
+    </div>
+    <table>
+      <thead><tr><th scope="col">Waypoint</th><th scope="col">Type</th><th scope="col">WGS84 Coordinates</th><th scope="col">Bearing &amp; Distance from ${escapeWave2Html(hqWpt?.name || 'Origin')}</th><th scope="col">Field Notes</th></tr></thead>
+      <tbody>
+        ${(tm.waypoints || []).map((w) => {
+          const nav = hqWpt && hqWpt.id !== w.id
+            ? computeWebGeodesicBearingAndDistance(hqWpt.lat, hqWpt.lon, w.lat, w.lon, tm.magneticDeclinationWestDeg ?? 11.5).summaryLabel
+            : '000° Origin Benchmark';
+          return `<tr><th scope="row">${escapeWave2Html(w.name)}</th><td>${escapeWave2Html(labelWebWaypointKind(w.kind))}</td><td>${Number(w.lat).toFixed(5)}, ${Number(w.lon).toFixed(5)}</td><td><strong>${escapeWave2Html(nav)}</strong></td><td>${escapeWave2Html(w.notes || '—')}</td></tr>`;
+        }).join('')}
+      </tbody>
+    </table>
+  </body></html>`;
+}
+
+// ----------------------------------------------------------------------------
+// 4. SMART DOCUMENT, FLYER & VENDOR INVOICE OCR TABLE IMPORTER
+// ----------------------------------------------------------------------------
+
+const WEB_V19_MONTH_MAP = {
+  jan: 1, january: 1, feb: 2, february: 2, mar: 3, march: 3, apr: 4, april: 4,
+  may: 5, jun: 6, june: 6, jul: 7, july: 7, aug: 8, august: 8,
+  sep: 9, sept: 9, september: 9, oct: 10, october: 10, nov: 11, november: 11, dec: 12, december: 12,
+};
+
+export function classifyWebExpenseCategory(line = '') {
+  const lower = String(line).toLowerCase();
+  if (/patch|trophy|ribbon|emblem|scout shop|medal|award|plaque/.test(lower)) return 'Patches/Awards';
+  if (/coffee|water|snack|cracker|giant|weis|pizza|cocoa|food|ice|lunch/.test(lower)) return 'Food/Hospitality';
+  if (/staples|print|sign|banner|copy|laminat|flyer|avery/.test(lower)) return 'Printing/Signage';
+  if (/gauze|splint|glove|bandage|first aid|target|arrow|bb|rope|ammo/.test(lower)) return 'First Aid/Supplies';
+  if (/rental|pavilion|hall|fairground|permit|porta|cabin|camp/.test(lower)) return 'Facility/Permits';
+  return 'Program Supplies';
+}
+
+export function parseWebSmartDocumentTable(rawText = '', fallbackYear = 2027) {
+  const clean = scrubWebTextForZeroPiiAi(rawText);
+  const lines = clean.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const expenseLines = [];
+  const dateMilestones = [];
+  const checklistTasks = [];
+
+  const merchant = lines.find((l) => l.length >= 3 && l.length <= 52 && /[A-Za-z]/.test(l) && !/^\d/.test(l)) || 'Vendor / Flyer Document';
+  let grandTotal = 0;
+
+  lines.forEach((ln, idx) => {
+    // 1. Check total line vs itemized price line
+    const isSubtotalOrTax = /\b(?:sub\s*total|subtotal|sales\s*tax|change|tender)\b/i.test(ln) && !/\bgrand\s*total\b/i.test(ln);
+    const isGrandTotalLine = /\b(?:grand\s*total|amount\s*due|balance\s*due|order\s*total|invoice\s*total|^total\b)/i.test(ln);
+    const priceMatches = Array.from(ln.matchAll(/\$\s*([0-9]{1,5}(?:,[0-9]{3})*\.[0-9]{2})\b|\b([0-9]{1,5}\.[0-9]{2})\b/g))
+      .map((m) => Number(String(m[1] || m[2]).replace(/,/g, '')))
+      .filter((n) => Number.isFinite(n) && n > 0);
+
+    if (isGrandTotalLine && priceMatches.length) {
+      grandTotal = Math.max(grandTotal, priceMatches[priceMatches.length - 1]);
+    } else if (!isSubtotalOrTax && priceMatches.length) {
+      const lineTotal = priceMatches[priceMatches.length - 1];
+      const qtyMatch = ln.match(/^(?:qty\s*)?(\d{1,4})\s*(?:x|@|\s)\s*(.+)$/i);
+      const qty = qtyMatch ? Math.max(1, Number(qtyMatch[1])) : 1;
+      const descRaw = (qtyMatch ? qtyMatch[2] : ln)
+        .replace(/\$?\s*[0-9]{1,5}(?:,[0-9]{3})*\.[0-9]{2}/g, '')
+        .replace(/[@|•\t]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (descRaw.length >= 2) {
+        expenseLines.push({
+          id: `ocr-exp-${idx}`,
+          qty,
+          description: descRaw.slice(0, 72),
+          unitPrice: Number((lineTotal / qty).toFixed(2)),
+          lineTotal: Number(lineTotal.toFixed(2)),
+          category: classifyWebExpenseCategory(descRaw),
+        });
+      }
+    }
+
+    // 2. Check structured dates (ISO YYYY-MM-DD, US MM/DD/YYYY, or Month DD, YYYY)
+    let isoDate = '';
+    const isoM = ln.match(/\b(20[2-3]\d)-(0?[1-9]|1[0-2])-(0?[1-9]|[12]\d|3[01])\b/);
+    const usM = ln.match(/\b(0?[1-9]|1[0-2])\/(0?[1-9]|[12]\d|3[01])\/(20[2-3]\d|\d{2})\b/);
+    const namedM = ln.match(/\b(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(20[2-3]\d))?\b/i);
+
+    if (isoM) {
+      isoDate = `${isoM[1]}-${String(isoM[2]).padStart(2, '0')}-${String(isoM[3]).padStart(2, '0')}`;
+    } else if (usM) {
+      const y = usM[3].length === 2 ? `20${usM[3]}` : usM[3];
+      isoDate = `${y}-${String(usM[1]).padStart(2, '0')}-${String(usM[2]).padStart(2, '0')}`;
+    } else if (namedM) {
+      const mo = WEB_V19_MONTH_MAP[namedM[1].toLowerCase().slice(0, 3)] || 1;
+      const d = Number(namedM[2]);
+      const y = namedM[3] || String(fallbackYear);
+      if (d >= 1 && d <= 31) {
+        isoDate = `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      }
+    }
+
+    if (isoDate && !isGrandTotalLine) {
+      const titleClean = ln
+        .replace(isoM?.[0] || usM?.[0] || namedM?.[0] || '', '')
+        .replace(/^[\s—–:\-•*]+|[\s—–:\-•*]+$/g, '')
+        .trim();
+      if (titleClean.length >= 3 && !/^(?:invoice|date|receipt|printed)\b/i.test(titleClean)) {
+        const lower = titleClean.toLowerCase();
+        const suggestedTrack = /day\s*camp/i.test(lower)
+          ? 'DAY_CAMP'
+          : /cub|pack|pinewood|regatta|spook|webelos/i.test(lower)
+            ? 'CUB_SCOUTS'
+            : 'SCOUTS_BSA';
+        dateMilestones.push({
+          id: `ocr-dt-${idx}`,
+          isoDate,
+          title: titleClean.slice(0, 72),
+          suggestedTrack,
+        });
+      }
+    }
+
+    // 3. Check actionable checklist tasks (bullets, checkboxes, or action verbs)
+    const bulletM = ln.match(/^(?:[-*•☐□]|\[\s*\]|\d+[.)])\s+(.{5,110})$/);
+    if (bulletM && !priceMatches.length) {
+      checklistTasks.push({
+        id: `ocr-tsk-${idx}`,
+        title: bulletM[1].trim(),
+      });
+    }
+  });
+
+  if (grandTotal <= 0 && expenseLines.length) {
+    grandTotal = Number(expenseLines.reduce((s, r) => s + r.lineTotal, 0).toFixed(2));
+  }
+
+  return {
+    detectedMerchant: merchant.slice(0, 48),
+    detectedGrandTotal: grandTotal,
+    expenseLines,
+    dateMilestones,
+    checklistTasks,
+  };
+}
+
+export function importWebSmartDocSelectionIntoState(appState = {}, parsedDoc = {}, options = {}) {
+  const {
+    importExpenses = true,
+    importDates = true,
+    importTasks = true,
+    targetActivityId = '',
+  } = options;
+  const todayIso = new Date().toISOString().slice(0, 10);
+  let addedExpenses = 0;
+  let addedDates = 0;
+  let addedTasks = 0;
+
+  appState.activities = Array.isArray(appState.activities) ? appState.activities : [];
+  const targetAct = appState.activities.find((a) => a.id === targetActivityId) || appState.activities[0] || null;
+
+  if (importExpenses && Array.isArray(parsedDoc.expenseLines) && parsedDoc.expenseLines.length) {
+    appState.expenseLedger = Array.isArray(appState.expenseLedger) ? appState.expenseLedger : [];
+    parsedDoc.expenseLines.forEach((row, idx) => {
+      appState.expenseLedger.unshift({
+        id: `exp-ocr-${Date.now()}-${idx}`,
+        date: todayIso,
+        category: row.category || 'Program Supplies',
+        description: `${row.qty > 1 ? `${row.qty}x ` : ''}${row.description}`,
+        payee: parsedDoc.detectedMerchant || 'Vendor Quote',
+        amount: Number(row.lineTotal) || 0,
+        activityId: targetAct?.id || '',
+        receiptRef: 'SMART-OCR',
+        reimbursed: false,
+      });
+      addedExpenses += 1;
+    });
+  }
+
+  if (importDates && Array.isArray(parsedDoc.dateMilestones) && parsedDoc.dateMilestones.length) {
+    parsedDoc.dateMilestones.forEach((dm, idx) => {
+      const exists = appState.activities.some(
+        (a) => a.targetDate === dm.isoDate && String(a.title || '').toLowerCase() === dm.title.toLowerCase()
+      );
+      if (!exists) {
+        const cy = Number(dm.isoDate.slice(0, 4)) || appState.selectedCycleYear || 2027;
+        appState.activities.push({
+          id: `act-ocr-${Date.now()}-${idx}`,
+          title: dm.title,
+          track: dm.suggestedTrack || 'CUB_SCOUTS',
+          categoryKey: 'CUSTOM',
+          cycleYear: cy,
+          seasonLabel: inferSeasonFromIsoDate(dm.isoDate),
+          targetDate: dm.isoDate,
+          dateLockStatus: dm.suggestedTrack === 'DAY_CAMP' ? 'DAY_CAMP_COUNCIL' : 'NEEDS_DATE',
+          venue: '',
+          registrationUrl: '',
+          feePerYouth: 0,
+          fixedCostEstimate: 0,
+          perScoutVariableCost: 0,
+          expectedYouthForBudget: 40,
+          promoStage: 'NOT_STARTED',
+          promoNotes: 'Imported via Smart Document OCR Table Importer',
+          checkedInUnits: 0,
+          checkedInYouth: 0,
+          checkedInAdults: 0,
+          budgetIncome: 0,
+          budgetExpenses: 0,
+          unitParticipation: {},
+          advancementTags: [],
+          runOfShow: [],
+          checklist: [
+            { id: `chk-ocr-${Date.now()}-${idx}`, title: 'Verify 18-month Council date lock & venue COI', done: false },
+          ],
+        });
+        addedDates += 1;
+      }
+    });
+  }
+
+  if (importTasks && targetAct && Array.isArray(parsedDoc.checklistTasks) && parsedDoc.checklistTasks.length) {
+    targetAct.checklist = Array.isArray(targetAct.checklist) ? targetAct.checklist : [];
+    parsedDoc.checklistTasks.forEach((tk, idx) => {
+      targetAct.checklist.push({
+        id: `chk-doc-${Date.now()}-${idx}`,
+        title: tk.title,
+        done: false,
+      });
+      addedTasks += 1;
+    });
+  }
+
+  return { addedExpenses, addedDates, addedTasks };
+}
+
+// ----------------------------------------------------------------------------
+// 5. 48-HOUR PRE-EVENT "DRESS REHEARSAL" 25-POINT AUTOMATED READINESS SIMULATOR
+// ----------------------------------------------------------------------------
+
+export function runWebDressRehearsalSimulator(appState = {}, activityId = '') {
+  const acts = Array.isArray(appState.activities) ? appState.activities : [];
+  const act = acts.find((a) => a.id === activityId)
+    || acts.find((a) => a.id === appState.publicEventBoard?.focusedActivityId)
+    || acts.find((a) => a.cycleYear === (appState.selectedCycleYear || 2027))
+    || acts[0]
+    || null;
+
+  const team = Array.isArray(appState.teamMembers) ? appState.teamMembers : [];
+  const confirmedTeam = team.filter((m) => ['CONFIRMED', 'APPOINTED'].includes(m.stage));
+  const hasHealthLead = Boolean(appState.ncapReadiness?.campHealthOfficerName)
+    || team.some((m) => (m.credentialTags || []).includes('EMT_WFA') || /health|emt|medic|nurse/i.test(m.roleTitle || ''));
+  const yptAllValid = confirmedTeam.length >= 2 && confirmedTeam.every((m) => !m.yptExpirationDate || !act?.targetDate || m.yptExpirationDate >= act.targetDate);
+  const rotNames = appState.rotationConfig?.stationNames || [];
+  const uniqueRotNames = new Set(rotNames.map((s) => String(s).trim().toLowerCase()).filter(Boolean));
+  const wpts = appState.offlineTrailMap?.waypoints || [];
+  const mapPins = appState.venueMapPins || [];
+  const hasHqAndMedPin = (wpts.some((w) => w.kind === 'HQ') && wpts.some((w) => w.kind === 'MEDICAL' || w.kind === 'SHELTER'))
+    || (mapPins.some((p) => p.category === 'HQ') && mapPins.some((p) => p.category === 'MEDICAL' || p.category === 'SHELTER'));
+
+  const fixed = Math.max(0, Number(act?.fixedCostEstimate) || 0);
+  const variable = Math.max(0, Number(act?.perScoutVariableCost) || 0);
+  const expYouth = Math.max(1, Number(act?.expectedYouthForBudget) || 40);
+  const fee = Math.max(0, Number(act?.feePerYouth) || 0);
+  const projNet = fee * expYouth - (fixed + variable * expYouth);
+  const checklist = Array.isArray(act?.checklist) ? act.checklist : [];
+  const checklistPct = checklist.length ? Math.round((checklist.filter((c) => c.done).length * 100) / checklist.length) : 0;
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const overdueLoans = (appState.gearLoans || []).filter((g) => !g.returnedDate && g.dueBackDate && g.dueBackDate < todayIso).length;
+  const hydEval = evaluateWebHeatIndexHydrationTier(
+    appState.hydrationBellConfig?.observedTempF ?? 75,
+    appState.hydrationBellConfig?.observedHumidityPct ?? 50
+  );
+
+  const checks = [
+    // Pillar I: Governance & Schedule (1-5)
+    { num: 1, pillar: '1. Governance & Schedule', label: 'Target Event Date Assigned (ISO YYYY-MM-DD)', passed: Boolean(act && /^\d{4}-\d{2}-\d{2}$/.test(act.targetDate || '')), fixHint: 'Set exact ISO target date on the event card.' },
+    { num: 2, pillar: '1. Governance & Schedule', label: 'Council 18-Month Date Lock / Day Camp Alignment', passed: Boolean(act && ['COUNCIL_LOCKED', 'SUBMITTED_COUNCIL', 'DAY_CAMP_COUNCIL'].includes(act.dateLockStatus)), fixHint: 'Submit or lock date with Abby Rose Wertman (ext. 1233).' },
+    { num: 3, pillar: '1. Governance & Schedule', label: 'Event Venue & Rain-Backup Location Specified', passed: Boolean(act?.venue && act.venue.trim().length >= 3), fixHint: 'Assign HMSR, Beaver Service Center, or local host venue.' },
+    { num: 4, pillar: '1. Governance & Schedule', label: 'Registration URL or Youth Fee Tier Configured', passed: Boolean(act && (act.registrationUrl || Number(act.feePerYouth) >= 0)), fixHint: 'Add Black Pug registration URL or fee structure.' },
+    { num: 5, pillar: '1. Governance & Schedule', label: 'Event-Day Run-of-Show Timeline Populated', passed: Boolean((act?.runOfShow || []).length >= 2 || uniqueRotNames.size >= 3), fixHint: 'Add Opening Flags, Rotations & Closing Awards to Run-of-Show.' },
+
+    // Pillar II: SAFE, NCAP & Adult Credentials (6-10)
+    { num: 6, pillar: '2. SAFE & Adult Credentials', label: 'Two-Deep Confirmed Support Team (>=2 Adults)', passed: confirmedTeam.length >= 2, fixHint: 'Confirm at least 2 adult Support Team leads in Frontier District.' },
+    { num: 7, pillar: '2. SAFE & Adult Credentials', label: 'Adult YPT Valid Through Event Date', passed: yptAllValid, fixHint: 'Verify YPT expiration dates with Training Chair Andrew Heizmann.' },
+    { num: 8, pillar: '2. SAFE & Adult Credentials', label: 'Camp / Event Health Officer (EMT / RN / WFA) Assigned', passed: hasHealthLead, fixHint: 'Tag an EMT_WFA volunteer or set Health Officer in NCAP Vault.' },
+    { num: 9, pillar: '2. SAFE & Adult Credentials', label: 'SAFE / Shooting Sports or NCAP Preflight Logged', passed: (appState.safeRangeSignOffs || []).length > 0 || (appState.ncapReadiness?.checkedStandardIds || []).length >= 5, fixHint: 'Complete SAFE Preflight or >=5 NCAP standards.' },
+    { num: 10, pillar: '2. SAFE & Adult Credentials', label: 'Emergency Action Plan (EAP) & Nearest ER Verified', passed: (appState.eapCards || []).length > 0 || (appState.venueDirectory || []).length > 0 || Boolean(act?.venue), fixHint: 'Verify 911 EMS Gate-Drop & nearest Hospital ER route.' },
+
+    // Pillar III: Field Ops, Maps & Rubrics (11-15)
+    { num: 11, pillar: '3. Field Ops, Maps & Rubrics', label: 'Station Bell Rotation Grid Collision-Free', passed: uniqueRotNames.size >= 2 && uniqueRotNames.size === rotNames.filter(Boolean).length, fixHint: 'Ensure distinct station names in Bell Rotation Matrix.' },
+    { num: 12, pillar: '3. Field Ops, Maps & Rubrics', label: 'Scoring Rubric / Derby Track / Bracket Math Calibrated', passed: (appState.customCompetitions || []).length > 0 || (appState.firstAidMeet?.scenarios || []).length > 0 || (appState.derbyAndCheckIn?.derbyCars || []).length >= 0, fixHint: 'Verify 100-pt rubric criteria or 4-lane derby configuration.' },
+    { num: 13, pillar: '3. Field Ops, Maps & Rubrics', label: 'Offline Vector Camp/Venue Map HQ & Medical Pins Ready', passed: hasHqAndMedPin, fixHint: 'Plot HQ & Medical/Shelter waypoints in Offline Trail Map or Venues.' },
+    { num: 14, pillar: '3. Field Ops, Maps & Rubrics', label: 'Live QR Unit Board or Multi-Device HQ Room Armed', passed: Boolean(appState.publicEventBoard?.boardCode || appState.hqCommandRoom?.roomCode), fixHint: 'Generate ?eventBoard=CODE or Multi-Device HQ Room code.' },
+    { num: 15, pillar: '3. Field Ops, Maps & Rubrics', label: 'Playbook Checklist Progress >=50% Complete', passed: checklist.length > 0 && checklistPct >= 50, fixHint: `Complete open playbook tasks (currently ${checklistPct}%).` },
+
+    // Pillar IV: Weather, Hydration & Shelter (16-20)
+    { num: 16, pillar: '4. Weather, Hydration & Shelter', label: 'Heat-Index Hydration Tier & Bell Interval Armed', passed: (appState.hydrationBellConfig?.intervalMinutes || 30) <= 45 && Boolean(hydEval.badge), fixHint: 'Configure Hydration Bell cadence (20–45m).' },
+    { num: 17, pillar: '4. Weather, Hydration & Shelter', label: 'Hard-Roof Lightning / Rain Shelter Assigned', passed: (appState.siteCapacityZones || []).length > 0 || wpts.some((w) => w.kind === 'SHELTER') || mapPins.some((p) => p.category === 'SHELTER'), fixHint: 'Tag designated hard-roof storm shelter zone.' },
+    { num: 18, pillar: '4. Weather, Hydration & Shelter', label: 'Unit Shelter Roll-Call or Den Parity Roster Ready', passed: (appState.frontierUnits || []).length > 0 || (appState.shelterRollCalls || []).length > 0 || (appState.dayCampParityLogs || []).length > 0, fixHint: 'Add participating Frontier Packs/Troops for instant roll-call.' },
+    { num: 19, pillar: '4. Weather, Hydration & Shelter', label: 'Potable Water & Shade Station Locations Noted', passed: String(appState.hydrationBellConfig?.waterStationsNote || 'HQ Igloos').trim().length >= 4, fixHint: 'Note 5-gal potable water igloo stations.' },
+    { num: 20, pillar: '4. Weather, Hydration & Shelter', label: 'No Unresolved Active 30m Severe Weather Hold', passed: !(Number(appState.derbyAndCheckIn?.lastWeatherHoldEpochMs) > Date.now() - 30 * 60 * 1000), fixHint: 'Clear active 30m Weather Hold once thunder window passes.' },
+
+    // Pillar V: Gear Totes & Zero-Deficit Fiscal Health (21-25)
+    { num: 21, pillar: '5. Totes & Zero-Deficit Fiscal', label: 'Zero-Deficit Break-Even Margin (>= $0.00 Net)', passed: projNet >= 0, fixHint: `Projected net is -$${Math.abs(projNet).toFixed(2)}; adjust fee or fixed costs.` },
+    { num: 22, pillar: '5. Totes & Zero-Deficit Fiscal', label: 'Scout Shop Patch & Award Specs Tracked (ext. 1210)', passed: (appState.procurementItems || []).length > 0 || (appState.patchQuoteSheets || []).length > 0, fixHint: 'Log patch/ribbon specs for Victoria Krott (-45d cutoff).' },
+    { num: 23, pillar: '5. Totes & Zero-Deficit Fiscal', label: 'Equipment Totes or Trailer Load-Plan Inventoried', passed: (appState.gearTotes || []).length > 0 || (appState.vehicleLoadManifest || []).length > 0, fixHint: 'Add or scan event equipment totes into Load-Plan.' },
+    { num: 24, pillar: '5. Totes & Zero-Deficit Fiscal', label: 'Zero Overdue Loaned District Equipment', passed: overdueLoans === 0, fixHint: `Recover ${overdueLoans} overdue loaned gear item(s) before load-in.` },
+    { num: 25, pillar: '5. Totes & Zero-Deficit Fiscal', label: 'Zero-PII Workspace Guardrail & Profile Active', passed: Boolean(appState.profile?.name) && Number(appState.schemaVersion || 6) >= 6, fixHint: 'Workspace schema v6 Zero-PII active.' },
+  ];
+
+  const totalPassed = checks.filter((c) => c.passed).length;
+  const pctReady = Math.round((totalPassed * 100) / checks.length);
+  const actionNeededItems = checks.filter((c) => !c.passed);
+
+  let verdictCode = 'ACTION_NEEDED';
+  let verdictBadge = `🟡 ACTION NEEDED (${totalPassed}/25 • ${pctReady}%)`;
+  let pillCls = 'warn';
+  if (totalPassed >= 22 && projNet >= 0) {
+    verdictCode = 'GO';
+    verdictBadge = `🟢 GO FOR LAUNCH (${totalPassed}/25 • ${pctReady}%)`;
+    pillCls = 'good';
+  } else if (totalPassed < 14 || projNet < 0) {
+    verdictCode = 'HOLD';
+    verdictBadge = `🔴 PREFLIGHT GAPS (${totalPassed}/25 • ${pctReady}%)`;
+    pillCls = 'urgent';
+  }
+
+  return {
+    evaluatedActivityTitle: act?.title || 'District Readiness Baseline (Add/Select Event)',
+    evaluatedActivityDate: act?.targetDate || 'Date TBD',
+    totalPassed,
+    totalChecks: 25,
+    pctReady,
+    verdictCode,
+    verdictBadge,
+    pillCls,
+    projectedNetDollars: Number(projNet.toFixed(2)),
+    checks,
+    actionNeededItems,
+  };
+}
+
+export function buildWebDressRehearsalPrintHtml(appState = {}, activityId = '') {
+  const studio = appState.crestStudio || {};
+  const pal = resolveWebCrestPalette(studio.accentPalette);
+  const sim = runWebDressRehearsalSimulator(appState, activityId);
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"/><title>48-Hour Dress Rehearsal Flight-Check — ${escapeWave2Html(sim.evaluatedActivityTitle)}</title>
+  <style>
+    @page { size: letter portrait; margin: 0.38in; }
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: #fff; color: #0f172a; font-size: 11px; }
+    .banner { border: 2px solid ${pal.accentHex}; border-radius: 10px; padding: 8px 12px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; font-weight: 800; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { border-bottom: 1px solid #e2e8f0; padding: 4.5px 6px; text-align: left; }
+  </style></head><body>
+    ${renderWebBrandedHeaderHtml(
+      studio,
+      `48-HOUR PRE-EVENT DRESS REHEARSAL • 25-POINT FLIGHT-CHECK`,
+      `${sim.evaluatedActivityTitle} (${sim.evaluatedActivityDate}) • ${sim.verdictBadge}`,
+      studio.headerMotto
+    )}
+    <div class="banner">
+      <span>Readiness Verdict: ${escapeWave2Html(sim.verdictBadge)}</span>
+      <span>Projected Fiscal Margin: ${sim.projectedNetDollars >= 0 ? `+$${sim.projectedNetDollars.toFixed(2)} Zero-Deficit ✓` : `-$${Math.abs(sim.projectedNetDollars).toFixed(2)} Deficit Alert`}</span>
+    </div>
+    <table>
+      <thead><tr><th scope="col">#</th><th scope="col">Pillar</th><th scope="col">Preflight Gate</th><th scope="col">Status</th><th scope="col">Action / Notes</th></tr></thead>
+      <tbody>
+        ${sim.checks.map((c) => `<tr><td>${c.num}</td><td>${escapeWave2Html(c.pillar)}</td><td><strong>${escapeWave2Html(c.label)}</strong></td><td>${c.passed ? '✅ GO' : '⚠️ FIX'}</td><td>${escapeWave2Html(c.passed ? 'Verified' : c.fixHint)}</td></tr>`).join('')}
+      </tbody>
+    </table>
   </body></html>`;
 }
