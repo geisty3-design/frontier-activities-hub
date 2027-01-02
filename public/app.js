@@ -3202,6 +3202,20 @@ function render() {
   document.getElementById('navDock').style.display = 'flex';
   document.getElementById('heroSection').style.display = 'grid';
 
+  const photosEnabled = appState.showCleanEventPhotos !== false;
+  document.body.classList.toggle('compact-no-photos', !photosEnabled);
+  const togglePhotosBtn = document.getElementById('toggleCleanPhotosBtn');
+  if (togglePhotosBtn) {
+    togglePhotosBtn.textContent = photosEnabled ? '🖼️ Photos' : '📋 Compact';
+  }
+  const heroImg = document.getElementById('heroSeasonalPhoto');
+  if (heroImg) {
+    const targetSrc = V700.resolveWebSeasonalBanner(activeTab);
+    if (heroImg.getAttribute('src') !== targetSrc) {
+      heroImg.setAttribute('src', targetSrc);
+    }
+  }
+
   const cubActs = yrActs.filter((a) => a.track === 'CUB_SCOUTS');
   const bsaActs = yrActs.filter((a) => a.track === 'SCOUTS_BSA');
   const dayCampActs = yrActs.filter((a) => a.track === 'DAY_CAMP');
@@ -3325,8 +3339,12 @@ function render() {
       candidateFeePerYouth: simState.fee !== undefined ? simState.fee : (Number(a.feePerYouth) > 0 ? Number(a.feePerYouth) : null),
     });
 
+    const coverUrl = V700.resolveWebActivityCoverUrl(a);
+    const curCoverKey = a.coverPhotoKey || 'AUTO';
+
     return `
       <div class="card">
+        ${coverUrl ? `<img class="clean-event-cover no-print" src="${escapeHtml(coverUrl)}" alt="${escapeHtml(a.title)} cover photo" loading="lazy" decoding="async" />` : ''}
         <div class="row-between">
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
             <span class="pill">${escapeHtml(a.seasonLabel)} • ${yr}</span>
@@ -3344,6 +3362,18 @@ function render() {
           <label class="muted">Venue
             <input type="text" value="${escapeHtml(a.venue)}" placeholder="HMSR / Oley / Gym" data-venue-act="${escapeHtml(a.id)}" />
           </label>
+        </div>
+        <div class="row-between no-print" style="gap:8px;">
+          <label class="muted" style="flex:1;min-width:170px;">Cover Photo
+            <select data-cover-preset-act="${escapeHtml(a.id)}">
+              ${V700.WEB_COVER_PHOTO_PRESETS.map((p) => `<option value="${escapeHtml(p.key)}" ${curCoverKey === p.key ? 'selected' : ''}>${escapeHtml(p.label)}</option>`).join('')}
+              ${curCoverKey === 'CUSTOM' ? `<option value="CUSTOM" selected>Custom Photo (EXIF-Clean)</option>` : ''}
+            </select>
+          </label>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-self:flex-end;">
+            <button type="button" data-upload-cover-act="${escapeHtml(a.id)}" title="Upload custom cover photo (auto-strips EXIF &amp; GPS)">📷 Custom Photo</button>
+            <button type="button" data-open-rata-modal="${escapeHtml(a.track)}">🏹 RATA Range</button>
+          </div>
         </div>
         <label class="muted">AAR: What to Improve Next Year (rolls into ${yr + 1})
           <input type="text" value="${escapeHtml(a.aarFix || '')}" placeholder="e.g. Order 25 extra patches; add 2nd check-in lane" data-aar-act="${escapeHtml(a.id)}" />
@@ -9472,6 +9502,35 @@ function render() {
         const act = st.activities.find((x) => x.id === id);
         if (act) act.venue = inp.value.trim();
       });
+    };
+  });
+
+  canvas.querySelectorAll('[data-cover-preset-act]').forEach((sel) => {
+    sel.onchange = () => {
+      const id = sel.dataset.coverPresetAct;
+      const val = sel.value || 'AUTO';
+      ensureSignedInAndSave((st) => {
+        const act = (st.activities || []).find((x) => x.id === id);
+        if (act) act.coverPhotoKey = val;
+      });
+    };
+  });
+
+  canvas.querySelectorAll('[data-upload-cover-act]').forEach((btn) => {
+    btn.onclick = () => {
+      window.__pendingCoverUploadActId = btn.dataset.uploadCoverAct;
+      const fileInp = document.getElementById('cleanCoverFileInput');
+      if (fileInp) {
+        fileInp.value = '';
+        fileInp.click();
+      }
+    };
+  });
+
+  canvas.querySelectorAll('[data-open-rata-modal]').forEach((btn) => {
+    btn.onclick = () => {
+      const trk = btn.dataset.openRataModal || '';
+      openRataRangeCommandModal(trk);
     };
   });
 
@@ -16431,6 +16490,400 @@ if (warRoomTopBtn) {
       st.councilFederation = { ...cur, warRoomDualPaneEnabled: nextOn };
     });
     showBanner(nextOn ? '🖥️ Dual-Pane HQ War-Room Layout Enabled (Radio + Shelter + Live Ops) ✓' : 'Single-pane workspace restored.');
+  };
+}
+
+// =========================================================================
+// v21.1.0 Wave 11: Clean Google-Calendar-Style Photography & RATA Range Command
+// =========================================================================
+const toggleCleanPhotosBtn = document.getElementById('toggleCleanPhotosBtn');
+if (toggleCleanPhotosBtn) {
+  toggleCleanPhotosBtn.onclick = () => {
+    let nextPhotos = true;
+    ensureSignedInAndSave((st) => {
+      nextPhotos = st.showCleanEventPhotos === false;
+      st.showCleanEventPhotos = nextPhotos;
+    });
+    showBanner(nextPhotos ? 'Clean seasonal & event cover photos enabled' : 'Compact text-only view enabled');
+  };
+}
+
+const cleanCoverFileInput = document.getElementById('cleanCoverFileInput');
+if (cleanCoverFileInput) {
+  cleanCoverFileInput.onchange = async (ev) => {
+    const file = ev.target?.files?.[0];
+    const actId = window.__pendingCoverUploadActId;
+    if (!file || !actId) return;
+    try {
+      const cleanDataUrl = await V700.stripExifAndResizeCoverFile(file, 960);
+      ensureSignedInAndSave((st) => {
+        const act = (st.activities || []).find((x) => x.id === actId);
+        if (act) {
+          act.coverPhotoKey = 'CUSTOM';
+          act.coverPhotoDataUrl = cleanDataUrl;
+        }
+      });
+      showBanner('Cover photo updated (EXIF & GPS metadata stripped)');
+    } catch {
+      showBanner('Could not process selected photo.');
+    }
+  };
+}
+
+const rataDialog = document.getElementById('rataRangeCommandDialog');
+let rataModalSection = 'RATIO';
+let rataTimerTick = null;
+
+function printWebRataMarshalReport() {
+  const cfg = { ...V700.buildDefaultWebRataRangeCommand(), ...(appState.rataRangeCommand || {}) };
+  const spec = V700.WEB_RATA_DISCIPLINES.find((d) => d.code === cfg.activeDiscipline) || V700.WEB_RATA_DISCIPLINES[0];
+  const evalRes = V700.evaluateWebRataRatio(cfg);
+  const ranked = V700.rankWebRataPostalScores(cfg.postalScores);
+  const w = window.open('', '_blank', 'width=860,height=920');
+  if (!w) return;
+  w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"/><title>Frontier RATA Range Marshal Report</title>
+    <style>
+      body{font-family:system-ui,-apple-system,sans-serif;padding:28px 34px;color:#1f1f1f;line-height:1.45;}
+      h1{font-size:19px;margin:0 0 4px;color:#0b57d0;}
+      h2{font-size:13.5px;margin:18px 0 6px;border-bottom:1px solid #dfe4ec;padding-bottom:4px;}
+      .meta{font-size:12px;color:#444746;}
+      table{width:100%;border-collapse:collapse;font-size:12px;margin-top:6px;}
+      th,td{border:1px solid #dfe4ec;padding:6px 8px;text-align:left;}
+      th{background:#f0f4f9;}
+    </style></head><body>
+    <h1>FRONTIER DISTRICT • RATA RANGE MARSHAL &amp; ARMORER REPORT</h1>
+    <div class="meta">Hawk Mountain Council • Beaver Family Service Center (610) 926-3406 ext. 1218 / 1225 • Zero Youth PII</div>
+    <h2>1. Discipline, Credentials &amp; GTSS Ratio Verification</h2>
+    <div><strong>${escapeHtml(spec.label)}</strong> (${escapeHtml(cfg.activeTrackContext)}) • Status: <strong>${escapeHtml(cfg.lineStatus)}</strong></div>
+    <div>Verdict: <strong>${escapeHtml(evalRes.badge)}</strong> — ${escapeHtml(evalRes.detail)}</div>
+    <div>Range Officer: ${escapeHtml(cfg.rangeOfficerLeadName || '________________')} • Credential: ${escapeHtml(cfg.credentialCertIdNote || spec.requiredCredential)}</div>
+    <h2>2. Firing-Line Relay Schedule (${(cfg.relays || []).length} Relays • ${cfg.relayDurationMinutes}m Blocks)</h2>
+    <table><thead><tr><th>Relay #</th><th>Time</th><th>Unit / Den</th><th>Benches</th><th>Shooters</th><th>Status</th></tr></thead><tbody>
+      ${(cfg.relays || []).length ? cfg.relays.map((r) => `<tr><td>#${r.relayNumber}</td><td>${escapeHtml(r.timeLabel)}</td><td>${escapeHtml(r.unitLabel)}</td><td>${escapeHtml(r.benchAssignment)}</td><td>${r.shooterCount}</td><td>${escapeHtml(r.status)}</td></tr>`).join('') : '<tr><td colspan="6">No relays queued.</td></tr>'}
+    </tbody></table>
+    <h2>3. Armorer Ammunition, CO2, Target &amp; PPE Sanitation Ledger</h2>
+    <table><thead><tr><th>Item</th><th>Lot #</th><th>Issued</th><th>Returned</th><th>Expended</th><th>Variance</th></tr></thead><tbody>
+      ${(cfg.armorerLots || []).length ? cfg.armorerLots.map((l) => {
+        const variance = (Number(l.issuedQty) || 0) - ((Number(l.returnedUnfiredQty) || 0) + (Number(l.expendedQty) || 0));
+        return `<tr><td>${escapeHtml(l.itemLabel)}</td><td>${escapeHtml(l.lotCode || '—')}</td><td>${l.issuedQty}</td><td>${l.returnedUnfiredQty}</td><td>${l.expendedQty}</td><td>${variance}</td></tr>`;
+      }).join('') : '<tr><td colspan="6">No armorer lots logged.</td></tr>'}
+    </tbody></table>
+    <h2>4. Zero-PII Postal Shoot Qualifier Standings (Unit # + Bib # Only)</h2>
+    <table><thead><tr><th>Rank</th><th>Shooter Bib #</th><th>Unit #</th><th>Discipline</th><th>Points</th><th>X-Rings</th></tr></thead><tbody>
+      ${ranked.length ? ranked.map((s, idx) => `<tr><td>#${idx + 1}</td><td>${escapeHtml(s.shooterBib)}</td><td>${escapeHtml(s.unitLabel)}</td><td>${escapeHtml(s.discipline)}</td><td>${s.points}</td><td>${s.xRingCount}X</td></tr>`).join('') : '<tr><td colspan="6">No postal qualifiers logged.</td></tr>'}
+    </tbody></table>
+    <script>window.onload=()=>setTimeout(()=>window.print(),200);<\/script></body></html>`);
+  w.document.close();
+}
+
+function renderRataDialogBody() {
+  const body = document.getElementById('rataDialogBody');
+  if (!body) return;
+  const cfg = { ...V700.buildDefaultWebRataRangeCommand(), ...(appState.rataRangeCommand || {}) };
+  const spec = V700.WEB_RATA_DISCIPLINES.find((d) => d.code === cfg.activeDiscipline) || V700.WEB_RATA_DISCIPLINES[0];
+  const evalRes = V700.evaluateWebRataRatio(cfg);
+  const remSec = cfg.relayEndEpochMs > Date.now() ? Math.max(0, Math.floor((cfg.relayEndEpochMs - Date.now()) / 1000)) : 0;
+  const timerStr = remSec > 0
+    ? `Stop ${String(Math.floor(remSec / 60)).padStart(2, '0')}:${String(remSec % 60).padStart(2, '0')}`
+    : `Start ${cfg.relayDurationMinutes}m Relay`;
+  const isHold = cfg.lineStatus === 'CEASEFIRE_HOLD';
+  const ranked = V700.rankWebRataPostalScores(cfg.postalScores);
+
+  body.innerHTML = `
+    <img class="clean-cover-banner no-print" src="/photos/photo_compass_topo.jpg" alt="Frontier RATA Range Command" />
+    <div class="subtile">
+      <div class="row-between">
+        <div>
+          <strong>${escapeHtml(spec.label)} • Relay #${cfg.activeRelayNumber}</strong>
+          <div class="muted">${escapeHtml(cfg.lineStatus === 'HOT_FIRING' ? 'Hot Line — Firing Active' : isHold ? 'CEASEFIRE HOLD — Ground All Equipment' : 'Cold Line — Safe / Target Pull')}</div>
+        </div>
+        <span class="pill ${evalRes.pillClass}">${escapeHtml(evalRes.badge)}</span>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">
+        <button type="button" id="rataToggleHoldBtn" style="${isHold ? '' : 'background:var(--coral-bg);color:var(--coral);border-color:transparent;'}">${isHold ? 'Clear Hold -> Cold Line' : '🚨 Ceasefire Hold'}</button>
+        <button type="button" class="primary" id="rataToggleTimerBtn">${escapeHtml(timerStr)}</button>
+        <button type="button" id="rataNextRelayBtn">Next Relay →</button>
+        <button type="button" id="rataPrintPdfBtn">🖨️ Marshal PDF</button>
+      </div>
+    </div>
+
+    <div class="photo-chip-row">
+      ${[
+        ['RATIO', 'Ratios & Command'],
+        ['RELAYS', `Relays (${(cfg.relays || []).length})`],
+        ['ARMORER', `Armorer (${(cfg.armorerLots || []).length})`],
+        ['POSTAL', `Postal Shoot (${(cfg.postalScores || []).length})`],
+      ].map(([k, lbl]) => `<button type="button" class="pill-chip ${rataModalSection === k ? 'active' : ''}" data-rata-sec="${k}">${escapeHtml(lbl)}</button>`).join('')}
+    </div>
+
+    ${rataModalSection === 'RATIO' ? `
+      <div class="subtile">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+          <label class="muted">RATA Discipline
+            <select id="rataDisciplineSel">
+              ${V700.WEB_RATA_DISCIPLINES.map((d) => `<option value="${d.code}" ${cfg.activeDiscipline === d.code ? 'selected' : ''}>${escapeHtml(d.label)}</option>`).join('')}
+            </select>
+          </label>
+          <label class="muted">Program Track
+            <select id="rataTrackSel">
+              <option value="CUB_SCOUTS" ${cfg.activeTrackContext === 'CUB_SCOUTS' ? 'selected' : ''}>Cub Scouts</option>
+              <option value="SCOUTS_BSA" ${cfg.activeTrackContext === 'SCOUTS_BSA' ? 'selected' : ''}>Scouts BSA / Venturing</option>
+              <option value="DAY_CAMP" ${cfg.activeTrackContext === 'DAY_CAMP' ? 'selected' : ''}>District Day Camp</option>
+            </select>
+          </label>
+        </div>
+        <div class="muted">${escapeHtml(spec.ageRuleNote)}<br/><strong>${escapeHtml(evalRes.detail)}</strong></div>
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;">
+          <label class="muted">Active Benches<input type="number" min="1" max="32" id="rataBenchesInp" value="${cfg.activeFiringBenches}" /></label>
+          <label class="muted">Certified RSO / Lead<input type="number" min="0" max="16" id="rataRsoInp" value="${cfg.certifiedRsoOrRangemasters}" /></label>
+          <label class="muted">Line Coaches<input type="number" min="0" max="32" id="rataCoachInp" value="${cfg.certifiedInstructorsOrCoaches}" /></label>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+          <label class="muted">Range Officer Name<input id="rataLeadInp" value="${escapeHtml(cfg.rangeOfficerLeadName || '')}" placeholder="Range Officer" /></label>
+          <label class="muted">Credential / Cert ID<input id="rataCertInp" value="${escapeHtml(cfg.credentialCertIdNote || '')}" placeholder="${escapeHtml(spec.requiredCredential)}" /></label>
+        </div>
+        <button type="button" class="primary" id="rataSaveRatioBtn">Save Credentials &amp; Ratios</button>
+        <div style="border-top:1px solid var(--border);padding-top:8px;display:grid;gap:6px;">
+          <strong>"Is the Line Ready?" Command Sequence</strong>
+          ${V700.WEB_RATA_BRIEFING_STEPS.map(([sk, sl]) => {
+            const done = (cfg.checkedCommandSteps || []).includes(sk);
+            return `<label style="display:flex;gap:8px;align-items:center;font-size:13px;cursor:pointer;"><input type="checkbox" style="width:auto;" data-rata-step="${sk}" ${done ? 'checked' : ''} /><span>${escapeHtml(sl)}</span></label>`;
+          }).join('')}
+        </div>
+      </div>
+    ` : ''}
+
+    ${rataModalSection === 'RELAYS' ? `
+      <div class="subtile">
+        <div style="display:grid;grid-template-columns:1.2fr 0.9fr 1fr 0.7fr auto;gap:8px;align-items:end;">
+          <label class="muted">Unit / Den #<input id="rataRelUnit" placeholder="Pack 307 Den 2" /></label>
+          <label class="muted">Time<input id="rataRelTime" value="9:30 AM" /></label>
+          <label class="muted">Benches<input id="rataRelBench" value="Benches A–D" /></label>
+          <label class="muted">Shooters<input id="rataRelQty" type="number" min="1" max="32" value="6" /></label>
+          <button type="button" class="primary" id="rataAddRelayBtn">+ Relay</button>
+        </div>
+        <div style="display:grid;gap:6px;margin-top:6px;">
+          ${(cfg.relays || []).length ? cfg.relays.map((r) => `
+            <div class="row-between" style="padding:8px 10px;border-radius:10px;background:var(--surface);">
+              <span><strong>Relay #${r.relayNumber}</strong> • ${escapeHtml(r.unitLabel)} (${escapeHtml(r.timeLabel)} • ${escapeHtml(r.benchAssignment)} • ${r.shooterCount} shooters)</span>
+              <div style="display:flex;gap:6px;">
+                <button type="button" class="pill ${r.status === 'ON_LINE' ? 'good' : r.status === 'STAGED' ? 'warn' : ''}" data-rata-cycle-rel="${escapeHtml(r.id)}">${escapeHtml(r.status)}</button>
+                <button type="button" data-rata-del-rel="${escapeHtml(r.id)}">✕</button>
+              </div>
+            </div>
+          `).join('') : '<div class="muted">No relays queued yet.</div>'}
+        </div>
+      </div>
+    ` : ''}
+
+    ${rataModalSection === 'ARMORER' ? `
+      <div class="subtile">
+        <div style="display:grid;grid-template-columns:1.3fr 0.8fr 0.7fr 0.7fr 0.7fr auto;gap:8px;align-items:end;">
+          <label class="muted">Ammo / Target<input id="rataLotItem" placeholder=".22 Brick / Arrows / BBs" /></label>
+          <label class="muted">Lot #<input id="rataLotCode" placeholder="CCI-27A" /></label>
+          <label class="muted">Issued<input id="rataLotIss" type="number" min="0" value="500" /></label>
+          <label class="muted">Ret<input id="rataLotRet" type="number" min="0" value="120" /></label>
+          <label class="muted">Exp<input id="rataLotExp" type="number" min="0" value="380" /></label>
+          <button type="button" class="primary" id="rataAddLotBtn">+ Lot</button>
+        </div>
+        <div style="display:grid;gap:6px;margin-top:6px;">
+          ${(cfg.armorerLots || []).length ? cfg.armorerLots.map((l) => {
+            const v = (Number(l.issuedQty) || 0) - ((Number(l.returnedUnfiredQty) || 0) + (Number(l.expendedQty) || 0));
+            return `<div class="row-between" style="padding:8px 10px;border-radius:10px;background:var(--surface);">
+              <span><strong>${escapeHtml(l.itemLabel)}</strong> ${l.lotCode ? `(Lot ${escapeHtml(l.lotCode)})` : ''} — Issued ${l.issuedQty} • Ret ${l.returnedUnfiredQty} • Exp ${l.expendedQty}</span>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <span class="pill ${v === 0 ? 'good' : 'warn'}">${v === 0 ? 'Reconciled' : `Var ${v}`}</span>
+                <button type="button" data-rata-del-lot="${escapeHtml(l.id)}">✕</button>
+              </div>
+            </div>`;
+          }).join('') : '<div class="muted">No armorer lots logged yet.</div>'}
+        </div>
+      </div>
+    ` : ''}
+
+    ${rataModalSection === 'POSTAL' ? `
+      <div class="subtile">
+        <div style="display:grid;grid-template-columns:1fr 1fr 0.8fr 0.8fr auto;gap:8px;align-items:end;">
+          <label class="muted">Unit #<input id="rataPostUnit" placeholder="Troop 358" /></label>
+          <label class="muted">Shooter Bib #<input id="rataPostBib" placeholder="R-104" /></label>
+          <label class="muted">Points<input id="rataPostPts" type="number" min="0" value="46" /></label>
+          <label class="muted">X-Rings<input id="rataPostX" type="number" min="0" value="2" /></label>
+          <button type="button" class="primary" id="rataAddPostalBtn">+ Score</button>
+        </div>
+        <div style="display:grid;gap:6px;margin-top:6px;">
+          ${ranked.length ? ranked.map((s, idx) => `
+            <div class="row-between" style="padding:8px 10px;border-radius:10px;background:var(--surface);">
+              <span><strong>#${idx + 1} Bib ${escapeHtml(s.shooterBib)}</strong> (${escapeHtml(s.unitLabel)} • ${escapeHtml(s.discipline)})</span>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <span class="pill good">${s.points} pts • ${s.xRingCount}X</span>
+                <button type="button" data-rata-del-post="${escapeHtml(s.id)}">✕</button>
+              </div>
+            </div>
+          `).join('') : '<div class="muted">No postal target qualifiers recorded yet (Zero Youth PII — Unit # &amp; Bib # only).</div>'}
+        </div>
+      </div>
+    ` : ''}
+  `;
+
+  const saveRata = (mutator) => {
+    ensureSignedInAndSave((st) => {
+      st.rataRangeCommand = { ...V700.buildDefaultWebRataRangeCommand(), ...(st.rataRangeCommand || {}) };
+      mutator(st.rataRangeCommand);
+    });
+    renderRataDialogBody();
+  };
+
+  body.querySelectorAll('[data-rata-sec]').forEach((b) => {
+    b.onclick = () => {
+      rataModalSection = b.dataset.rataSec;
+      renderRataDialogBody();
+    };
+  });
+
+  const holdBtn = document.getElementById('rataToggleHoldBtn');
+  if (holdBtn) {
+    holdBtn.onclick = () => saveRata((rc) => {
+      rc.lineStatus = rc.lineStatus === 'CEASEFIRE_HOLD' ? 'COLD_SAFE' : 'CEASEFIRE_HOLD';
+      rc.relayEndEpochMs = 0;
+    });
+  }
+  const timerBtn = document.getElementById('rataToggleTimerBtn');
+  if (timerBtn) {
+    timerBtn.onclick = () => saveRata((rc) => {
+      if (rc.relayEndEpochMs > Date.now()) {
+        rc.relayEndEpochMs = 0;
+        rc.lineStatus = 'COLD_SAFE';
+      } else {
+        rc.relayEndEpochMs = Date.now() + (Number(rc.relayDurationMinutes) || 15) * 60000;
+        rc.lineStatus = 'HOT_FIRING';
+      }
+    });
+  }
+  const nextBtn = document.getElementById('rataNextRelayBtn');
+  if (nextBtn) {
+    nextBtn.onclick = () => saveRata((rc) => {
+      Object.assign(rc, V700.advanceWebRataRelay(rc));
+    });
+  }
+  const pdfBtn = document.getElementById('rataPrintPdfBtn');
+  if (pdfBtn) pdfBtn.onclick = () => printWebRataMarshalReport();
+
+  const discSel = document.getElementById('rataDisciplineSel');
+  if (discSel) discSel.onchange = () => saveRata((rc) => { rc.activeDiscipline = discSel.value; });
+  const trkSel = document.getElementById('rataTrackSel');
+  if (trkSel) trkSel.onchange = () => saveRata((rc) => { rc.activeTrackContext = trkSel.value; });
+  const saveRatioBtn = document.getElementById('rataSaveRatioBtn');
+  if (saveRatioBtn) {
+    saveRatioBtn.onclick = () => saveRata((rc) => {
+      rc.activeFiringBenches = Math.max(1, Math.min(32, Number(document.getElementById('rataBenchesInp')?.value) || 8));
+      rc.certifiedRsoOrRangemasters = Math.max(0, Math.min(16, Number(document.getElementById('rataRsoInp')?.value) || 0));
+      rc.certifiedInstructorsOrCoaches = Math.max(0, Math.min(32, Number(document.getElementById('rataCoachInp')?.value) || 0));
+      rc.rangeOfficerLeadName = document.getElementById('rataLeadInp')?.value.trim() || '';
+      rc.credentialCertIdNote = document.getElementById('rataCertInp')?.value.trim() || '';
+    });
+  }
+  body.querySelectorAll('[data-rata-step]').forEach((cb) => {
+    cb.onchange = () => saveRata((rc) => {
+      const sk = cb.dataset.rataStep;
+      const set = new Set(rc.checkedCommandSteps || []);
+      if (cb.checked) set.add(sk); else set.delete(sk);
+      rc.checkedCommandSteps = Array.from(set);
+    });
+  });
+
+  const addRelayBtn = document.getElementById('rataAddRelayBtn');
+  if (addRelayBtn) {
+    addRelayBtn.onclick = () => {
+      const unitLabel = document.getElementById('rataRelUnit')?.value.trim();
+      if (!unitLabel) return;
+      const timeLabel = document.getElementById('rataRelTime')?.value.trim() || 'TBD';
+      const benchAssignment = document.getElementById('rataRelBench')?.value.trim() || 'Benches A–D';
+      const shooterCount = Math.max(1, Math.min(32, Number(document.getElementById('rataRelQty')?.value) || 6));
+      saveRata((rc) => {
+        const list = Array.isArray(rc.relays) ? rc.relays : [];
+        const nextNum = list.reduce((mx, x) => Math.max(mx, x.relayNumber || 0), 0) + 1;
+        const status = list.some((x) => x.status === 'ON_LINE') ? 'STAGED' : 'ON_LINE';
+        rc.relays = [...list, { id: `rel-${Date.now()}`, relayNumber: nextNum, timeLabel, unitLabel, benchAssignment, shooterCount, status }];
+        if (status === 'ON_LINE') rc.activeRelayNumber = nextNum;
+      });
+    };
+  }
+  body.querySelectorAll('[data-rata-cycle-rel]').forEach((b) => {
+    b.onclick = () => saveRata((rc) => {
+      const order = ['STAGED', 'ON_LINE', 'COMPLETE'];
+      rc.relays = (rc.relays || []).map((r) => r.id === b.dataset.rataCycleRel ? { ...r, status: order[(order.indexOf(r.status) + 1) % order.length] } : r);
+    });
+  });
+  body.querySelectorAll('[data-rata-del-rel]').forEach((b) => {
+    b.onclick = () => saveRata((rc) => { rc.relays = (rc.relays || []).filter((r) => r.id !== b.dataset.rataDelRel); });
+  });
+
+  const addLotBtn = document.getElementById('rataAddLotBtn');
+  if (addLotBtn) {
+    addLotBtn.onclick = () => {
+      const itemLabel = document.getElementById('rataLotItem')?.value.trim();
+      if (!itemLabel) return;
+      const lotCode = document.getElementById('rataLotCode')?.value.trim() || '';
+      const issuedQty = Math.max(0, Number(document.getElementById('rataLotIss')?.value) || 0);
+      const returnedUnfiredQty = Math.max(0, Number(document.getElementById('rataLotRet')?.value) || 0);
+      const expendedQty = Math.max(0, Number(document.getElementById('rataLotExp')?.value) || 0);
+      saveRata((rc) => {
+        rc.armorerLots = [...(rc.armorerLots || []), { id: `lot-${Date.now()}`, itemLabel, lotCode, issuedQty, returnedUnfiredQty, expendedQty, eyeEarSanitized: true }];
+      });
+    };
+  }
+  body.querySelectorAll('[data-rata-del-lot]').forEach((b) => {
+    b.onclick = () => saveRata((rc) => { rc.armorerLots = (rc.armorerLots || []).filter((l) => l.id !== b.dataset.rataDelLot); });
+  });
+
+  const addPostalBtn = document.getElementById('rataAddPostalBtn');
+  if (addPostalBtn) {
+    addPostalBtn.onclick = () => {
+      const unitLabel = document.getElementById('rataPostUnit')?.value.trim();
+      const shooterBib = document.getElementById('rataPostBib')?.value.trim();
+      if (!unitLabel || !shooterBib) return;
+      const points = Math.max(0, Number(document.getElementById('rataPostPts')?.value) || 0);
+      const xRingCount = Math.max(0, Number(document.getElementById('rataPostX')?.value) || 0);
+      saveRata((rc) => {
+        rc.postalScores = [...(rc.postalScores || []), { id: `ps-${Date.now()}`, discipline: rc.activeDiscipline, unitLabel, shooterBib, points, xRingCount }];
+      });
+    };
+  }
+  body.querySelectorAll('[data-rata-del-post]').forEach((b) => {
+    b.onclick = () => saveRata((rc) => { rc.postalScores = (rc.postalScores || []).filter((s) => s.id !== b.dataset.rataDelPost); });
+  });
+}
+
+function openRataRangeCommandModal(trackHint = '') {
+  if (trackHint && ['CUB_SCOUTS', 'SCOUTS_BSA', 'DAY_CAMP'].includes(trackHint) && !appState.rataRangeCommand) {
+    appState.rataRangeCommand = { ...V700.buildDefaultWebRataRangeCommand(), activeTrackContext: trackHint };
+  }
+  renderRataDialogBody();
+  if (rataTimerTick) clearInterval(rataTimerTick);
+  rataTimerTick = setInterval(() => {
+    if (rataDialog?.open && (appState.rataRangeCommand?.relayEndEpochMs || 0) > Date.now()) {
+      const btn = document.getElementById('rataToggleTimerBtn');
+      if (btn) {
+        const rem = Math.max(0, Math.floor((appState.rataRangeCommand.relayEndEpochMs - Date.now()) / 1000));
+        btn.textContent = `Stop ${String(Math.floor(rem / 60)).padStart(2, '0')}:${String(rem % 60).padStart(2, '0')}`;
+      }
+    }
+  }, 1000);
+  rataDialog?.showModal();
+}
+
+const rataQuickTopBtn = document.getElementById('rataQuickTopBtn');
+if (rataQuickTopBtn) {
+  rataQuickTopBtn.onclick = () => {
+    document.getElementById('quickToolsPopover')?.hidePopover?.();
+    openRataRangeCommandModal();
+  };
+}
+const closeRataDialogBtn = document.getElementById('closeRataDialogBtn');
+if (closeRataDialogBtn) {
+  closeRataDialogBtn.onclick = () => {
+    if (rataTimerTick) { clearInterval(rataTimerTick); rataTimerTick = null; }
+    rataDialog?.close();
   };
 }
 

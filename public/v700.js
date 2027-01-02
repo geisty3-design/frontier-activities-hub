@@ -12032,3 +12032,207 @@ export async function restoreWebRollingCheckpoint(appState = {}, checkpointId = 
   };
 }
 
+// ============================================================================
+// v21.1.0 — WAVE 11: CLEAN GOOGLE-CALENDAR-STYLE SEASONAL PHOTOGRAPHY &
+// RANGE & TARGET ACTIVITIES (RATA) RELAY, ARMORER & RATIO COMMAND
+// ============================================================================
+
+export const WEB_COVER_PHOTO_PRESETS = [
+  { key: 'AUTO', label: 'Auto Seasonal', url: null, caption: 'Matches season & event type' },
+  { key: 'frontier_ridge', label: 'Frontier Ridge', url: '/photos/photo_frontier_ridge.jpg', caption: 'Blue Mountain & Appalachian Ridge' },
+  { key: 'hmsr_camp', label: 'HMSR Camp', url: '/photos/photo_hmsr_camp.jpg', caption: 'Hawk Mountain Scout Reservation' },
+  { key: 'klondike_sled', label: 'Winter Klondike', url: '/photos/photo_klondike_sled.jpg', caption: 'Winter Klondike Trail & Sled' },
+  { key: 'trail_bridge', label: 'Trail Bridge', url: '/photos/photo_trail_bridge.jpg', caption: 'Woodland Trail & Pioneering Bridge' },
+  { key: 'compass_topo', label: 'Compass & Topo', url: '/photos/photo_compass_topo.jpg', caption: 'Orienteering, Navigation & Fieldcraft' },
+  { key: 'camp_coffee', label: 'Camp Hospitality', url: '/photos/photo_camp_coffee.jpg', caption: 'Morning Camp Coffee & Roundtable' },
+  { key: 'NONE', label: 'No Photo', url: null, caption: 'Compact text-only card' },
+];
+
+export function inferWebCoverPresetKey(act = {}) {
+  const txt = `${act.title || ''} ${act.categoryKey || ''} ${act.seasonLabel || ''} ${act.venue || ''}`.toLowerCase();
+  const mMatch = /^(\d{4})-(\d{2})-\d{2}$/.exec(String(act.targetDate || '').trim());
+  const month = mMatch ? Number(mMatch[2]) : 0;
+
+  if (/klondike|sled|winter|okpik/.test(txt)) return 'klondike_sled';
+  if (/day camp|hmsr|hawk mountain|summer/.test(txt)) return 'hmsr_camp';
+  if (/orienteer|compass|first aid|range|rata|archery/.test(txt)) return 'compass_topo';
+  if (/pioneer|bridge|crossover|webelos|regatta/.test(txt)) return 'trail_bridge';
+  if (/cook|dinner|banquet|roundtable|coffee/.test(txt)) return 'camp_coffee';
+  if (month === 12 || month === 1 || month === 2) return 'klondike_sled';
+  if (month >= 3 && month <= 5) return 'trail_bridge';
+  if (month >= 6 && month <= 8) return 'hmsr_camp';
+  if (act.track === 'DAY_CAMP') return 'hmsr_camp';
+  return 'frontier_ridge';
+}
+
+export function resolveWebActivityCoverUrl(act = {}) {
+  const key = act.coverPhotoKey || 'AUTO';
+  if (key === 'NONE') return null;
+  if (key === 'CUSTOM' && typeof act.coverPhotoDataUrl === 'string' && act.coverPhotoDataUrl.startsWith('data:image/')) {
+    return act.coverPhotoDataUrl;
+  }
+  const resolvedKey = key === 'AUTO' || key === 'CUSTOM' ? inferWebCoverPresetKey(act) : key;
+  const hit = WEB_COVER_PHOTO_PRESETS.find((p) => p.key === resolvedKey);
+  return hit?.url || '/photos/photo_frontier_ridge.jpg';
+}
+
+export function resolveWebSeasonalBanner(activeTab = 'CUB_SCOUTS', nowDate = new Date()) {
+  if (activeTab === 'DAY_CAMP') return '/photos/photo_hmsr_camp.jpg';
+  if (activeTab === 'HAWK_MOUNTAIN_COUNCIL') return '/photos/photo_camp_coffee.jpg';
+  if (activeTab === 'FRONTIER_DISTRICT') return '/photos/photo_compass_topo.jpg';
+  const m = nowDate.getMonth() + 1;
+  if (m === 12 || m <= 2) return '/photos/photo_klondike_sled.jpg';
+  if (m >= 3 && m <= 5) return '/photos/photo_trail_bridge.jpg';
+  if (m >= 6 && m <= 8) return '/photos/photo_hmsr_camp.jpg';
+  return '/photos/photo_frontier_ridge.jpg';
+}
+
+export function stripExifAndResizeCoverFile(file, maxEdgePx = 960) {
+  return new Promise((resolve, reject) => {
+    if (!file) return reject(new Error('No image selected'));
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Failed to read image'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Invalid image format'));
+      img.onload = () => {
+        const longest = Math.max(img.width || 1, img.height || 1);
+        const scale = longest > maxEdgePx ? maxEdgePx / longest : 1;
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+        // Re-encoding from canvas strips 100% of raw EXIF/GPS/device metadata
+        resolve(canvas.toDataURL('image/jpeg', 0.82));
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+export const WEB_RATA_DISCIPLINES = [
+  { code: 'ARCHERY', label: 'Archery', requiredCredential: 'USA Archery Level 1+ or Scouting Rangemaster', maxPerSup: 8, maxPerCoach: 8, cubEligible: true, ageRuleNote: 'Cub Scouts (District/Council range) & Scouts BSA/Venturing • Max 1:8 line ratio' },
+  { code: 'BB_GUN', label: 'BB Gun', requiredCredential: 'NRA RSO or Scouting Rangemaster', maxPerSup: 8, maxPerCoach: 8, cubEligible: true, ageRuleNote: 'Tiger–AOL & Scouts BSA (Lions not eligible for BB; Tigers 1:1 adult partner)' },
+  { code: 'SLINGSHOT', label: 'Slingshot', requiredCredential: 'Scouting Rangemaster or NRA RSO', maxPerSup: 8, maxPerCoach: 8, cubEligible: true, ageRuleNote: 'Lion–AOL Cub Scouts & Scouts BSA (District/Council range) • Max 1:8 line ratio' },
+  { code: 'RIFLE_22', label: '.22 Rimfire Rifle', requiredCredential: 'NRA Certified RSO + NRA Rifle Instructor', maxPerSup: 8, maxPerCoach: 2, cubEligible: false, ageRuleNote: 'Scouts BSA, Venturing & Sea Scouts ONLY (Not permitted for Cub Scouts)' },
+  { code: 'SHOTGUN', label: 'Shotgun / Clays', requiredCredential: 'NRA Certified RSO + NRA Shotgun Instructor', maxPerSup: 8, maxPerCoach: 1, cubEligible: false, ageRuleNote: 'Scouts BSA, Venturing & Sea Scouts ONLY • Strict 1:1 coach at firing station' },
+  { code: 'CHALKBALL', label: 'Chalkball / Sporting Arrows', requiredCredential: 'NRA Certified RSO or Trained Rangemaster', maxPerSup: 8, maxPerCoach: 4, cubEligible: false, ageRuleNote: 'Scouts BSA, Venturing & Sea Scouts ONLY (Targets only — zero human targets)' },
+  { code: 'TOMAHAWK', label: 'Tomahawk / Throwing', requiredCredential: 'Trained Range Supervisor (21+)', maxPerSup: 4, maxPerCoach: 4, cubEligible: false, ageRuleNote: 'Scouts BSA, Venturing & Sea Scouts ONLY • 15-ft bay spacing & max 1:4 ratio' },
+];
+
+export const WEB_RATA_BRIEFING_STEPS = [
+  ['cmd-ppe', '1. Eye & ear/arm-guard PPE fitted on all shooters & coaches behind wait line'],
+  ['cmd-flags', '2. Red range flag raised, downrange berm & side safety gates verified clear'],
+  ['cmd-ready-q', '3. Range Officer call: "Archers / Shooters to the line — Is the Line Ready?"'],
+  ['cmd-load', '4. Range Officer call: "The Line Is Ready — Load / Nock on command only"'],
+  ['cmd-fire', '5. Range Officer call: "Commence Firing" (1 whistle blast)'],
+  ['cmd-cease', '6. End of relay: "Cease Fire — Unload, actions open / bows racked, step back"'],
+  ['cmd-cold', '7. Chamber/bow check verified -> "The Line Is Cold & Safe — Retrieve targets"'],
+];
+
+export function buildDefaultWebRataRangeCommand() {
+  return {
+    activeDiscipline: 'ARCHERY',
+    activeTrackContext: 'CUB_SCOUTS',
+    activeFiringBenches: 8,
+    certifiedRsoOrRangemasters: 1,
+    certifiedInstructorsOrCoaches: 2,
+    rangeOfficerLeadName: '',
+    credentialCertIdNote: '',
+    lineStatus: 'COLD_SAFE',
+    relayDurationMinutes: 15,
+    activeRelayNumber: 1,
+    relayEndEpochMs: 0,
+    ceasefireReasonNote: '',
+    checkedCommandSteps: [],
+    relays: [],
+    armorerLots: [],
+    postalScores: [],
+  };
+}
+
+export function evaluateWebRataRatio(rawCfg = {}) {
+  const cfg = { ...buildDefaultWebRataRangeCommand(), ...(rawCfg || {}) };
+  const spec = WEB_RATA_DISCIPLINES.find((d) => d.code === cfg.activeDiscipline) || WEB_RATA_DISCIPLINES[0];
+  const benches = Math.max(1, Math.min(32, Number(cfg.activeFiringBenches) || 8));
+  const reqSup = Math.max(1, Math.ceil(benches / spec.maxPerSup));
+  const needsSeparateCoach = ['RIFLE_22', 'SHOTGUN', 'CHALKBALL'].includes(spec.code);
+  const reqCoach = needsSeparateCoach ? Math.max(1, Math.ceil(benches / spec.maxPerCoach)) : reqSup;
+
+  if (cfg.activeTrackContext === 'CUB_SCOUTS' && !spec.cubEligible) {
+    return {
+      isCompliant: false,
+      badge: 'Cub Track Restricted',
+      detail: `${spec.label} is restricted to Scouts BSA / Venturing / Sea Scouts under GTSS.`,
+      pillClass: 'urgent',
+      requiredSupervisors: reqSup,
+      requiredCoaches: reqCoach,
+    };
+  }
+  if (cfg.lineStatus === 'CEASEFIRE_HOLD') {
+    return {
+      isCompliant: false,
+      badge: 'CEASEFIRE HOLD',
+      detail: cfg.ceasefireReasonNote || 'All equipment grounded & actions open until Range Officer clears hold.',
+      pillClass: 'urgent',
+      requiredSupervisors: reqSup,
+      requiredCoaches: reqCoach,
+    };
+  }
+  const supShort = Math.max(0, reqSup - (Number(cfg.certifiedRsoOrRangemasters) || 0));
+  const coachShort = needsSeparateCoach ? Math.max(0, reqCoach - (Number(cfg.certifiedInstructorsOrCoaches) || 0)) : 0;
+  if (supShort === 0 && coachShort === 0) {
+    return {
+      isCompliant: true,
+      badge: `Ratio Verified (${benches} Benches)`,
+      detail: `${spec.label}: ${cfg.certifiedRsoOrRangemasters}/${reqSup} RSO/Rangemaster • ${spec.requiredCredential}`,
+      pillClass: 'good',
+      requiredSupervisors: reqSup,
+      requiredCoaches: reqCoach,
+    };
+  }
+  const parts = [];
+  if (supShort > 0) parts.push(`+${supShort} RSO/Lead`);
+  if (coachShort > 0) parts.push(`+${coachShort} Coach`);
+  return {
+    isCompliant: false,
+    badge: `Needs ${parts.join(' & ')}`,
+    detail: `For ${benches} benches in ${spec.label}, GTSS requires ${reqSup} supervisor(s) and ${reqCoach} line coach(es).`,
+    pillClass: 'warn',
+    requiredSupervisors: reqSup,
+    requiredCoaches: reqCoach,
+  };
+}
+
+export function rankWebRataPostalScores(scores = []) {
+  return [...(Array.isArray(scores) ? scores : [])].sort((a, b) => {
+    const dp = (Number(b.points) || 0) - (Number(a.points) || 0);
+    if (dp !== 0) return dp;
+    const dx = (Number(b.xRingCount) || 0) - (Number(a.xRingCount) || 0);
+    if (dx !== 0) return dx;
+    return String(a.shooterBib || '').localeCompare(String(b.shooterBib || ''));
+  });
+}
+
+export function advanceWebRataRelay(rawCfg = {}) {
+  const cfg = { ...buildDefaultWebRataRangeCommand(), ...(rawCfg || {}) };
+  const relays = [...(Array.isArray(cfg.relays) ? cfg.relays : [])].sort((a, b) => (a.relayNumber || 0) - (b.relayNumber || 0));
+  if (!relays.length) {
+    return { ...cfg, activeRelayNumber: (Number(cfg.activeRelayNumber) || 1) + 1, lineStatus: 'COLD_SAFE', relayEndEpochMs: 0 };
+  }
+  const curOnline = relays.find((r) => r.status === 'ON_LINE');
+  const nextStaged = relays.find((r) => r.status === 'STAGED');
+  const updated = relays.map((r) => {
+    if (curOnline && r.id === curOnline.id) return { ...r, status: 'COMPLETE' };
+    if (nextStaged && r.id === nextStaged.id) return { ...r, status: 'ON_LINE' };
+    return r;
+  });
+  const nextNum = nextStaged ? nextStaged.relayNumber : ((curOnline?.relayNumber || cfg.activeRelayNumber) + 1);
+  return { ...cfg, relays: updated, activeRelayNumber: nextNum, lineStatus: 'COLD_SAFE', relayEndEpochMs: 0 };
+}
+
+

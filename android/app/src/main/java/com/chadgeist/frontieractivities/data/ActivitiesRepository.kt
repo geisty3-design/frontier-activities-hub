@@ -651,6 +651,8 @@ object ActivitiesSeedAndCodec {
                     })
                     put("packingListNotes", a.packingListNotes)
                     put("checkInLogisticsNotes", a.checkInLogisticsNotes)
+                    put("coverPhotoKey", a.coverPhotoKey)
+                    put("coverPhotoDataUrl", a.coverPhotoDataUrl)
                 })
             }
         })
@@ -1391,6 +1393,8 @@ object ActivitiesSeedAndCodec {
         root.put("accessibilityAndCockpit", com.chadgeist.frontieractivities.util.V1940CommandSuite.encodeAccessibilityAndCockpitJson(state.accessibilityAndCockpit))
         root.put("councilFederation", com.chadgeist.frontieractivities.util.V2000CommandSuite.encodeCouncilFederationJson(state.councilFederation))
         root.put("rollingCheckpoints", com.chadgeist.frontieractivities.util.V2000CommandSuite.encodeRollingCheckpointsArray(state.rollingCheckpoints))
+        root.put("showCleanEventPhotos", state.showCleanEventPhotos)
+        root.put("rataRangeCommand", com.chadgeist.frontieractivities.util.V2110CommandSuite.encodeRataConfigJson(state.rataRangeCommand))
 
         return root.toString(2)
     }
@@ -1605,6 +1609,8 @@ object ActivitiesSeedAndCodec {
                             aarNotes = o.optString("aarNotes", ""),
                             googleCalendarEventId = o.optString("googleCalendarEventId", ""),
                             deviceCalendarEventId = o.optLong("deviceCalendarEventId", 0L),
+                            coverPhotoKey = o.optString("coverPhotoKey", "AUTO"),
+                            coverPhotoDataUrl = o.optString("coverPhotoDataUrl", ""),
                         )
                     )
                 }
@@ -2861,6 +2867,10 @@ object ActivitiesSeedAndCodec {
             ),
             rollingCheckpoints = com.chadgeist.frontieractivities.util.V2000CommandSuite.decodeRollingCheckpointsArray(
                 root.optJSONArray("rollingCheckpoints")
+            ),
+            showCleanEventPhotos = root.optBoolean("showCleanEventPhotos", true),
+            rataRangeCommand = com.chadgeist.frontieractivities.util.V2110CommandSuite.decodeRataConfigJson(
+                root.optJSONObject("rataRangeCommand")
             ),
             dayCampSupport = dayCampSupport,
             meetingNotes = meetingNotes,

@@ -266,6 +266,17 @@ data class WatchSnapshot(
     val dayCampDirector: WatchDayCampDirectorStub = WatchDayCampDirectorStub(),
     val v19Command: WatchV19CommandStub = WatchV19CommandStub(),
     val v20Autonomous: WatchV20AutonomousStub = WatchV20AutonomousStub(),
+    val v21Rata: WatchV21RataStub = WatchV21RataStub(),
+)
+
+data class WatchV21RataStub(
+    val disciplineLabel: String = "Archery",
+    val lineStatus: String = "COLD_SAFE",
+    val ratioBadge: String = "Ratio Verified",
+    val activeRelayNumber: Int = 1,
+    val relayDurationMinutes: Int = 15,
+    val relayEndEpochMs: Long = 0L,
+    val onLineUnitSummary: String = "Cold Line • Ready",
 )
 
 data class WatchV20AutonomousStub(
@@ -856,6 +867,17 @@ object WatchStoreAndSync {
                     checkpointCount = v20.optInt("checkpointCount", 0),
                 )
             } ?: WatchV20AutonomousStub(),
+            v21Rata = root.optJSONObject("v21Rata")?.let { vr ->
+                WatchV21RataStub(
+                    disciplineLabel = vr.optString("disciplineLabel", "Archery"),
+                    lineStatus = vr.optString("lineStatus", "COLD_SAFE"),
+                    ratioBadge = vr.optString("ratioBadge", "Ratio Verified"),
+                    activeRelayNumber = vr.optInt("activeRelayNumber", 1),
+                    relayDurationMinutes = vr.optInt("relayDurationMinutes", 15),
+                    relayEndEpochMs = vr.optLong("relayEndEpochMs", 0L),
+                    onLineUnitSummary = vr.optString("onLineUnitSummary", "Cold Line • Ready"),
+                )
+            } ?: WatchV21RataStub(),
         )
     }
 
@@ -869,6 +891,15 @@ object WatchStoreAndSync {
         put("eventBoardCode", s.eventBoardCode)
         put("volunteerBoardCode", s.volunteerBoardCode)
         put("vanityBaseUrl", s.vanityBaseUrl)
+        put("v21Rata", JSONObject().apply {
+            put("disciplineLabel", s.v21Rata.disciplineLabel)
+            put("lineStatus", s.v21Rata.lineStatus)
+            put("ratioBadge", s.v21Rata.ratioBadge)
+            put("activeRelayNumber", s.v21Rata.activeRelayNumber)
+            put("relayDurationMinutes", s.v21Rata.relayDurationMinutes)
+            put("relayEndEpochMs", s.v21Rata.relayEndEpochMs)
+            put("onLineUnitSummary", s.v21Rata.onLineUnitSummary)
+        })
         put("v20Autonomous", JSONObject().apply {
             put("autonomousLocked", s.v20Autonomous.autonomousLocked)
             put("warRoomEnabled", s.v20Autonomous.warRoomEnabled)

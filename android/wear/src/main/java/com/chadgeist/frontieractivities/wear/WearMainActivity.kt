@@ -1598,6 +1598,149 @@ fun FrontierPixelWatch4App(
                 }
             }
 
+            // 0F. v21.1.0 RATA Range Officer Relay Timer & Ceasefire Haptic Lock
+            item {
+                val rata = snapshot.v21Rata
+                val isCeasefire = rata.lineStatus == "CEASEFIRE_HOLD"
+                val rataRemSec = if (rata.relayEndEpochMs > nowEpochMs) {
+                    ((rata.relayEndEpochMs - nowEpochMs) / 1000L).toInt().coerceAtLeast(0)
+                } else 0
+
+                WatchDeckCard(
+                    eyebrow = if (isCeasefire) "CEASEFIRE HOLD ACTIVE" else "RATA RANGE • ${rata.disciplineLabel.uppercase()}",
+                    accent = if (isCeasefire) WatchCoral else WatchEmerald,
+                ) {
+                    Text(
+                        text = if (isCeasefire) {
+                            "CEASEFIRE • GROUND ALL GEAR"
+                        } else if (rataRemSec > 0) {
+                            "Relay #${rata.activeRelayNumber} • %02d:%02d".format(rataRemSec / 60, rataRemSec % 60)
+                        } else {
+                            "Relay #${rata.activeRelayNumber} • ${rata.ratioBadge}"
+                        },
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isCeasefire) WatchCoral else WatchTextPrimary,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        text = rata.onLineUnitSummary,
+                        fontSize = 9.5.sp,
+                        color = WatchTextMuted,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        CompactChip(
+                            onClick = {
+                                val nextHold = !isCeasefire
+                                if (nextHold) {
+                                    WatchHaptics.playSignatureByCode(context, "WEATHER_HOLD")
+                                } else {
+                                    WatchHaptics.tick(context)
+                                }
+                                val updatedLocal = snapshot.copy(
+                                    v21Rata = rata.copy(
+                                        lineStatus = if (nextHold) "CEASEFIRE_HOLD" else "COLD_SAFE",
+                                        relayEndEpochMs = 0L,
+                                    )
+                                )
+                                snapshot = WatchStoreAndSync.saveSnapshotObject(context, updatedLocal)
+                                scope.launch {
+                                    val (sent, _) = WatchStoreAndSync.sendOrQueueCommandToPhone(
+                                        context,
+                                        JSONObject()
+                                            .put("action", "TRIGGER_RATA_CEASEFIRE_HOLD")
+                                            .put("hold", nextHold),
+                                    )
+                                    wristToast = when {
+                                        nextHold && sent -> "CEASEFIRE HOLD synced"
+                                        nextHold -> "CEASEFIRE HOLD (offline)"
+                                        else -> "Cold Line Safe"
+                                    }
+                                }
+                            },
+                            label = {
+                                Text(
+                                    text = if (isCeasefire) "Clear" else "Ceasefire",
+                                    fontSize = 9.sp,
+                                    maxLines = 1,
+                                )
+                            },
+                            colors = ChipDefaults.primaryChipColors(
+                                backgroundColor = if (isCeasefire) WatchEmerald else WatchCoral,
+                                contentColor = Color.Black,
+                            ),
+                            modifier = Modifier.weight(1.1f),
+                        )
+
+                        CompactChip(
+                            onClick = {
+                                WatchHaptics.twoMinuteWarning(context)
+                                val nextRunning = rataRemSec <= 0
+                                val nextEnd = if (nextRunning) System.currentTimeMillis() + rata.relayDurationMinutes * 60_000L else 0L
+                                val updatedLocal = snapshot.copy(
+                                    v21Rata = rata.copy(
+                                        lineStatus = if (nextRunning) "HOT_FIRING" else "COLD_SAFE",
+                                        relayEndEpochMs = nextEnd,
+                                    )
+                                )
+                                snapshot = WatchStoreAndSync.saveSnapshotObject(context, updatedLocal)
+                                scope.launch {
+                                    WatchStoreAndSync.sendOrQueueCommandToPhone(
+                                        context,
+                                        JSONObject().put("action", "TOGGLE_RATA_RELAY_TIMER"),
+                                    )
+                                    wristToast = if (nextRunning) "Relay #${rata.activeRelayNumber} Started" else "Relay Stopped"
+                                }
+                            },
+                            label = {
+                                Text(
+                                    text = if (rataRemSec > 0) "Stop" else "${rata.relayDurationMinutes}m",
+                                    fontSize = 9.sp,
+                                    maxLines = 1,
+                                )
+                            },
+                            colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                            modifier = Modifier.weight(0.85f),
+                        )
+
+                        CompactChip(
+                            onClick = {
+                                WatchHaptics.tick(context)
+                                val nextNum = rata.activeRelayNumber + 1
+                                val updatedLocal = snapshot.copy(
+                                    v21Rata = rata.copy(
+                                        activeRelayNumber = nextNum,
+                                        lineStatus = "COLD_SAFE",
+                                        relayEndEpochMs = 0L,
+                                    )
+                                )
+                                snapshot = WatchStoreAndSync.saveSnapshotObject(context, updatedLocal)
+                                scope.launch {
+                                    WatchStoreAndSync.sendOrQueueCommandToPhone(
+                                        context,
+                                        JSONObject().put("action", "ADVANCE_RATA_RELAY"),
+                                    )
+                                    wristToast = "Relay #$nextNum Staged"
+                                }
+                            },
+                            label = { Text("Next", fontSize = 9.sp, maxLines = 1) },
+                            colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                            modifier = Modifier.weight(0.85f),
+                        )
+                    }
+                }
+            }
+
             // 1. Live NWS Venue Weather, Wind-Chill & 30-Minute GTSS Weather Hold Card
             if (activeWeatherHold != null || snapshot.venueWeather.recommendHold || activeOrgFilter in setOf("FRONTIER_DISTRICT", "DAY_CAMP", "CUB_SCOUTS", "SCOUTS_BSA", "ALL")) {
                 item {

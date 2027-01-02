@@ -215,6 +215,8 @@ data class DistrictActivity(
     val aarNotes: String = "",
     val googleCalendarEventId: String = "",
     val deviceCalendarEventId: Long = 0L,
+    val coverPhotoKey: String = "AUTO",
+    val coverPhotoDataUrl: String = "",
 )
 
 data class SupportTeamMember(
@@ -482,6 +484,9 @@ data class ActivitiesHubState(
     val councilFederation: com.chadgeist.frontieractivities.util.CouncilFederationHubConfig =
         com.chadgeist.frontieractivities.util.CouncilFederationHubConfig(),
     val rollingCheckpoints: List<com.chadgeist.frontieractivities.util.RollingWorkspaceCheckpoint> = emptyList(),
+    val showCleanEventPhotos: Boolean = true,
+    val rataRangeCommand: com.chadgeist.frontieractivities.util.RataRangeCommandConfig =
+        com.chadgeist.frontieractivities.util.RataRangeCommandConfig(),
     val dayCampSupport: List<DayCampSupportItem> = emptyList(),
     val meetingNotes: List<MeetingNote> = emptyList(),
     val actionItems: List<CommitteeActionItem> = emptyList(),

@@ -19,6 +19,7 @@
         </div>
       </div>
       <div class="top-actions">
+        <button id="toggleCleanPhotosBtn" type="button" title="Toggle clean seasonal &amp; event cover photos">🖼️ Photos</button>
         <button id="gcalSyncTopBtn" class="emerald" type="button">📅 Sync Calendar</button>
         <button id="addEventTopBtn" type="button">+ Add Event</button>
         <div class="quick-tools-wrap">
@@ -26,6 +27,7 @@
           <div id="quickToolsPopover" popover="auto" class="quick-tools-popover">
             <div class="eyebrow" style="padding:4px 8px 6px;">Field &amp; Projector Utilities</div>
             <button id="qrScannerTopBtn" type="button">📷 Express Camera QR &amp; Barcode Scanner</button>
+            <button id="rataQuickTopBtn" type="button">🏹 RATA Shooting Sports, Relays &amp; Armorer</button>
             <button id="marshalToolbarTopBtn" type="button">📣 Marshal Strobe, Whistle &amp; Timer</button>
             <button id="campTruckCockpitTopBtn" type="button">🚛 Camp-Truck Hands-Free Audio Cockpit</button>
             <button id="warRoomTopBtn" type="button">🖥️ Dual-Pane HQ War-Room Layout</button>
@@ -47,10 +49,12 @@
       </div>
     </header>
 
+    <input type="file" id="cleanCoverFileInput" accept="image/*" style="display:none;" aria-hidden="true" />
     <div id="authNotice" class="alert-banner no-print" role="alert" style="display:none;"></div>
     <div id="nativeBridgeNotice" class="alert-banner no-print" style="display:none;"></div>
 
     <section class="hero" id="heroSection">
+      <img id="heroSeasonalPhoto" class="clean-cover-banner no-print" src="/photos/photo_frontier_ridge.jpg" alt="Frontier District seasonal outdoor landscape" loading="eager" decoding="async" />
       <div>
         <div class="eyebrow" id="heroEyebrow">Cub Scouts • Frontier Packs</div>
         <h1 id="heroTitle">Cub Scout Events &amp; Pack Operations</h1>
@@ -356,6 +360,15 @@
       </a>
     </div>
     <div id="campTruckCockpitTranscript" class="subtile" style="margin-top:12px;font-size:13.5px;"></div>
+  </dialog>
+
+  <!-- v21.1.0 Wave 11 Clean Single-Screen RATA Shooting Sports, Relays & Armorer Command Dialog -->
+  <dialog id="rataRangeCommandDialog" role="dialog" aria-modal="true" aria-labelledby="rataDialogTitle" closedby="any" style="max-width:760px;width:95vw;max-height:90dvh;overflow-y:auto;">
+    <div class="row-between">
+      <h3 id="rataDialogTitle" style="margin:0;">🏹 RATA Shooting Sports, Relays &amp; Armorer</h3>
+      <button type="button" id="closeRataDialogBtn">Close</button>
+    </div>
+    <div id="rataDialogBody" style="display:grid;gap:14px;margin-top:12px;"></div>
   </dialog>
 
   <script src="https://accounts.google.com/gsi/client" async defer></script>

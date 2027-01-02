@@ -473,6 +473,14 @@ object CloudSyncManager {
         val mergedRollingCheckpoints = (primary.rollingCheckpoints + secondary.rollingCheckpoints)
             .distinctBy { it.id }
             .take(10)
+        val mergedRataRangeCommand = primary.rataRangeCommand.copy(
+            rangeOfficerLeadName = primary.rataRangeCommand.rangeOfficerLeadName.ifBlank { secondary.rataRangeCommand.rangeOfficerLeadName },
+            credentialCertIdNote = primary.rataRangeCommand.credentialCertIdNote.ifBlank { secondary.rataRangeCommand.credentialCertIdNote },
+            checkedCommandSteps = (primary.rataRangeCommand.checkedCommandSteps + secondary.rataRangeCommand.checkedCommandSteps).distinct(),
+            relays = (primary.rataRangeCommand.relays + secondary.rataRangeCommand.relays).distinctBy { it.id },
+            armorerLots = (primary.rataRangeCommand.armorerLots + secondary.rataRangeCommand.armorerLots).distinctBy { it.id },
+            postalScores = (primary.rataRangeCommand.postalScores + secondary.rataRangeCommand.postalScores).distinctBy { it.id },
+        )
 
         return primary.copy(
             schemaVersion = 6,
@@ -538,6 +546,7 @@ object CloudSyncManager {
             accessibilityAndCockpit = mergedAccessibility,
             councilFederation = mergedFederation,
             rollingCheckpoints = mergedRollingCheckpoints,
+            rataRangeCommand = mergedRataRangeCommand,
             meetingNotes = mergedNotes,
         )
     }

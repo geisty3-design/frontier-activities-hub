@@ -563,6 +563,23 @@ object PhoneWearSyncManager {
             put("checkpointCount", state.rollingCheckpoints.size)
         })
 
+        // Wave 11 (v21.1.0): RATA Range Officer Relay Timer & Ceasefire Haptic Lock
+        val rata = state.rataRangeCommand
+        val rataSpec = com.chadgeist.frontieractivities.util.RataDiscipline.specFor(rata.activeDiscipline)
+        val rataEval = com.chadgeist.frontieractivities.util.V2110CommandSuite.evaluateRataRatio(rata)
+        val onLineSlot = rata.relays.firstOrNull { it.status == "ON_LINE" }
+        val onLineSummary = onLineSlot?.let { "Relay #${it.relayNumber}: ${it.unitLabel} (${it.benchAssignment})" }
+            ?: com.chadgeist.frontieractivities.util.RataLineStatus.label(rata.lineStatus)
+        root.put("v21Rata", JSONObject().apply {
+            put("disciplineLabel", rataSpec.label)
+            put("lineStatus", rata.lineStatus)
+            put("ratioBadge", rataEval.badge)
+            put("activeRelayNumber", rata.activeRelayNumber)
+            put("relayDurationMinutes", rata.relayDurationMinutes)
+            put("relayEndEpochMs", rata.relayEndEpochMs)
+            put("onLineUnitSummary", onLineSummary)
+        })
+
         return root.toString()
     }
 
@@ -583,6 +600,61 @@ object PhoneWearSyncManager {
                 stateChanged = false,
                 summaryLabel = "Synced with Pixel Watch 4",
             )
+
+            "TRIGGER_RATA_CEASEFIRE_HOLD" -> {
+                val holdActive = if (obj.has("hold")) {
+                    obj.optBoolean("hold", true)
+                } else {
+                    state.rataRangeCommand.lineStatus != com.chadgeist.frontieractivities.util.RataLineStatus.CEASEFIRE_HOLD
+                }
+                val nextStatus = if (holdActive) {
+                    com.chadgeist.frontieractivities.util.RataLineStatus.CEASEFIRE_HOLD
+                } else {
+                    com.chadgeist.frontieractivities.util.RataLineStatus.COLD_SAFE
+                }
+                val nextRata = state.rataRangeCommand.copy(
+                    lineStatus = nextStatus,
+                    relayEndEpochMs = 0L,
+                )
+                WatchCommandOutcome(
+                    updatedState = state.copy(rataRangeCommand = nextRata),
+                    stateChanged = true,
+                    summaryLabel = if (holdActive) "RATA CEASEFIRE HOLD triggered from Watch 4"
+                    else "RATA Ceasefire cleared -> Cold Line",
+                )
+            }
+
+            "TOGGLE_RATA_RELAY_TIMER" -> {
+                val cur = state.rataRangeCommand
+                val isRunning = cur.relayEndEpochMs > nowEpochMs
+                val nextRata = if (isRunning) {
+                    cur.copy(
+                        relayEndEpochMs = 0L,
+                        lineStatus = com.chadgeist.frontieractivities.util.RataLineStatus.COLD_SAFE,
+                    )
+                } else {
+                    cur.copy(
+                        relayEndEpochMs = nowEpochMs + cur.relayDurationMinutes * 60_000L,
+                        lineStatus = com.chadgeist.frontieractivities.util.RataLineStatus.HOT_FIRING,
+                    )
+                }
+                WatchCommandOutcome(
+                    updatedState = state.copy(rataRangeCommand = nextRata),
+                    stateChanged = true,
+                    summaryLabel = if (isRunning) "Stopped RATA Relay #${cur.activeRelayNumber} -> Cold Line"
+                    else "Started ${cur.relayDurationMinutes}m RATA Relay #${cur.activeRelayNumber}",
+                )
+            }
+
+            "ADVANCE_RATA_RELAY" -> {
+                val nextRata = com.chadgeist.frontieractivities.util.V2110CommandSuite
+                    .advanceToNextRelay(state.rataRangeCommand.copy(relayEndEpochMs = 0L))
+                WatchCommandOutcome(
+                    updatedState = state.copy(rataRangeCommand = nextRata),
+                    stateChanged = true,
+                    summaryLabel = "Advanced RATA Range to Relay #${nextRata.activeRelayNumber}",
+                )
+            }
 
             "TOGGLE_WATCH_WEEKEND_AUTONOMOUS" -> {
                 val targetLock = if (obj.has("locked")) {

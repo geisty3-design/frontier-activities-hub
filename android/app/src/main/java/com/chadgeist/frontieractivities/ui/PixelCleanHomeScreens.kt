@@ -2,7 +2,10 @@ package com.chadgeist.frontieractivities.ui
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -18,14 +21,19 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.chadgeist.frontieractivities.model.*
 import com.chadgeist.frontieractivities.ui.components.StatusPill
+import com.chadgeist.frontieractivities.util.CleanCoverPhotoCatalog
 import com.chadgeist.frontieractivities.util.EventTimerNotificationHelper
 import com.chadgeist.frontieractivities.util.FieldIntents
 import com.chadgeist.frontieractivities.util.V500CommandSuite
@@ -145,7 +153,8 @@ fun PixelEventsHomeScreen(
             }
         }
 
-        // Clean At-a-Glance Summary Card
+        // Clean At-a-Glance Summary Card (with optional unobstructed seasonal header photo)
+        val seasonalBanner = remember(today) { CleanCoverPhotoCatalog.inferSeasonalBannerKey(today) }
         Surface(
             shape = RoundedCornerShape(22.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -156,12 +165,24 @@ fun PixelEventsHomeScreen(
                 modifier = Modifier.padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
+                if (state.showCleanEventPhotos && seasonalBanner.drawableRes != null) {
+                    Image(
+                        painter = painterResource(id = seasonalBanner.drawableRes),
+                        contentDescription = seasonalBanner.caption,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(118.dp)
+                            .clip(RoundedCornerShape(16.dp)),
+                    )
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "${state.selectedCycleYear} Schedule",
                             style = MaterialTheme.typography.headlineSmall,
@@ -175,8 +196,21 @@ fun PixelEventsHomeScreen(
                     }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
+                        IconButton(
+                            onClick = {
+                                val next = !state.showCleanEventPhotos
+                                onUpdateState(state.copy(showCleanEventPhotos = next))
+                                onShowToast(if (next) "Clean photo cards enabled" else "Compact text view enabled")
+                            },
+                        ) {
+                            Icon(
+                                imageVector = if (state.showCleanEventPhotos) Icons.Outlined.Photo else Icons.Outlined.ViewHeadline,
+                                contentDescription = "Toggle event photos",
+                                tint = if (state.showCleanEventPhotos) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                         IconButton(
                             onClick = {
                                 val prevYr = (state.selectedCycleYear - 1).coerceAtLeast(2025)
@@ -249,7 +283,7 @@ fun PixelEventsHomeScreen(
             }
         }
 
-        // Clean Organization Track Filter Chips
+        // Clean Organization Track Filter Chips + Photos/Compact Toggle Chip
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -268,6 +302,21 @@ fun PixelEventsHomeScreen(
                     label = { Text(label) },
                 )
             }
+            FilterChip(
+                selected = state.showCleanEventPhotos,
+                onClick = {
+                    val next = !state.showCleanEventPhotos
+                    onUpdateState(state.copy(showCleanEventPhotos = next))
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Outlined.Photo,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                },
+                label = { Text(if (state.showCleanEventPhotos) "Photos" else "Compact") },
+            )
         }
 
         // Event List (Google Calendar Agenda Style)
@@ -312,6 +361,7 @@ fun PixelEventsHomeScreen(
                     PixelCleanEventRowCard(
                         activity = act,
                         today = today,
+                        showCleanPhoto = state.showCleanEventPhotos,
                         onClick = { onSelectActivity(act.id) },
                     )
                 }
@@ -367,9 +417,42 @@ private fun PixelSummaryMetricTile(
 }
 
 @Composable
+private fun PixelCleanActivityCoverImage(
+    activity: DistrictActivity,
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 14.dp,
+) {
+    val customBitmap = remember(activity.coverPhotoKey, activity.coverPhotoDataUrl) {
+        if (activity.coverPhotoKey == CleanCoverPhotoCatalog.CUSTOM && activity.coverPhotoDataUrl.isNotBlank()) {
+            CleanCoverPhotoCatalog.decodeDataUrlBitmap(activity.coverPhotoDataUrl)
+        } else null
+    }
+    val drawableRes = remember(activity.id, activity.title, activity.track, activity.seasonLabel, activity.targetDate, activity.coverPhotoKey) {
+        if (customBitmap != null) null else CleanCoverPhotoCatalog.resolveDrawableRes(activity)
+    }
+
+    if (customBitmap != null) {
+        Image(
+            bitmap = customBitmap.asImageBitmap(),
+            contentDescription = "${activity.title} cover photo",
+            contentScale = ContentScale.Crop,
+            modifier = modifier.clip(RoundedCornerShape(cornerRadius)),
+        )
+    } else if (drawableRes != null) {
+        Image(
+            painter = painterResource(id = drawableRes),
+            contentDescription = "${activity.title} cover photo",
+            contentScale = ContentScale.Crop,
+            modifier = modifier.clip(RoundedCornerShape(cornerRadius)),
+        )
+    }
+}
+
+@Composable
 private fun PixelCleanEventRowCard(
     activity: DistrictActivity,
     today: LocalDate,
+    showCleanPhoto: Boolean,
     onClick: () -> Unit,
 ) {
     val parsedDate = remember(activity.targetDate) {
@@ -386,6 +469,7 @@ private fun PixelCleanEventRowCard(
     }
     val doneTasks = activity.checklist.count { it.done }
     val totalTasks = activity.checklist.size
+    val hasCover = showCleanPhoto && activity.coverPhotoKey != CleanCoverPhotoCatalog.NONE
 
     Surface(
         modifier = Modifier
@@ -398,7 +482,7 @@ private fun PixelCleanEventRowCard(
     ) {
         Row(
             modifier = Modifier.padding(14.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // Google Calendar–style Date Tile
@@ -409,7 +493,7 @@ private fun PixelCleanEventRowCard(
                 } else {
                     MaterialTheme.colorScheme.surfaceContainerHigh
                 },
-                modifier = Modifier.size(width = 54.dp, height = 58.dp),
+                modifier = Modifier.size(width = 52.dp, height = 58.dp),
             ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -474,6 +558,14 @@ private fun PixelCleanEventRowCard(
                         )
                     }
                 }
+            }
+
+            if (hasCover) {
+                PixelCleanActivityCoverImage(
+                    activity = activity,
+                    modifier = Modifier.size(width = 58.dp, height = 58.dp),
+                    cornerRadius = 12.dp,
+                )
             }
 
             Icon(
@@ -616,6 +708,25 @@ private fun PixelEventDetailScreen(
     var newRosTime by remember { mutableStateOf("") }
     var newRosTitle by remember { mutableStateOf("") }
 
+    val customCoverLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent(),
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val cleanDataUrl = CleanCoverPhotoCatalog.importExifStrippedCoverDataUrl(context, uri)
+            if (cleanDataUrl != null) {
+                saveActivity(
+                    activity.copy(
+                        coverPhotoKey = CleanCoverPhotoCatalog.CUSTOM,
+                        coverPhotoDataUrl = cleanDataUrl,
+                    )
+                )
+                onShowToast("Cover photo updated (EXIF/GPS stripped)")
+            } else {
+                onShowToast("Could not load selected image")
+            }
+        }
+    }
+
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -653,7 +764,7 @@ private fun PixelEventDetailScreen(
             }
         }
 
-        // Event Header
+        // Event Header (with clean unobstructed Google-Calendar-style cover photo)
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -662,8 +773,17 @@ private fun PixelEventDetailScreen(
         ) {
             Column(
                 modifier = Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                if (state.showCleanEventPhotos && activity.coverPhotoKey != CleanCoverPhotoCatalog.NONE) {
+                    PixelCleanActivityCoverImage(
+                        activity = activity,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(152.dp),
+                        cornerRadius = 16.dp,
+                    )
+                }
                 Text(
                     text = activity.title,
                     style = MaterialTheme.typography.headlineSmall,
@@ -719,6 +839,39 @@ private fun PixelEventDetailScreen(
                         modifier = Modifier.padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
+                        Text(
+                            text = "Cover Photo",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            val currentPhotoKey = activity.coverPhotoKey.ifBlank { CleanCoverPhotoCatalog.AUTO }
+                            CleanCoverPhotoCatalog.presets.forEach { opt ->
+                                FilterChip(
+                                    selected = currentPhotoKey == opt.key,
+                                    onClick = {
+                                        saveActivity(activity.copy(coverPhotoKey = opt.key))
+                                    },
+                                    label = { Text(opt.label) },
+                                )
+                            }
+                            FilterChip(
+                                selected = currentPhotoKey == CleanCoverPhotoCatalog.CUSTOM && activity.coverPhotoDataUrl.isNotBlank(),
+                                onClick = { customCoverLauncher.launch("image/*") },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Outlined.AddPhotoAlternate,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                },
+                                label = { Text("Custom Photo") },
+                            )
+                        }
+
                         Text(
                             text = "Organization Track",
                             style = MaterialTheme.typography.labelMedium,
@@ -1050,6 +1203,7 @@ private fun PixelEventDetailScreen(
                     when (activity.track) {
                         ActivityTrack.CUB_SCOUTS -> listOf(
                             Triple("pinewood_derby", "Pinewood Derby & Track Timer", "5.00 oz inspection, Perfect-N heats, USB timer & pit queue"),
+                            Triple("rata_range_command", "RATA Range, Relays & Armorer", "BB, Archery & Slingshot ratios, relay tickets, ammo lots & postal shoot"),
                             Triple("regatta_space", "Raingutter Regatta & Space Derby", "Double-elimination craft brackets & spring scoring"),
                             Triple("qr_gate_scanner", "QR Check-In & Car Inspection Tags", "Camera QR gate scanner, Express Passes & Avery 5160 stickers"),
                             Triple("leader_family_guides", "Leader & Bilingual Family Guides", "2-page Cubmaster guide & English/Spanish family packing PDF"),
@@ -1058,6 +1212,7 @@ private fun PixelEventDetailScreen(
                         )
                         ActivityTrack.DAY_CAMP -> listOf(
                             Triple("day_camp_5day", "5-Day Day Camp Plan & Camp Crier", "Mon-Fri themes, Den Walkers, daily rations & staff briefing PDF"),
+                            Triple("rata_range_command", "RATA Range, Relays & Armorer", "BB, Archery & Slingshot ratios, relay tickets, ammo lots & postal shoot"),
                             Triple("day_camp_safety", "Den Headcount Parity & Hydration Bell", "Morning/dismissal parity check, Heat-Index bell & NCAP vault"),
                             Triple("safe_range", "Shooting Sports & Range Preflight", "BB, Archery & Slingshot Rangemaster ratios & throughput"),
                             Triple("qr_gate_scanner", "QR Gate Scanner & Volunteer Clock", "Camera QR check-in & volunteer arrival/departure hours"),
@@ -1065,6 +1220,7 @@ private fun PixelEventDetailScreen(
                         )
                         else -> listOf(
                             Triple("first_aid_meet", "First Aid Meet & Judge Stopwatch", "100-pt patrol scenarios, countdown timer & chief judge tie-breaker"),
+                            Triple("rata_range_command", "RATA Range, Relays & Armorer", "Archery, .22 Rifle, Shotgun, Chalkball & Tomahawk ratios, relays & lots"),
                             Triple("klondike_orienteering", "Klondike Derby & Timed Orienteering", "Yukon town sled scoring, timed waves & custom competitions"),
                             Triple("trail_map_gps", "Offline Trail Map & Venue GPS", "GeoJSON/GPX camp map, compass bearings & Watch 4 Wayfinder"),
                             Triple("safe_range", "SAFE Preflight, Range & Dress Rehearsal", "25-point readiness audit, range ratios & Emergency Action Plan"),

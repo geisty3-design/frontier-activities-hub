@@ -704,5 +704,49 @@ body.large-print-wcag-aaa button {
   gap: 14px;
 }
 
+/* v21.1.0 Wave 11 — Clean Google-Calendar-Style Seasonal & Event Cover Photography (Zero Overlays, CLS = 0) */
+.clean-cover-banner {
+  width: 100%;
+  height: 132px;
+  object-fit: cover;
+  object-position: center 42%;
+  border-radius: 14px;
+  display: block;
+  border: 1px solid var(--border);
+  background: var(--surface-high);
+}
 
+.clean-event-cover {
+  width: 100%;
+  height: 136px;
+  object-fit: cover;
+  object-position: center 45%;
+  border-radius: 14px;
+  display: block;
+  border: 1px solid var(--border);
+  background: var(--surface-high);
+}
 
+.photo-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.photo-chip-row button.pill-chip {
+  padding: 5px 11px;
+  font-size: 12px;
+  border-radius: 999px;
+}
+
+.photo-chip-row button.pill-chip.active {
+  background: var(--copper-strong);
+  color: var(--on-primary);
+  border-color: transparent;
+}
+
+body.compact-no-photos .clean-cover-banner,
+body.compact-no-photos .clean-event-cover {
+  display: none !important;
+}

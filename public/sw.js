@@ -1,5 +1,19 @@
-const CACHE_NAME = 'frontier-activities-hub-v21.0.0';
-const ASSETS = ['/', '/index.html', '/styles.css', '/app.js', '/v700.js', '/icon.svg', '/manifest.webmanifest'];
+const CACHE_NAME = 'frontier-activities-hub-v21.1.0';
+const ASSETS = [
+  '/',
+  '/index.html',
+  '/styles.css',
+  '/app.js',
+  '/v700.js',
+  '/icon.svg',
+  '/manifest.webmanifest',
+  '/photos/photo_frontier_ridge.jpg',
+  '/photos/photo_hmsr_camp.jpg',
+  '/photos/photo_klondike_sled.jpg',
+  '/photos/photo_trail_bridge.jpg',
+  '/photos/photo_compass_topo.jpg',
+  '/photos/photo_camp_coffee.jpg',
+];
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();

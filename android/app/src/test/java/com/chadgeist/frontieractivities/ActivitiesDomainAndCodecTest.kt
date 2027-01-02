@@ -3125,12 +3125,92 @@ class ActivitiesDomainAndCodecTest {
         assertEquals(2, cloudMerged.councilFederation.subCampAssignments.size)
         assertEquals(10, cloudMerged.rollingCheckpoints.size)
     }
+
+    @Test
+    fun v2110CleanPhotosAndRataRangeCommandSuite() {
+        val seed = ActivitiesSeedAndCodec.createCleanBaselineState()
+
+        // 1. Clean Seasonal & Event Cover Photography inference
+        val klondikeAct = DistrictActivity(
+            id = "kl-2027",
+            title = "Frontier Winter Klondike Derby",
+            track = ActivityTrack.SCOUTS_BSA,
+            categoryKey = "KLONDIKE",
+            cycleYear = 2027,
+            seasonLabel = "Winter",
+            targetDate = "2027-01-23",
+            coverPhotoKey = "AUTO",
+        )
+        assertEquals(
+            "klondike_sled",
+            com.chadgeist.frontieractivities.util.CleanCoverPhotoCatalog.inferPresetKeyForActivity(klondikeAct),
+        )
+
+        // 2. RATA GTSS Ratio & Age-Restriction Verifier
+        val restrictedCubShotgun = com.chadgeist.frontieractivities.util.RataRangeCommandConfig(
+            activeDiscipline = com.chadgeist.frontieractivities.util.RataDiscipline.SHOTGUN,
+            activeTrackContext = ActivityTrack.CUB_SCOUTS,
+            activeFiringBenches = 2,
+            certifiedRsoOrRangemasters = 1,
+            certifiedInstructorsOrCoaches = 2,
+        )
+        val restrictedEval = com.chadgeist.frontieractivities.util.V2110CommandSuite.evaluateRataRatio(restrictedCubShotgun)
+        assertFalse(restrictedEval.isCompliant)
+        assertEquals("Cub Track Restricted", restrictedEval.badge)
+
+        val validBsaShotgun = restrictedCubShotgun.copy(
+            activeTrackContext = ActivityTrack.SCOUTS_BSA,
+            activeFiringBenches = 2,
+            certifiedRsoOrRangemasters = 1,
+            certifiedInstructorsOrCoaches = 2,
+            relays = listOf(
+                com.chadgeist.frontieractivities.util.RataRelaySlot("r1", 1, "9:00 AM", "Troop 358", "Pads 1–2", 2, "ON_LINE"),
+                com.chadgeist.frontieractivities.util.RataRelaySlot("r2", 2, "9:20 AM", "Troop 585", "Pads 1–2", 2, "STAGED"),
+            ),
+            armorerLots = listOf(
+                com.chadgeist.frontieractivities.util.RataArmorerLotEntry("l1", "20ga Target Loads", "WIN-27", 100, 25, 75, true),
+            ),
+            postalScores = listOf(
+                com.chadgeist.frontieractivities.util.RataPostalQualifierScore("p1", "SHOTGUN", "Troop 358", "R-102", 44, 1),
+                com.chadgeist.frontieractivities.util.RataPostalQualifierScore("p2", "SHOTGUN", "Troop 585", "R-109", 47, 3),
+            ),
+        )
+        val validEval = com.chadgeist.frontieractivities.util.V2110CommandSuite.evaluateRataRatio(validBsaShotgun)
+        assertTrue(validEval.isCompliant)
+        assertEquals(0, validBsaShotgun.armorerLots.first().varianceQty)
+
+        val ranked = com.chadgeist.frontieractivities.util.V2110CommandSuite.rankPostalScores(validBsaShotgun.postalScores)
+        assertEquals("R-109", ranked.first().shooterBib)
+
+        // 3. Pixel Watch 4 Ceasefire Hold & Relay Advance Commands + Full JSON Round-Trip
+        val withRata = seed.copy(
+            activities = listOf(klondikeAct.copy(coverPhotoKey = "hmsr_camp")),
+            showCleanEventPhotos = false,
+            rataRangeCommand = validBsaShotgun,
+        )
+        val holdCmd = com.chadgeist.frontieractivities.wearsync.PhoneWearSyncManager.applyWatchCommandToState(
+            withRata,
+            """{"action":"TRIGGER_RATA_CEASEFIRE_HOLD","hold":true}""",
+        )
+        assertTrue(holdCmd.stateChanged)
+        assertEquals("CEASEFIRE_HOLD", holdCmd.updatedState.rataRangeCommand.lineStatus)
+
+        val nextRelCmd = com.chadgeist.frontieractivities.wearsync.PhoneWearSyncManager.applyWatchCommandToState(
+            holdCmd.updatedState,
+            """{"action":"ADVANCE_RATA_RELAY"}""",
+        )
+        assertEquals(2, nextRelCmd.updatedState.rataRangeCommand.activeRelayNumber)
+        assertEquals("ON_LINE", nextRelCmd.updatedState.rataRangeCommand.relays.first { it.relayNumber == 2 }.status)
+
+        val encoded = ActivitiesSeedAndCodec.encodeToJson(nextRelCmd.updatedState)
+        val decoded = ActivitiesSeedAndCodec.decodeFromJson(encoded)
+        assertFalse(decoded.showCleanEventPhotos)
+        assertEquals("hmsr_camp", decoded.activities.first().coverPhotoKey)
+        assertEquals(2, decoded.rataRangeCommand.relays.size)
+        assertEquals(1, decoded.rataRangeCommand.armorerLots.size)
+        assertEquals(2, decoded.rataRangeCommand.postalScores.size)
+    }
 }
-
-
-
-
-
 
 
 

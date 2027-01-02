@@ -362,6 +362,27 @@ class WatchStoreCodecTest {
         assertEquals("SAVE_WRIST_CHECKPOINT", parsedQueue[1].getString("action"))
         assertEquals("Ridge Offline", parsedQueue[1].getString("label"))
     }
+
+    @Test
+    fun v2110RataRangeWatchSnapshotRoundTrip() {
+        val base = WatchStoreAndSync.defaultSnapshot(LocalDate.of(2027, 6, 19))
+        val snap = base.copy(
+            v21Rata = WatchV21RataStub(
+                disciplineLabel = "Archery",
+                lineStatus = "CEASEFIRE_HOLD",
+                ratioBadge = "CEASEFIRE HOLD",
+                activeRelayNumber = 3,
+                relayDurationMinutes = 15,
+                relayEndEpochMs = 0L,
+                onLineUnitSummary = "Relay #3: Pack 307 (Benches A–D)",
+            ),
+        )
+        val decoded = WatchStoreAndSync.decodeSnapshot(WatchStoreAndSync.encodeSnapshot(snap))
+        assertEquals("Archery", decoded.v21Rata.disciplineLabel)
+        assertEquals("CEASEFIRE_HOLD", decoded.v21Rata.lineStatus)
+        assertEquals(3, decoded.v21Rata.activeRelayNumber)
+        assertEquals("Relay #3: Pack 307 (Benches A–D)", decoded.v21Rata.onLineUnitSummary)
+    }
 }
 
 

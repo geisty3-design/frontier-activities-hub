@@ -124,6 +124,15 @@ private val PIXEL_TOOLBOX_ENTRIES = listOf(
 
     // 3. SAFETY, RANGE & READINESS
     PixelToolboxEntry(
+        id = "rata_range_command",
+        categoryKey = "SAFETY",
+        categoryLabel = "Safety, Range & Readiness",
+        title = "RATA Shooting Sports, Relays & Armorer",
+        subtitle = "BB, Archery, Slingshot, .22, Shotgun, Chalkball & Tomahawk ratios, relay tickets, ammo lots & postal shoot",
+        icon = Icons.Outlined.GpsFixed,
+        keywords = "rata range archery bb rifle shotgun slingshot tomahawk chalkball relay armorer ammo ceasefire postal",
+    ),
+    PixelToolboxEntry(
         id = "safe_range",
         categoryKey = "SAFETY",
         categoryLabel = "Safety, Range & Readiness",
@@ -612,6 +621,14 @@ private fun PixelSingleToolDetailContent(
                 V800VoiceFieldMemoAndBriefingCard(
                     state = state,
                     activeOrgSection = "FRONTIER_DISTRICT",
+                    onUpdateState = onUpdateState,
+                    onShowToast = onShowToast,
+                )
+            }
+
+            "rata_range_command" -> {
+                V2110RataRangeCommandScreen(
+                    state = state,
                     onUpdateState = onUpdateState,
                     onShowToast = onShowToast,
                 )
