@@ -150,10 +150,10 @@ fun V2000CouncilFederationAndMicroSiteCard(
     BentoCard {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             SectionHeaderRow(
-                eyebrow = "Council Multi-District Federation & Zero-PII Public Portal",
                 title = "Joint-Camporee Split & Event Micro-Site",
+                subtitle = "Council Multi-District Federation & Zero-PII Public Portal",
                 trailing = {
-                    StatusPill(text = split.cupLeaderBadge, tone = split.tone)
+                    StatusPill(label = split.cupLeaderBadge, tone = split.tone)
                 },
             )
 
@@ -452,7 +452,7 @@ fun V2000CouncilFederationAndMicroSiteCard(
                     modifier = Modifier.weight(1f),
                 )
                 StatusPill(
-                    text = if (fed.portalPublished) "🟢 LIVE" else "🔒 DRAFT",
+                    label = if (fed.portalPublished) "🟢 LIVE" else "🔒 DRAFT",
                     tone = if (fed.portalPublished) HorizonVerdictTone.GOOD else HorizonVerdictTone.NEUTRAL,
                 )
             }
@@ -682,11 +682,11 @@ fun V2000RolloverExecutiveReportAndCapsuleVaultCard(
     BentoCard {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             SectionHeaderRow(
-                eyebrow = "Annual Program Blueprint, Boardroom Report & SHA-256 Vault",
                 title = "$srcYear Executive Review, $dstYear Rollover & Capsule Vault",
+                subtitle = "Annual Program Blueprint, Boardroom Report & SHA-256 Vault",
                 trailing = {
                     StatusPill(
-                        text = if (annualReport.isZeroDeficit) "🟢 Zero-Deficit" else "🟠 Review Net",
+                        label = if (annualReport.isZeroDeficit) "🟢 Zero-Deficit" else "🟠 Review Net",
                         tone = if (annualReport.isZeroDeficit) HorizonVerdictTone.GOOD else HorizonVerdictTone.WARN,
                     )
                 },
@@ -1036,7 +1036,7 @@ fun V2000AdaptiveHqWarRoomContainer(
                         },
                     )
                     if (fed.portalPublished && fed.portalSlug.isNotBlank()) {
-                        StatusPill(text = "🌐 ?portal=${fed.portalSlug}", tone = HorizonVerdictTone.GOOD)
+                        StatusPill(label = "🌐 ?portal=${fed.portalSlug}", tone = HorizonVerdictTone.GOOD)
                     }
                 }
             }
@@ -1139,11 +1139,11 @@ private fun V2000WarRoomTacticalCommandRail(
     BentoCard {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             SectionHeaderRow(
-                eyebrow = if (isDualPaneWide) "Dual-Pane HQ War-Room Rail" else "Pinned HQ War-Room Dock",
                 title = "Radio, Weather & Shelter Desk",
+                subtitle = if (isDualPaneWide) "Dual-Pane HQ War-Room Rail" else "Pinned HQ War-Room Dock",
                 trailing = {
                     StatusPill(
-                        text = if (weatherHoldActive) "⚡ 30m HOLD" else "HI ${heatIndexF}°F",
+                        label = if (weatherHoldActive) "⚡ 30m HOLD" else "HI ${heatIndexF}°F",
                         tone = if (weatherHoldActive) HorizonVerdictTone.URGENT else HorizonVerdictTone.GOOD,
                     )
                 },
