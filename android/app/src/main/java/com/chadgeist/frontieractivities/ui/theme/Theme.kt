@@ -1,6 +1,7 @@
 package com.chadgeist.frontieractivities.ui.theme
 
 import android.os.Build
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -18,45 +19,87 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-// Hawk Mountain Ridge Slate-Teal & Warm Copper-Gold Expressive Palette
-val Ridge950 = Color(0xFF071317)
-val Ridge900 = Color(0xFF0D2128)
-val Ridge800 = Color(0xFF14343E)
-val Ridge700 = Color(0xFF1D4A57)
+// Preserved tokens for specialized Toolbox modules (tuned for clean legibility)
+val Ridge950 = Color(0xFF0F172A)
+val Ridge900 = Color(0xFF1E293B)
+val Ridge800 = Color(0xFF1E3A5F)
+val Ridge700 = Color(0xFF2563EB)
 
-val Copper500 = Color(0xFFE8951C)
-val Copper400 = Color(0xFFFBBF24)
+val Copper500 = Color(0xFFB45309)
+val Copper400 = Color(0xFFD97706)
 val Copper100 = Color(0xFFFEF3C7)
 
-val EmeraldAccent = Color(0xFF6EE7B7)
-val AmberWarn = Color(0xFFFBBF24)
-val CoralUrgent = Color(0xFFFCA5A5)
+val EmeraldAccent = Color(0xFF15803D)
+val AmberWarn = Color(0xFFB45309)
+val CoralUrgent = Color(0xFFB91C1C)
 
-private val RidgeDarkColors = darkColorScheme(
-    primary = Copper400,
-    onPrimary = Ridge950,
-    primaryContainer = Ridge700,
-    onPrimaryContainer = Color(0xFFD9F3F8),
-    secondary = EmeraldAccent,
-    onSecondary = Ridge950,
-    secondaryContainer = Color(0xFF17383E),
-    onSecondaryContainer = Color(0xFFD1FAE5),
-    background = Color(0xFF081418),
-    onBackground = Color(0xFFEDF6F8),
-    surface = Color(0xFF081418),
-    onSurface = Color(0xFFEDF6F8),
-    surfaceVariant = Color(0xFF193139),
-    onSurfaceVariant = Color(0xFF9AB6BF),
-    surfaceContainerLowest = Color(0xFF040B0E),
-    surfaceContainerLow = Color(0xFF0F2026),
-    surfaceContainer = Color(0xFF152B33),
-    surfaceContainerHigh = Color(0xFF1C3741),
-    surfaceContainerHighest = Color(0xFF244551),
-    outline = Color(0xFF294D5A),
-    outlineVariant = Color(0xFF294D5A).copy(alpha = 0.55f),
+// Google Pixel Clean Light Scheme (Google Calendar / Tasks / Contacts inspired)
+private val PixelCleanLightColors = lightColorScheme(
+    primary = Color(0xFF0B57D0),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFD3E3FD),
+    onPrimaryContainer = Color(0xFF041E49),
+    secondary = Color(0xFF146C2E),
+    onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFC4EED0),
+    onSecondaryContainer = Color(0xFF072711),
+    tertiary = Color(0xFF7A4F01),
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFFFFDEA8),
+    onTertiaryContainer = Color(0xFF271900),
+    background = Color(0xFFF8FAFD),
+    onBackground = Color(0xFF1F1F1F),
+    surface = Color(0xFFF8FAFD),
+    onSurface = Color(0xFF1F1F1F),
+    surfaceVariant = Color(0xFFE1E6EF),
+    onSurfaceVariant = Color(0xFF444746),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFFFFFFF),
+    surfaceContainer = Color(0xFFF0F4F9),
+    surfaceContainerHigh = Color(0xFFE9EEF6),
+    surfaceContainerHighest = Color(0xFFDDE3EA),
+    outline = Color(0xFF747775),
+    outlineVariant = Color(0xFFE0E5EC),
+    error = Color(0xFFB3261E),
+    onError = Color(0xFFFFFFFF),
+    errorContainer = Color(0xFFF9DEDC),
+    onErrorContainer = Color(0xFF410E0B),
 )
 
-// Zero-blue-light Campfire / Evening Field Night-Vision scheme
+// Google Pixel Clean Dark Scheme (Calm neutral charcoal, never swampy or neon)
+private val PixelCleanDarkColors = darkColorScheme(
+    primary = Color(0xFFA8C7FA),
+    onPrimary = Color(0xFF062E6F),
+    primaryContainer = Color(0xFF0842A0),
+    onPrimaryContainer = Color(0xFFD3E3FD),
+    secondary = Color(0xFF6DD58C),
+    onSecondary = Color(0xFF0A3818),
+    secondaryContainer = Color(0xFF0F5223),
+    onSecondaryContainer = Color(0xFFC4EED0),
+    tertiary = Color(0xFFFFBA38),
+    onTertiary = Color(0xFF412D00),
+    tertiaryContainer = Color(0xFF5D4200),
+    onTertiaryContainer = Color(0xFFFFDEA8),
+    background = Color(0xFF131314),
+    onBackground = Color(0xFFE3E3E3),
+    surface = Color(0xFF131314),
+    onSurface = Color(0xFFE3E3E3),
+    surfaceVariant = Color(0xFF444746),
+    onSurfaceVariant = Color(0xFFC4C7C5),
+    surfaceContainerLowest = Color(0xFF0E0E0F),
+    surfaceContainerLow = Color(0xFF1B1B1D),
+    surfaceContainer = Color(0xFF1F2022),
+    surfaceContainerHigh = Color(0xFF282A2C),
+    surfaceContainerHighest = Color(0xFF333538),
+    outline = Color(0xFF8E918F),
+    outlineVariant = Color(0xFF343638),
+    error = Color(0xFFF2B8B5),
+    onError = Color(0xFF601410),
+    errorContainer = Color(0xFF8C1D18),
+    onErrorContainer = Color(0xFFF9DEDC),
+)
+
+// Optional Field Lighting Modes (kept available in Settings -> Field Appearance)
 private val CampfireNightColors = darkColorScheme(
     primary = Color(0xFFF09A3E),
     onPrimary = Color(0xFF160D06),
@@ -81,127 +124,6 @@ private val CampfireNightColors = darkColorScheme(
     outlineVariant = Color(0xFF463325).copy(alpha = 0.55f),
 )
 
-// Crisp Outdoor Daylight Trail scheme for sunny parking lots & camp fields
-private val DaylightTrailColors = lightColorScheme(
-    primary = Ridge800,
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFD5EFF5),
-    onPrimaryContainer = Ridge950,
-    secondary = Color(0xFFB4690E),
-    onSecondary = Color.White,
-    secondaryContainer = Copper100,
-    onSecondaryContainer = Ridge950,
-    background = Color(0xFFF2F6F8),
-    onBackground = Color(0xFF0D1D22),
-    surface = Color(0xFFF2F6F8),
-    onSurface = Color(0xFF0D1D22),
-    surfaceVariant = Color(0xFFDCE7EC),
-    onSurfaceVariant = Color(0xFF455E67),
-    surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFFFFFFF),
-    surfaceContainer = Color(0xFFE7EFF3),
-    surfaceContainerHigh = Color(0xFFDCE7EC),
-    surfaceContainerHighest = Color(0xFFCEDDE4),
-    outline = Color(0xFFBDD0D8),
-    outlineVariant = Color(0xFFBDD0D8).copy(alpha = 0.55f),
-)
-
-private val ActivitiesTypography = Typography(
-    displaySmall = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.ExtraBold,
-        fontSize = 30.sp,
-        lineHeight = 36.sp,
-        letterSpacing = (-0.7).sp,
-    ),
-    headlineLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.ExtraBold,
-        fontSize = 25.sp,
-        lineHeight = 31.sp,
-        letterSpacing = (-0.5).sp,
-    ),
-    headlineMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Bold,
-        fontSize = 21.sp,
-        lineHeight = 27.sp,
-        letterSpacing = (-0.4).sp,
-    ),
-    headlineSmall = TextStyle(
-        fontFamily = FontFamily.Serif,
-        fontWeight = FontWeight.Bold,
-        fontSize = 22.sp,
-        lineHeight = 28.sp,
-    ),
-    titleLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Bold,
-        fontSize = 18.sp,
-        lineHeight = 24.sp,
-        letterSpacing = (-0.2).sp,
-    ),
-    titleMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Bold,
-        fontSize = 15.5.sp,
-        lineHeight = 22.sp,
-    ),
-    titleSmall = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
-    ),
-    bodyLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Normal,
-        fontSize = 15.sp,
-        lineHeight = 22.sp,
-    ),
-    bodyMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Normal,
-        fontSize = 13.5.sp,
-        lineHeight = 20.sp,
-    ),
-    bodySmall = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Normal,
-        fontSize = 12.sp,
-        lineHeight = 17.5.sp,
-    ),
-    labelLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Bold,
-        fontSize = 13.sp,
-        lineHeight = 18.sp,
-    ),
-    labelMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 11.5.sp,
-        lineHeight = 16.sp,
-        letterSpacing = 0.3.sp,
-    ),
-    labelSmall = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 10.5.sp,
-        lineHeight = 14.sp,
-        letterSpacing = 0.25.sp,
-    ),
-)
-
-private val ActivitiesShapes = Shapes(
-    extraSmall = RoundedCornerShape(12.dp),
-    small = RoundedCornerShape(16.dp),
-    medium = RoundedCornerShape(22.dp),
-    large = RoundedCornerShape(28.dp),
-    extraLarge = RoundedCornerShape(34.dp),
-)
-
-// True Red-Light Night-Vision Camporee scheme (zero-blue/zero-green #000000 OLED black + crimson red)
 private val RedNightVisionColors = darkColorScheme(
     primary = Color(0xFFFF3B30),
     onPrimary = Color(0xFF000000),
@@ -226,15 +148,14 @@ private val RedNightVisionColors = darkColorScheme(
     outlineVariant = Color(0xFF5C1414).copy(alpha = 0.6f),
 )
 
-// Direct-Sunlight Max-Contrast Outdoor scheme (pure #FFFFFF + jet #000000 ink for July Day Camp fields)
 private val SunlightMaxContrastColors = lightColorScheme(
     primary = Color(0xFF061A2E),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFFFE082),
+    primaryContainer = Color(0xFFD3E3FD),
     onPrimaryContainer = Color(0xFF000000),
-    secondary = Color(0xFF9A3412),
+    secondary = Color(0xFF14532D),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFFFEDD5),
+    secondaryContainer = Color(0xFFDCFCE7),
     onSecondaryContainer = Color(0xFF000000),
     background = Color(0xFFFFFFFF),
     onBackground = Color(0xFF000000),
@@ -251,26 +172,126 @@ private val SunlightMaxContrastColors = lightColorScheme(
     outlineVariant = Color(0xFF1E293B),
 )
 
+// Clean, airy Google Pixel typography — uniform Sans-Serif, calm weights, generous readability
+private val ActivitiesTypography = Typography(
+    displaySmall = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 30.sp,
+        lineHeight = 38.sp,
+        letterSpacing = (-0.4).sp,
+    ),
+    headlineLarge = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 26.sp,
+        lineHeight = 34.sp,
+        letterSpacing = (-0.3).sp,
+    ),
+    headlineMedium = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 22.sp,
+        lineHeight = 28.sp,
+        letterSpacing = (-0.2).sp,
+    ),
+    headlineSmall = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 20.sp,
+        lineHeight = 26.sp,
+    ),
+    titleLarge = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 18.sp,
+        lineHeight = 24.sp,
+    ),
+    titleMedium = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Medium,
+        fontSize = 16.sp,
+        lineHeight = 22.sp,
+    ),
+    titleSmall = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Medium,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+    ),
+    bodyLarge = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Normal,
+        fontSize = 15.sp,
+        lineHeight = 22.sp,
+    ),
+    bodyMedium = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Normal,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+    ),
+    bodySmall = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Normal,
+        fontSize = 12.5.sp,
+        lineHeight = 18.sp,
+    ),
+    labelLarge = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Medium,
+        fontSize = 13.5.sp,
+        lineHeight = 18.sp,
+    ),
+    labelMedium = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Medium,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.15.sp,
+    ),
+    labelSmall = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Medium,
+        fontSize = 11.sp,
+        lineHeight = 15.sp,
+        letterSpacing = 0.15.sp,
+    ),
+)
+
+private val ActivitiesShapes = Shapes(
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(28.dp),
+)
+
 val LocalWinterGloveMode = androidx.compose.runtime.compositionLocalOf { false }
 
 @Composable
 fun FrontierActivitiesTheme(
-    themeMode: String = "ridge",
-    dynamicColor: Boolean = false,
+    themeMode: String = "pixel_system",
+    dynamicColor: Boolean = true,
     winterGloveMode: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
-    val isLight = themeMode == "daylight" || themeMode == "sunlight"
+    val systemDark = isSystemInDarkTheme()
+    val useDark = when (themeMode) {
+        "pixel_light", "daylight", "sunlight" -> false
+        "pixel_dark", "ridge", "campfire", "rednight" -> true
+        else -> systemDark
+    }
     val colorScheme = when {
         themeMode == "rednight" -> RedNightVisionColors
         themeMode == "sunlight" -> SunlightMaxContrastColors
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            if (isLight) dynamicLightColorScheme(context) else dynamicDarkColorScheme(context)
-        }
         themeMode == "campfire" -> CampfireNightColors
-        themeMode == "daylight" -> DaylightTrailColors
-        else -> RidgeDarkColors
+        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+            if (useDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        }
+        useDark -> PixelCleanDarkColors
+        else -> PixelCleanLightColors
     }
     val baseDensity = androidx.compose.ui.platform.LocalDensity.current
     val effectiveDensity = if (winterGloveMode) {
@@ -293,4 +314,3 @@ fun FrontierActivitiesTheme(
         )
     }
 }
-

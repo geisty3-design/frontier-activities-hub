@@ -78,10 +78,10 @@ fun FrontierActivitiesScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
 
-    var activeTab by remember { mutableStateOf(OrganizationSectionId.CUB_SCOUTS) }
+    var activeTab by remember { mutableStateOf("EVENTS") }
     var focusedActivityId by remember { mutableStateOf<String?>(null) }
+    var activeToolboxId by remember { mutableStateOf<String?>(null) }
     var openAddMemberOnLaunch by remember { mutableStateOf(false) }
-    var requestedSubSection by remember { mutableStateOf<String?>(null) }
     var showSearchDialog by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showOtaQuickDialog by remember { mutableStateOf(false) }
@@ -266,19 +266,18 @@ fun FrontierActivitiesScreen(
     LaunchedEffect(shortcutAction) {
         when (shortcutAction) {
             "com.chadgeist.frontieractivities.ACTION_HORIZON_18M" -> {
-                activeTab = OrganizationSectionId.HAWK_MOUNTAIN_COUNCIL
-                requestedSubSection = "HORIZON_18M"
+                activeTab = "EVENTS"
+                focusedActivityId = null
                 onConsumeShortcutAction()
             }
             "com.chadgeist.frontieractivities.ACTION_RECRUIT_TEAM" -> {
-                activeTab = OrganizationSectionId.FRONTIER_DISTRICT
-                requestedSubSection = "SUPPORT_TEAM"
+                activeTab = "TASKS_TEAM"
                 openAddMemberOnLaunch = true
                 onConsumeShortcutAction()
             }
             "com.chadgeist.frontieractivities.ACTION_EVENT_DAY" -> {
-                activeTab = OrganizationSectionId.SCOUTS_BSA
-                requestedSubSection = "FIRST_AID"
+                activeTab = "TOOLBOX"
+                activeToolboxId = "first_aid_meet"
                 onConsumeShortcutAction()
             }
             "com.chadgeist.frontieractivities.ACTION_QUICK_ADD_EVENT" -> {
@@ -286,25 +285,24 @@ fun FrontierActivitiesScreen(
                 onConsumeShortcutAction()
             }
             "com.chadgeist.frontieractivities.ACTION_VOICE_NOTE" -> {
-                activeTab = OrganizationSectionId.FRONTIER_DISTRICT
-                requestedSubSection = "COMMITTEE"
+                activeTab = "TASKS_TEAM"
                 onConsumeShortcutAction()
                 val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                     putExtra(RecognizerIntent.EXTRA_PROMPT, "Frontier District Voice Field Note...")
                 }
                 runCatching { widgetVoiceLauncher.launch(speechIntent) }.onFailure {
-                    localToast = "Opened Voice Field Notes section"
+                    activeTab = "TOOLBOX"
+                    activeToolboxId = "audio_watch_console"
                 }
             }
             "com.chadgeist.frontieractivities.ACTION_SPEAK_BRIEFING" -> {
-                activeTab = OrganizationSectionId.FRONTIER_DISTRICT
-                requestedSubSection = "COMMITTEE"
+                activeTab = "EVENTS"
                 onConsumeShortcutAction()
                 val brief = com.chadgeist.frontieractivities.util.V800CommandSuite
                     .buildChairMorningAudioBriefing(latestState)
                 com.chadgeist.frontieractivities.util.PixelPaVoiceAnnouncer.speak(context, brief)
-                localToast = "🔊 Speaking 20-second Chair Audio Briefing..."
+                localToast = "Speaking 20-second Chair Audio Briefing..."
             }
         }
     }
@@ -317,8 +315,8 @@ fun FrontierActivitiesScreen(
         when {
             parts.size >= 3 && parts[0] == "FAH1" && parts[1] == "LOAD" -> {
                 val itemId = parts[2]
-                activeTab = OrganizationSectionId.FRONTIER_DISTRICT
-                requestedSubSection = "TRAILER_LOAD"
+                activeTab = "TOOLBOX"
+                activeToolboxId = "gear_totes_loans"
                 val stepped = com.chadgeist.frontieractivities.util.V1400CommandSuite
                     .advanceLoadItemStage(state, itemId)
                 if (stepped != null) {
@@ -332,8 +330,8 @@ fun FrontierActivitiesScreen(
             parts.size >= 3 && parts[0] == "FAH1" && parts[1] == "TOTE" -> {
                 val toteId = parts[2]
                 val target = state.gearTotes.firstOrNull { it.id == toteId }
-                activeTab = OrganizationSectionId.FRONTIER_DISTRICT
-                requestedSubSection = "VENUES_TOTES"
+                activeTab = "TOOLBOX"
+                activeToolboxId = "gear_totes_loans"
                 if (target != null) {
                     val nextStatus = GearToteStatus.next(target.status)
                     val baseUpdated = state.copy(
@@ -351,8 +349,8 @@ fun FrontierActivitiesScreen(
             }
             payload.startsWith("FAH1|FA|") -> {
                 val parsed = ActivitiesDomainLogic.parseFirstAidStationQr(payload)
-                activeTab = OrganizationSectionId.SCOUTS_BSA
-                requestedSubSection = "FIRST_AID"
+                activeTab = "TOOLBOX"
+                activeToolboxId = "first_aid_meet"
                 if (parsed != null) {
                     val (stName, list) = parsed
                     val nextMap = state.firstAidMeet.importedStationScores.toMutableMap().apply {
@@ -365,27 +363,30 @@ fun FrontierActivitiesScreen(
                 }
             }
             payload.startsWith("FAH1|") -> {
-                activeTab = OrganizationSectionId.SCOUTS_BSA
-                requestedSubSection = "FIRST_AID"
+                activeTab = "TOOLBOX"
+                activeToolboxId = "first_aid_meet"
                 localToast = "Frontier NFC Station Tag detected"
             }
         }
     }
 
-    val unlocked18mCount = state.activities.count {
-        it.cycleYear == state.selectedCycleYear &&
-            it.track != ActivityTrack.DAY_CAMP &&
-            it.dateLockStatus != DateLockStatus.COUNCIL_LOCKED
-    }
     val openActionsCount = state.actionItems.count { !it.done }
 
     val tabs = listOf(
-        NavTabItem(OrganizationSectionId.CUB_SCOUTS, "Cubs", Icons.Outlined.EmojiEvents, 0),
-        NavTabItem(OrganizationSectionId.SCOUTS_BSA, "Scouts BSA", Icons.Outlined.MedicalServices, 0),
-        NavTabItem(OrganizationSectionId.DAY_CAMP, "Day Camp", Icons.Outlined.WbSunny, 0),
-        NavTabItem(OrganizationSectionId.FRONTIER_DISTRICT, "District", Icons.Outlined.Groups, 0),
-        NavTabItem(OrganizationSectionId.HAWK_MOUNTAIN_COUNCIL, "Council", Icons.Outlined.AccountBalance, unlocked18mCount + openActionsCount),
+        NavTabItem("EVENTS", "Events", Icons.Outlined.CalendarMonth, 0),
+        NavTabItem("TASKS_TEAM", "Tasks & Team", Icons.Outlined.CheckCircle, openActionsCount),
+        NavTabItem("CONTACTS", "Contacts", Icons.Outlined.Contacts, 0),
+        NavTabItem("TOOLBOX", "Toolbox", Icons.Outlined.GridView, 0),
     )
+
+    fun handleTabSelect(tabId: String) {
+        if (tabId == "EVENTS" && activeTab == "EVENTS") {
+            focusedActivityId = null
+        } else if (tabId == "TOOLBOX" && activeTab == "TOOLBOX") {
+            activeToolboxId = null
+        }
+        activeTab = tabId
+    }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isWide = maxWidth >= 820.dp
@@ -394,27 +395,26 @@ fun FrontierActivitiesScreen(
             containerColor = MaterialTheme.colorScheme.background,
             topBar = {
                 Surface(
-                    color = MaterialTheme.colorScheme.background.copy(alpha = 0.94f),
+                    color = MaterialTheme.colorScheme.background,
                     modifier = Modifier.statusBarsPadding(),
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 18.dp, vertical = 10.dp),
+                            .padding(horizontal = 18.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "FRONTIER ACTIVITIES HUB",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Copper400,
-                                fontWeight = FontWeight.ExtraBold,
+                                text = "Frontier Activities",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onBackground,
                             )
                             Text(
                                 text = "${state.profile.name} • ${state.selectedCycleYear}",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
 
@@ -429,14 +429,14 @@ fun FrontierActivitiesScreen(
                             }
                             Box {
                                 IconButton(onClick = { showFieldToolsMenu = true }) {
-                                    Icon(Icons.Outlined.Tune, contentDescription = "Field Tools")
+                                    Icon(Icons.Outlined.MoreVert, contentDescription = "Quick Options")
                                 }
                                 DropdownMenu(
                                     expanded = showFieldToolsMenu,
                                     onDismissRequest = { showFieldToolsMenu = false },
                                 ) {
                                     DropdownMenuItem(
-                                        text = { Text("📅 Sync from Google Calendar") },
+                                        text = { Text("Sync Google Calendar") },
                                         leadingIcon = { Icon(Icons.Outlined.CalendarMonth, contentDescription = null) },
                                         onClick = {
                                             showFieldToolsMenu = false
@@ -444,30 +444,35 @@ fun FrontierActivitiesScreen(
                                         },
                                     )
                                     DropdownMenuItem(
-                                        text = { Text("🔊 Speak 20s Chair Audio Briefing") },
-                                        leadingIcon = { Icon(Icons.Outlined.Campaign, contentDescription = null) },
+                                        text = {
+                                            val modeLabel = when (themeMode) {
+                                                "pixel_light", "daylight" -> "Light"
+                                                "pixel_dark", "ridge" -> "Dark"
+                                                "campfire" -> "Campfire Warm"
+                                                "rednight" -> "Night Red"
+                                                "sunlight" -> "Sunlight High-Contrast"
+                                                else -> "Pixel System Auto"
+                                            }
+                                            Text("Theme: $modeLabel")
+                                        },
+                                        leadingIcon = { Icon(Icons.Outlined.Palette, contentDescription = null) },
                                         onClick = {
+                                            onCycleThemeMode()
                                             showFieldToolsMenu = false
-                                            val brief = com.chadgeist.frontieractivities.util.V800CommandSuite
-                                                .buildChairMorningAudioBriefing(state)
-                                            com.chadgeist.frontieractivities.util.PixelPaVoiceAnnouncer.speak(context, brief)
-                                            localToast = "Speaking 20-second Chair Audio Briefing..."
                                         },
                                     )
-                                    if (state.activities.isNotEmpty()) {
-                                        DropdownMenuItem(
-                                            text = { Text("🗑 Clear All Events (${state.activities.size})") },
-                                            leadingIcon = { Icon(Icons.Outlined.DeleteSweep, contentDescription = null) },
-                                            onClick = {
-                                                showFieldToolsMenu = false
-                                                showTopClearEventsDialog = true
-                                            },
-                                        )
-                                    }
+                                    DropdownMenuItem(
+                                        text = { Text("Material You Color: ${if (dynamicColor) "On" else "Off"}") },
+                                        leadingIcon = { Icon(Icons.Outlined.AutoAwesome, contentDescription = null) },
+                                        onClick = {
+                                            onToggleDynamicColor()
+                                            showFieldToolsMenu = false
+                                        },
+                                    )
                                     DropdownMenuItem(
                                         text = {
                                             Text(
-                                                "OTA Auto-Update: ${if (autoCheckUpdates && autoDownloadInstall) "Autopilot On" else if (autoCheckUpdates) "Check Only" else "Manual"}"
+                                                "App Updates: ${if (autoCheckUpdates && autoDownloadInstall) "Auto" else if (autoCheckUpdates) "Notify" else "Manual"}"
                                             )
                                         },
                                         leadingIcon = { Icon(Icons.Outlined.SystemUpdate, contentDescription = null) },
@@ -477,50 +482,18 @@ fun FrontierActivitiesScreen(
                                         },
                                     )
                                     DropdownMenuItem(
-                                        text = {
-                                            val modeLabel = when (themeMode) {
-                                                "rednight" -> "🔴 Red-Light Night Vision"
-                                                "sunlight" -> "☀️ Direct-Sunlight Max"
-                                                "campfire" -> "Campfire Night"
-                                                "daylight" -> "Daylight Trail"
-                                                else -> "Ridge OLED Dark"
-                                            }
-                                            Text("Lighting: $modeLabel")
-                                        },
-                                        leadingIcon = { Icon(Icons.Outlined.Palette, contentDescription = null) },
+                                        text = { Text("Speak Audio Briefing") },
+                                        leadingIcon = { Icon(Icons.Outlined.Campaign, contentDescription = null) },
                                         onClick = {
-                                            onCycleThemeMode()
                                             showFieldToolsMenu = false
+                                            val brief = com.chadgeist.frontieractivities.util.V800CommandSuite
+                                                .buildChairMorningAudioBriefing(state)
+                                            com.chadgeist.frontieractivities.util.PixelPaVoiceAnnouncer.speak(context, brief)
+                                            localToast = "Speaking Chair Audio Briefing..."
                                         },
                                     )
                                     DropdownMenuItem(
-                                        text = { Text("🧤 Winter-Glove Touch: ${if (winterGloveMode) "On" else "Off"}") },
-                                        leadingIcon = { Icon(Icons.Outlined.Settings, contentDescription = null) },
-                                        onClick = {
-                                            onToggleWinterGloveMode()
-                                            showFieldToolsMenu = false
-                                        },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Pixel Material You: ${if (dynamicColor) "On" else "Off"}") },
-                                        leadingIcon = { Icon(Icons.Outlined.AutoAwesome, contentDescription = null) },
-                                        onClick = {
-                                            onToggleDynamicColor()
-                                            showFieldToolsMenu = false
-                                        },
-                                    )
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text("Tabletop Privacy Shield: ${if (state.privacyShieldActive) "On" else "Off"}")
-                                        },
-                                        leadingIcon = { Icon(Icons.Outlined.VisibilityOff, contentDescription = null) },
-                                        onClick = {
-                                            onUpdateState(state.copy(privacyShieldActive = !state.privacyShieldActive))
-                                            showFieldToolsMenu = false
-                                        },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("⚡ Start 30m Weather Hold") },
+                                        text = { Text("Start 30-Minute Weather Hold") },
                                         leadingIcon = { Icon(Icons.Outlined.FlashOn, contentDescription = null) },
                                         onClick = {
                                             onUpdateState(
@@ -530,28 +503,28 @@ fun FrontierActivitiesScreen(
                                                     )
                                                 )
                                             )
-                                            localToast = "30-minute GTSS Weather Hold started"
+                                            localToast = "30-minute weather hold started"
                                             showFieldToolsMenu = false
                                         },
                                     )
                                     DropdownMenuItem(
-                                        text = { Text("Open Gym-TV Web Leaderboard") },
+                                        text = { Text("Open Web & Gym-TV Companion") },
                                         leadingIcon = { Icon(Icons.Outlined.Tv, contentDescription = null) },
                                         onClick = {
                                             showFieldToolsMenu = false
                                             CloudSyncManager.openGymTvInBrowser(context)
                                         },
                                     )
-                                    DropdownMenuItem(
-                                        text = { Text("Open Frontier Fieldhouse") },
-                                        leadingIcon = { Icon(Icons.Outlined.OpenInNew, contentDescription = null) },
-                                        onClick = {
-                                            showFieldToolsMenu = false
-                                            if (!FieldIntents.launchFrontierFieldhouse(context)) {
-                                                localToast = "Frontier Fieldhouse not installed on this device"
-                                            }
-                                        },
-                                    )
+                                    if (state.activities.isNotEmpty()) {
+                                        DropdownMenuItem(
+                                            text = { Text("Clear All Events (${state.activities.size})") },
+                                            leadingIcon = { Icon(Icons.Outlined.DeleteSweep, contentDescription = null) },
+                                            onClick = {
+                                                showFieldToolsMenu = false
+                                                showTopClearEventsDialog = true
+                                            },
+                                        )
+                                    }
                                 }
                             }
                             IconButton(onClick = { showSettingsSheet = true }) {
@@ -563,13 +536,11 @@ fun FrontierActivitiesScreen(
             },
             bottomBar = {
                 if (!isWide) {
-                    Box(modifier = Modifier.navigationBarsPadding()) {
-                        FloatingCapsuleNavDock(
-                            tabs = tabs,
-                            selectedTabId = activeTab,
-                            onSelectTab = { activeTab = it },
-                        )
-                    }
+                    FloatingCapsuleNavDock(
+                        tabs = tabs,
+                        selectedTabId = activeTab,
+                        onSelectTab = ::handleTabSelect,
+                    )
                 }
             },
         ) { innerPadding ->
@@ -580,13 +551,13 @@ fun FrontierActivitiesScreen(
             ) {
                 if (isWide) {
                     NavigationRail(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
                     ) {
                         Spacer(Modifier.height(12.dp))
                         tabs.forEach { t ->
                             NavigationRailItem(
                                 selected = activeTab == t.id,
-                                onClick = { activeTab = t.id },
+                                onClick = { handleTabSelect(t.id) },
                                 icon = { Icon(t.icon, contentDescription = t.label) },
                                 label = { Text(t.label) },
                             )
@@ -599,14 +570,14 @@ fun FrontierActivitiesScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 18.dp, vertical = 12.dp),
+                            .padding(horizontal = 18.dp, vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
-                        // Live Top-of-Screen OTA Update Banner when a newer GitHub Release is available
+                        // Subtle OTA Update Banner when a newer GitHub Release is available
                         val availRelease = latestRelease
                         if (availRelease != null && availRelease.isNewer && availRelease.apkDownloadUrl.isNotBlank()) {
                             Surface(
-                                shape = RoundedCornerShape(22.dp),
+                                shape = RoundedCornerShape(18.dp),
                                 color = MaterialTheme.colorScheme.secondaryContainer,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
@@ -621,16 +592,15 @@ fun FrontierActivitiesScreen(
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
-                                                text = "Pixel Update ${availRelease.tagName} Ready",
+                                                text = "Update ${availRelease.tagName} Available",
                                                 style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.ExtraBold,
                                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                                             )
                                             Text(
                                                 text = if (otaDownloading) {
-                                                    "Downloading APK ($otaDownloadProgress%)..."
+                                                    "Downloading update ($otaDownloadProgress%)..."
                                                 } else {
-                                                    "In-place update preserves all Frontier Activities data."
+                                                    "Keeps all your events, tasks, and contacts intact."
                                                 },
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
@@ -645,7 +615,7 @@ fun FrontierActivitiesScreen(
                                                 )
                                             },
                                         ) {
-                                            Text(if (otaDownloading) "$otaDownloadProgress%" else "Install")
+                                            Text(if (otaDownloading) "$otaDownloadProgress%" else "Update")
                                         }
                                     }
                                     if (otaDownloading) {
@@ -653,7 +623,7 @@ fun FrontierActivitiesScreen(
                                             progress = { otaDownloadProgress / 100f },
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .height(8.dp),
+                                                .height(6.dp),
                                             strokeCap = StrokeCap.Round,
                                         )
                                     }
@@ -661,29 +631,67 @@ fun FrontierActivitiesScreen(
                             }
                         }
 
-                        OrganizationSectionsHost(
-                            activeOrg = activeTab,
-                            requestedSubSection = requestedSubSection,
-                            onConsumeRequestedSubSection = { requestedSubSection = null },
-                            state = state,
-                            focusedActivityId = focusedActivityId,
-                            onSelectActivity = { focusedActivityId = it },
-                            openAddMemberOnLaunch = openAddMemberOnLaunch,
-                            onConsumeAddMemberLaunch = { openAddMemberOnLaunch = false },
-                            onUpdateState = onUpdateState,
-                            onShowToast = { localToast = it },
-                            snapshots = snapshots,
-                            onExportBackup = onExportBackup,
-                            onImportBackup = onImportBackup,
-                            onSaveSnapshot = onSaveSnapshot,
-                            onRestoreSnapshot = onRestoreSnapshot,
-                            themeMode = themeMode,
-                            winterGloveMode = winterGloveMode,
-                            onCycleThemeMode = onCycleThemeMode,
-                            onSelectThemeMode = onSelectThemeMode,
-                            onToggleWinterGloveMode = onToggleWinterGloveMode,
-                        )
-                        Spacer(Modifier.height(28.dp))
+                        when (activeTab) {
+                            "EVENTS" -> {
+                                PixelEventsHomeScreen(
+                                    state = state,
+                                    focusedActivityId = focusedActivityId,
+                                    onSelectActivity = { focusedActivityId = it },
+                                    onOpenGoogleCalendarSync = { showTopGoogleCalendarDialog = true },
+                                    onOpenToolById = { toolId ->
+                                        activeToolboxId = toolId
+                                        activeTab = "TOOLBOX"
+                                    },
+                                    onUpdateState = onUpdateState,
+                                    onShowToast = { localToast = it },
+                                )
+                            }
+
+                            "TASKS_TEAM" -> {
+                                PixelTasksAndTeamScreen(
+                                    state = state,
+                                    openAddMemberOnLaunch = openAddMemberOnLaunch,
+                                    onConsumeAddMemberLaunch = { openAddMemberOnLaunch = false },
+                                    onOpenToolById = { toolId ->
+                                        activeToolboxId = toolId
+                                        activeTab = "TOOLBOX"
+                                    },
+                                    onUpdateState = onUpdateState,
+                                    onShowToast = { localToast = it },
+                                )
+                            }
+
+                            "CONTACTS" -> {
+                                PixelContactsDirectoryScreen(
+                                    state = state,
+                                    onUpdateState = onUpdateState,
+                                    onShowToast = { localToast = it },
+                                )
+                            }
+
+                            else -> {
+                                PixelToolboxScreen(
+                                    state = state,
+                                    activeToolId = activeToolboxId,
+                                    onSelectToolId = { activeToolboxId = it },
+                                    focusedActivityId = focusedActivityId,
+                                    onSelectActivity = { focusedActivityId = it },
+                                    snapshots = snapshots,
+                                    onExportBackup = onExportBackup,
+                                    onImportBackup = onImportBackup,
+                                    onSaveSnapshot = onSaveSnapshot,
+                                    onRestoreSnapshot = onRestoreSnapshot,
+                                    themeMode = themeMode,
+                                    winterGloveMode = winterGloveMode,
+                                    onCycleThemeMode = onCycleThemeMode,
+                                    onSelectThemeMode = onSelectThemeMode,
+                                    onToggleWinterGloveMode = onToggleWinterGloveMode,
+                                    onUpdateState = onUpdateState,
+                                    onShowToast = { localToast = it },
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(24.dp))
                     }
 
                     if (activeToast != null) {
@@ -880,14 +888,10 @@ fun FrontierActivitiesScreen(
                                 activities = state.activities + created,
                             )
                         )
-                        activeTab = when (qTrack) {
-                            ActivityTrack.SCOUTS_BSA -> OrganizationSectionId.SCOUTS_BSA
-                            ActivityTrack.DAY_CAMP -> OrganizationSectionId.DAY_CAMP
-                            else -> OrganizationSectionId.CUB_SCOUTS
-                        }
+                        activeTab = "EVENTS"
                         focusedActivityId = newId
                         showWidgetQuickAddDialog = false
-                        localToast = "Added '${created.title}' ✓"
+                        localToast = "Added '${created.title}'"
                     },
                 ) {
                     Text("Create Event")
@@ -926,7 +930,7 @@ fun FrontierActivitiesScreen(
         }
         AlertDialog(
             onDismissRequest = { showSearchDialog = false },
-            title = { Text("Quick Jump & Extension Lookup") },
+            title = { Text("Search") },
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -935,7 +939,7 @@ fun FrontierActivitiesScreen(
                     OutlinedTextField(
                         value = query,
                         onValueChange = { query = it },
-                        label = { Text("Search events, staff, ext. 1233...") },
+                        label = { Text("Search events, contacts, ext. 1233...") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -946,13 +950,7 @@ fun FrontierActivitiesScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
-                                    if (ct.relationship.contains("Frontier", ignoreCase = true)) {
-                                        activeTab = OrganizationSectionId.FRONTIER_DISTRICT
-                                        requestedSubSection = "COMMITTEE"
-                                    } else {
-                                        activeTab = OrganizationSectionId.HAWK_MOUNTAIN_COUNCIL
-                                        requestedSubSection = "BEAVER_STAFF"
-                                    }
+                                    activeTab = "CONTACTS"
                                     showSearchDialog = false
                                 },
                         ) {
@@ -965,7 +963,7 @@ fun FrontierActivitiesScreen(
                                     Text(
                                         text = ct.personName.ifBlank { ct.roleTitle },
                                         style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Bold,
+                                        fontWeight = FontWeight.Medium,
                                     )
                                     Text(
                                         text = listOfNotNull(
@@ -973,7 +971,7 @@ fun FrontierActivitiesScreen(
                                             ct.phone.takeIf { it.isNotBlank() },
                                         ).joinToString(" • "),
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = Copper400,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                                 if (ct.phone.isNotBlank()) {
@@ -997,20 +995,7 @@ fun FrontierActivitiesScreen(
                                 .fillMaxWidth()
                                 .clickable {
                                     onUpdateState(state.copy(selectedCycleYear = act.cycleYear))
-                                    when (act.track) {
-                                        ActivityTrack.CUB_SCOUTS -> {
-                                            activeTab = OrganizationSectionId.CUB_SCOUTS
-                                            requestedSubSection = "EVENTS"
-                                        }
-                                        ActivityTrack.SCOUTS_BSA -> {
-                                            activeTab = OrganizationSectionId.SCOUTS_BSA
-                                            requestedSubSection = "EVENTS"
-                                        }
-                                        ActivityTrack.DAY_CAMP -> {
-                                            activeTab = OrganizationSectionId.DAY_CAMP
-                                            requestedSubSection = "CAMP_ROLES"
-                                        }
-                                    }
+                                    activeTab = "EVENTS"
                                     focusedActivityId = act.id
                                     showSearchDialog = false
                                 },
@@ -1029,8 +1014,7 @@ fun FrontierActivitiesScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
-                                    activeTab = OrganizationSectionId.FRONTIER_DISTRICT
-                                    requestedSubSection = "SUPPORT_TEAM"
+                                    activeTab = "TASKS_TEAM"
                                     showSearchDialog = false
                                 },
                         ) {

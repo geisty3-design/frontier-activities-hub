@@ -48,30 +48,30 @@ import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val WatchRidgeBlack = Color(0xFF050E12)
-private val WatchSurface = Color(0xFF0F242D)
-private val WatchSurfaceHigh = Color(0xFF16333F)
-private val WatchEmerald = Color(0xFF34D399)
-private val WatchCopper = Color(0xFFF59E0B)
-private val WatchAmber = Color(0xFFFBBF24)
-private val WatchCoral = Color(0xFFF87171)
-private val WatchTextPrimary = Color(0xFFF1F8FA)
-private val WatchTextMuted = Color(0xFFA7C4CE)
+private val WatchRidgeBlack = Color(0xFF000000)
+private val WatchSurface = Color(0xFF1C1D20)
+private val WatchSurfaceHigh = Color(0xFF282A2E)
+private val WatchEmerald = Color(0xFFA8C7FA)
+private val WatchCopper = Color(0xFF6DD58C)
+private val WatchAmber = Color(0xFFD3E3FD)
+private val WatchCoral = Color(0xFFF2B8B5)
+private val WatchTextPrimary = Color(0xFFF1F3F4)
+private val WatchTextMuted = Color(0xFFBDC1C6)
 
 private val FrontierWearColors = Colors(
     primary = WatchEmerald,
-    primaryVariant = Color(0xFF059669),
+    primaryVariant = Color(0xFF0B57D0),
     secondary = WatchCopper,
     secondaryVariant = WatchAmber,
     background = WatchRidgeBlack,
     surface = WatchSurface,
     error = WatchCoral,
-    onPrimary = Color(0xFF031812),
-    onSecondary = Color(0xFF1C1002),
+    onPrimary = Color(0xFF062E6F),
+    onSecondary = Color(0xFF0A3818),
     onBackground = WatchTextPrimary,
     onSurface = WatchTextPrimary,
     onSurfaceVariant = WatchTextMuted,
-    onError = Color(0xFF280505),
+    onError = Color(0xFF601410),
 )
 
 private val WatchRedNightPrimary = Color(0xFFFF3B30)
