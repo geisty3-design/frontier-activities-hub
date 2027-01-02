@@ -382,7 +382,7 @@ private fun PixelCleanEventRowCard(
         parsedDate?.dayOfMonth?.toString() ?: "TBD"
     }
     val horizon = remember(activity, today) {
-        ActivitiesDomainLogic.assessEighteenMonthHorizon(activity, today)
+        ActivitiesDomainLogic.evaluateEighteenMonthRule(activity, today)
     }
     val doneTasks = activity.checklist.count { it.done }
     val totalTasks = activity.checklist.size
@@ -681,7 +681,7 @@ private fun PixelEventDetailScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                val horizon = ActivitiesDomainLogic.assessEighteenMonthHorizon(activity)
+                val horizon = ActivitiesDomainLogic.evaluateEighteenMonthRule(activity)
                 StatusPill(label = horizon.badge, tone = horizon.tone)
             }
         }
