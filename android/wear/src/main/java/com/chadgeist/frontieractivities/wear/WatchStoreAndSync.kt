@@ -265,6 +265,18 @@ data class WatchSnapshot(
     val campfireCue: WatchCampfireCueStub = WatchCampfireCueStub(),
     val dayCampDirector: WatchDayCampDirectorStub = WatchDayCampDirectorStub(),
     val v19Command: WatchV19CommandStub = WatchV19CommandStub(),
+    val v20Autonomous: WatchV20AutonomousStub = WatchV20AutonomousStub(),
+)
+
+data class WatchV20AutonomousStub(
+    val autonomousLocked: Boolean = false,
+    val warRoomEnabled: Boolean = false,
+    val federationSummary: String = "Council Cup Tied (0–0)",
+    val portalSlug: String = "",
+    val eapSummary: String = "Shelter: Main Dining Hall / Gym • Ch 3 Med",
+    val cachedRosBlockCount: Int = 0,
+    val cachedUnitCount: Int = 0,
+    val checkpointCount: Int = 0,
 )
 
 data class WatchV19CommandStub(
@@ -832,6 +844,18 @@ object WatchStoreAndSync {
                     largePrint14pt = vc.optBoolean("largePrint14pt", false),
                 )
             } ?: WatchV19CommandStub(),
+            v20Autonomous = root.optJSONObject("v20Autonomous")?.let { v20 ->
+                WatchV20AutonomousStub(
+                    autonomousLocked = v20.optBoolean("autonomousLocked", false),
+                    warRoomEnabled = v20.optBoolean("warRoomEnabled", false),
+                    federationSummary = v20.optString("federationSummary", "Council Cup Tied (0–0)"),
+                    portalSlug = v20.optString("portalSlug", ""),
+                    eapSummary = v20.optString("eapSummary", "Shelter: Main Dining Hall / Gym • Ch 3 Med"),
+                    cachedRosBlockCount = v20.optInt("cachedRosBlockCount", 0),
+                    cachedUnitCount = v20.optInt("cachedUnitCount", 0),
+                    checkpointCount = v20.optInt("checkpointCount", 0),
+                )
+            } ?: WatchV20AutonomousStub(),
         )
     }
 
@@ -845,6 +869,16 @@ object WatchStoreAndSync {
         put("eventBoardCode", s.eventBoardCode)
         put("volunteerBoardCode", s.volunteerBoardCode)
         put("vanityBaseUrl", s.vanityBaseUrl)
+        put("v20Autonomous", JSONObject().apply {
+            put("autonomousLocked", s.v20Autonomous.autonomousLocked)
+            put("warRoomEnabled", s.v20Autonomous.warRoomEnabled)
+            put("federationSummary", s.v20Autonomous.federationSummary)
+            put("portalSlug", s.v20Autonomous.portalSlug)
+            put("eapSummary", s.v20Autonomous.eapSummary)
+            put("cachedRosBlockCount", s.v20Autonomous.cachedRosBlockCount)
+            put("cachedUnitCount", s.v20Autonomous.cachedUnitCount)
+            put("checkpointCount", s.v20Autonomous.checkpointCount)
+        })
         put("v19Command", JSONObject().apply {
             put("wayfinderTargetName", s.v19Command.wayfinderTargetName)
             put("wayfinderSummary", s.v19Command.wayfinderSummary)
@@ -1486,6 +1520,79 @@ object WatchStoreAndSync {
             }
             true
         }.getOrDefault(false)
+    }
+
+    private const val KEY_OFFLINE_CMD_QUEUE = "offline_cmd_queue_v20"
+
+    fun parseQueuedCommandsJson(rawQueueJson: String?): List<JSONObject> {
+        if (rawQueueJson.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(rawQueueJson)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    if (o.optString("action", "").isNotBlank()) add(o)
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun appendCommandToQueueJson(
+        existingQueueJson: String?,
+        cmdObj: JSONObject,
+        maxItems: Int = 40,
+    ): String {
+        val current = parseQueuedCommandsJson(existingQueueJson)
+        val combined = (current + cmdObj).takeLast(maxItems.coerceIn(1, 100))
+        return JSONArray().apply { combined.forEach { put(it) } }.toString()
+    }
+
+    fun getQueuedOfflineCommandCount(context: Context): Int {
+        val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_OFFLINE_CMD_QUEUE, null)
+        return parseQueuedCommandsJson(raw).size
+    }
+
+    fun enqueueOfflineCommand(context: Context, cmdObj: JSONObject): Int {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val updatedJson = appendCommandToQueueJson(prefs.getString(KEY_OFFLINE_CMD_QUEUE, null), cmdObj)
+        prefs.edit().putString(KEY_OFFLINE_CMD_QUEUE, updatedJson).apply()
+        return parseQueuedCommandsJson(updatedJson).size
+    }
+
+    suspend fun flushQueuedOfflineCommands(context: Context): Int = withContext(Dispatchers.IO) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val pending = parseQueuedCommandsJson(prefs.getString(KEY_OFFLINE_CMD_QUEUE, null))
+        if (pending.isEmpty()) return@withContext 0
+        var deliveredCount = 0
+        val remaining = mutableListOf<JSONObject>()
+        for (idx in pending.indices) {
+            val cmd = pending[idx]
+            if (remaining.isEmpty() && sendCommandToPhone(context, cmd)) {
+                deliveredCount += 1
+            } else {
+                remaining += cmd
+            }
+        }
+        val nextJson = JSONArray().apply { remaining.forEach { put(it) } }.toString()
+        prefs.edit().putString(KEY_OFFLINE_CMD_QUEUE, nextJson).apply()
+        deliveredCount
+    }
+
+    /**
+     * Sends a command immediately if the Pixel phone is in Bluetooth range, or persists it
+     * to the Pixel Watch 4 offline command queue so zero field actions are lost on the ridge.
+     * Returns (sentImmediately, remainingQueuedCount).
+     */
+    suspend fun sendOrQueueCommandToPhone(context: Context, cmdObj: JSONObject): Pair<Boolean, Int> {
+        val sentNow = sendCommandToPhone(context, cmdObj)
+        return if (sentNow) {
+            flushQueuedOfflineCommands(context)
+            true to getQueuedOfflineCommandCount(context)
+        } else {
+            val queuedTotal = enqueueOfflineCommand(context, cmdObj)
+            false to queuedTotal
+        }
     }
 
     fun dialFromWrist(context: Context, dialDigits: String) {

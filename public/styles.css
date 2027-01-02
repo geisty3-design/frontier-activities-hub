@@ -636,8 +636,45 @@ body.large-print-wcag-aaa button {
     line-height: 1.5 !important;
     color: #000 !important;
   }
-  .topbar, .nav-dock, .lifecycle-bar, .no-print { display: none !important; }
+  .topbar, .nav-dock, .lifecycle-bar, .no-print, .war-room-rail { display: none !important; }
   .card, .subtile, details.org-drawer { border-color: #ccc; background: #fff; color: #111; break-inside: avoid; }
 }
+
+/* v20.0.0 Major Flagship II — Adaptive Dual-Pane "HQ War-Room" Layout (Foldables, Tablets & Chromebooks) */
+.war-room-split {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16px;
+  align-items: start;
+}
+@media (min-width: 920px) {
+  body.hq-war-room-mode .shell {
+    max-width: 1540px;
+  }
+  body.hq-war-room-mode .war-room-split {
+    grid-template-columns: minmax(320px, 385px) minmax(0, 1fr);
+    gap: 18px;
+  }
+  body.hq-war-room-mode .war-room-rail {
+    position: sticky;
+    top: 14px;
+    max-height: calc(100dvh - 28px);
+    overflow-y: auto;
+  }
+}
+.war-room-rail {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 18px;
+  border: 1.5px solid var(--copper);
+  background: linear-gradient(180deg, rgba(16, 39, 49, 0.96), rgba(9, 23, 29, 0.97));
+}
+.portal-micro-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 14px;
+}
+
 
 

@@ -479,6 +479,9 @@ data class ActivitiesHubState(
         com.chadgeist.frontieractivities.util.FiscalForecastAndVaultConfig(),
     val accessibilityAndCockpit: com.chadgeist.frontieractivities.util.AccessibilityAndCockpitConfig =
         com.chadgeist.frontieractivities.util.AccessibilityAndCockpitConfig(),
+    val councilFederation: com.chadgeist.frontieractivities.util.CouncilFederationHubConfig =
+        com.chadgeist.frontieractivities.util.CouncilFederationHubConfig(),
+    val rollingCheckpoints: List<com.chadgeist.frontieractivities.util.RollingWorkspaceCheckpoint> = emptyList(),
     val dayCampSupport: List<DayCampSupportItem> = emptyList(),
     val meetingNotes: List<MeetingNote> = emptyList(),
     val actionItems: List<CommitteeActionItem> = emptyList(),

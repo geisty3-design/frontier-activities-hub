@@ -464,6 +464,15 @@ object CloudSyncManager {
             adaptiveZones = (primary.accessibilityAndCockpit.adaptiveZones + secondary.accessibilityAndCockpit.adaptiveZones).distinctBy { it.id },
             bilingualSpanishNotes = primary.accessibilityAndCockpit.bilingualSpanishNotes.ifBlank { secondary.accessibilityAndCockpit.bilingualSpanishNotes },
         )
+        val mergedFederation = primary.councilFederation.copy(
+            jointEventTitle = primary.councilFederation.jointEventTitle.ifBlank { secondary.councilFederation.jointEventTitle },
+            jointTargetDate = primary.councilFederation.jointTargetDate.ifBlank { secondary.councilFederation.jointTargetDate },
+            portalSlug = primary.councilFederation.portalSlug.ifBlank { secondary.councilFederation.portalSlug },
+            subCampAssignments = (primary.councilFederation.subCampAssignments + secondary.councilFederation.subCampAssignments).distinctBy { it.id },
+        )
+        val mergedRollingCheckpoints = (primary.rollingCheckpoints + secondary.rollingCheckpoints)
+            .distinctBy { it.id }
+            .take(10)
 
         return primary.copy(
             schemaVersion = 6,
@@ -527,6 +536,8 @@ object CloudSyncManager {
             crossCommitteeSynergy = mergedSynergy,
             fiscalForecastAndVault = mergedFiscalVault,
             accessibilityAndCockpit = mergedAccessibility,
+            councilFederation = mergedFederation,
+            rollingCheckpoints = mergedRollingCheckpoints,
             meetingNotes = mergedNotes,
         )
     }

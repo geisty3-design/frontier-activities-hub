@@ -1389,6 +1389,8 @@ object ActivitiesSeedAndCodec {
         root.put("crossCommitteeSynergy", com.chadgeist.frontieractivities.util.V1940CommandSuite.encodeCrossCommitteeSynergyJson(state.crossCommitteeSynergy))
         root.put("fiscalForecastAndVault", com.chadgeist.frontieractivities.util.V1940CommandSuite.encodeFiscalForecastAndVaultJson(state.fiscalForecastAndVault))
         root.put("accessibilityAndCockpit", com.chadgeist.frontieractivities.util.V1940CommandSuite.encodeAccessibilityAndCockpitJson(state.accessibilityAndCockpit))
+        root.put("councilFederation", com.chadgeist.frontieractivities.util.V2000CommandSuite.encodeCouncilFederationJson(state.councilFederation))
+        root.put("rollingCheckpoints", com.chadgeist.frontieractivities.util.V2000CommandSuite.encodeRollingCheckpointsArray(state.rollingCheckpoints))
 
         return root.toString(2)
     }
@@ -2853,6 +2855,12 @@ object ActivitiesSeedAndCodec {
             ),
             accessibilityAndCockpit = com.chadgeist.frontieractivities.util.V1940CommandSuite.decodeAccessibilityAndCockpitJson(
                 root.optJSONObject("accessibilityAndCockpit")
+            ),
+            councilFederation = com.chadgeist.frontieractivities.util.V2000CommandSuite.decodeCouncilFederationJson(
+                root.optJSONObject("councilFederation")
+            ),
+            rollingCheckpoints = com.chadgeist.frontieractivities.util.V2000CommandSuite.decodeRollingCheckpointsArray(
+                root.optJSONArray("rollingCheckpoints")
             ),
             dayCampSupport = dayCampSupport,
             meetingNotes = meetingNotes,

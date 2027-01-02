@@ -321,7 +321,49 @@ class WatchStoreCodecTest {
         assertEquals(3, v16Decoded.lntPendingCount)
         assertEquals("DROP_OFF_15M_ONLY", WatchStoreAndSync.nextParkingStatus(v16Decoded.parkingStatus))
     }
+
+    @Test
+    fun v2000AutonomousDirectorAndOfflineQueueRoundTrip() {
+        val base = WatchStoreAndSync.defaultSnapshot(LocalDate.of(2027, 10, 16))
+        val snap = base.copy(
+            v20Autonomous = WatchV20AutonomousStub(
+                autonomousLocked = true,
+                warRoomEnabled = true,
+                federationSummary = "🏆 Frontier Leads (25–15)",
+                portalSlug = "hmc-joint-camporee",
+                eapSummary = "Shelter: HMSR Dining Hall • Ch 3 Med",
+                cachedRosBlockCount = 14,
+                cachedUnitCount = 18,
+                checkpointCount = 4,
+            ),
+        )
+        val decoded = WatchStoreAndSync.decodeSnapshot(WatchStoreAndSync.encodeSnapshot(snap))
+        assertTrue(decoded.v20Autonomous.autonomousLocked)
+        assertTrue(decoded.v20Autonomous.warRoomEnabled)
+        assertEquals("🏆 Frontier Leads (25–15)", decoded.v20Autonomous.federationSummary)
+        assertEquals("hmc-joint-camporee", decoded.v20Autonomous.portalSlug)
+        assertEquals(14, decoded.v20Autonomous.cachedRosBlockCount)
+        assertEquals(18, decoded.v20Autonomous.cachedUnitCount)
+        assertEquals(4, decoded.v20Autonomous.checkpointCount)
+
+        // Verify FIFO Offline Command Queue JSON helpers
+        var qJson: String? = null
+        qJson = WatchStoreAndSync.appendCommandToQueueJson(
+            qJson,
+            org.json.JSONObject().put("action", "ADVANCE_ROTATION_PERIOD"),
+        )
+        qJson = WatchStoreAndSync.appendCommandToQueueJson(
+            qJson,
+            org.json.JSONObject().put("action", "SAVE_WRIST_CHECKPOINT").put("label", "Ridge Offline"),
+        )
+        val parsedQueue = WatchStoreAndSync.parseQueuedCommandsJson(qJson)
+        assertEquals(2, parsedQueue.size)
+        assertEquals("ADVANCE_ROTATION_PERIOD", parsedQueue[0].getString("action"))
+        assertEquals("SAVE_WRIST_CHECKPOINT", parsedQueue[1].getString("action"))
+        assertEquals("Ridge Offline", parsedQueue[1].getString("label"))
+    }
 }
+
 
 
 

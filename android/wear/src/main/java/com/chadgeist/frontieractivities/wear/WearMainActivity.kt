@@ -1445,6 +1445,159 @@ fun FrontierPixelWatch4App(
                 }
             }
 
+            // 0E. v20.0.0 Full-Weekend Autonomous Event-Director Cache & Offline Command Queue
+            item {
+                val v20 = snapshot.v20Autonomous
+                var queuedCount by remember {
+                    mutableIntStateOf(WatchStoreAndSync.getQueuedOfflineCommandCount(context))
+                }
+                LaunchedEffect(snapshot.updatedAtEpochMs, phoneConnectedCount) {
+                    if (phoneConnectedCount > 0) {
+                        val flushed = WatchStoreAndSync.flushQueuedOfflineCommands(context)
+                        queuedCount = WatchStoreAndSync.getQueuedOfflineCommandCount(context)
+                        if (flushed > 0) {
+                            wristToast = "🔄 Flushed $flushed Offline Cmd(s) ✓"
+                        }
+                    } else {
+                        queuedCount = WatchStoreAndSync.getQueuedOfflineCommandCount(context)
+                    }
+                }
+
+                WatchDeckCard(
+                    eyebrow = if (v20.autonomousLocked) {
+                        "🔒 WEEKEND AUTONOMOUS DIRECTOR"
+                    } else {
+                        "🏕️ AUTONOMOUS CACHE & FEDERATION"
+                    },
+                    accent = if (v20.autonomousLocked) WatchEmerald else WatchAmber,
+                ) {
+                    Text(
+                        text = "${v20.cachedRosBlockCount} RoS • ${v20.cachedUnitCount} Units • P${snapshot.rotation.activePeriodNumber}/${snapshot.rotation.totalPeriods} • ${v20.checkpointCount}/10 Ckpt",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (v20.autonomousLocked) WatchEmerald else Color.White,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        text = "${v20.federationSummary} • ${v20.eapSummary}",
+                        fontSize = 9.sp,
+                        color = WatchTextMuted,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (v20.portalSlug.isNotBlank() || queuedCount > 0) {
+                        Text(
+                            text = buildString {
+                                if (v20.portalSlug.isNotBlank()) append("🌐 ?portal=${v20.portalSlug}")
+                                if (v20.portalSlug.isNotBlank() && queuedCount > 0) append(" • ")
+                                if (queuedCount > 0) append("📥 $queuedCount Queued Offline")
+                            },
+                            fontSize = 9.sp,
+                            color = if (queuedCount > 0) WatchAmber else WatchEmerald,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        CompactChip(
+                            onClick = {
+                                WatchHaptics.tick(context)
+                                val nextLocked = !v20.autonomousLocked
+                                val updatedLocal = snapshot.copy(
+                                    v20Autonomous = v20.copy(autonomousLocked = nextLocked),
+                                )
+                                snapshot = WatchStoreAndSync.saveSnapshotObject(context, updatedLocal)
+                                scope.launch {
+                                    val (sent, qLeft) = WatchStoreAndSync.sendOrQueueCommandToPhone(
+                                        context,
+                                        JSONObject()
+                                            .put("action", "TOGGLE_WATCH_WEEKEND_AUTONOMOUS")
+                                            .put("locked", nextLocked),
+                                    )
+                                    queuedCount = qLeft
+                                    wristToast = when {
+                                        nextLocked && sent -> "🔒 Weekend Cache Locked ✓"
+                                        nextLocked -> "🔒 Locked Offline (Queued)"
+                                        sent -> "🔓 Weekend Cache Unlocked"
+                                        else -> "🔓 Unlocked Offline (Queued)"
+                                    }
+                                }
+                            },
+                            label = {
+                                Text(
+                                    text = if (v20.autonomousLocked) "🔓 Unlock" else "🔒 Lock Wknd",
+                                    fontSize = 9.sp,
+                                    maxLines = 1,
+                                )
+                            },
+                            colors = ChipDefaults.primaryChipColors(
+                                backgroundColor = if (v20.autonomousLocked) WatchEmerald else WatchAmber,
+                                contentColor = Color.Black,
+                            ),
+                            modifier = Modifier.weight(1.1f),
+                        )
+
+                        CompactChip(
+                            onClick = {
+                                WatchHaptics.scoreSubmittedConfirm(context)
+                                scope.launch {
+                                    val (sent, qLeft) = WatchStoreAndSync.sendOrQueueCommandToPhone(
+                                        context,
+                                        JSONObject()
+                                            .put("action", "SAVE_WRIST_CHECKPOINT")
+                                            .put("label", "Watch 4 Field Checkpoint"),
+                                    )
+                                    queuedCount = qLeft
+                                    wristToast = if (sent) "📌 SHA-256 Ckpt Saved ✓" else "📥 Ckpt Queued ($qLeft)"
+                                }
+                            },
+                            label = { Text("📌 Ckpt", fontSize = 9.sp, maxLines = 1) },
+                            colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                            modifier = Modifier.weight(0.95f),
+                        )
+
+                        CompactChip(
+                            onClick = {
+                                WatchHaptics.tick(context)
+                                scope.launch {
+                                    val flushed = WatchStoreAndSync.flushQueuedOfflineCommands(context)
+                                    val sentSync = WatchStoreAndSync.sendCommandToPhone(
+                                        context,
+                                        JSONObject().put("action", "REQUEST_SYNC"),
+                                    )
+                                    queuedCount = WatchStoreAndSync.getQueuedOfflineCommandCount(context)
+                                    wristToast = when {
+                                        flushed > 0 -> "🔄 Flushed $flushed Cmd(s) ✓"
+                                        sentSync -> "↻ Pixel Linked ✓"
+                                        else -> "🏕️ Ridge Offline ($queuedCount Q)"
+                                    }
+                                }
+                            },
+                            label = {
+                                Text(
+                                    text = if (queuedCount > 0) "🔄Q($queuedCount)" else "🔄Queue",
+                                    fontSize = 9.sp,
+                                    maxLines = 1,
+                                )
+                            },
+                            colors = ChipDefaults.secondaryChipColors(backgroundColor = WatchSurfaceHigh),
+                            modifier = Modifier.weight(0.95f),
+                        )
+                    }
+                }
+            }
+
             // 1. Live NWS Venue Weather, Wind-Chill & 30-Minute GTSS Weather Hold Card
             if (activeWeatherHold != null || snapshot.venueWeather.recommendHold || activeOrgFilter in setOf("FRONTIER_DISTRICT", "DAY_CAMP", "CUB_SCOUTS", "SCOUTS_BSA", "ALL")) {
                 item {

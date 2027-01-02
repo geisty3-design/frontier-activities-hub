@@ -7015,7 +7015,7 @@ export function exportWebSanitizedCrossDistrictTemplateJson(appState = {}, activ
   return JSON.stringify(
     {
       format: WEB_TEMPLATE_FORMAT_V18,
-      appVersion: '19.4.0',
+      appVersion: '20.0.0',
       exportedAtIso: new Date().toISOString(),
       originDistrict: 'Frontier District • Hawk Mountain Council',
       zeroWorkspaceDataVerified: true,
@@ -7156,7 +7156,7 @@ export function encodeWebHandoverCapsuleJson(
   return JSON.stringify(
     {
       format: WEB_HANDOVER_FORMAT_V18,
-      appVersion: '19.4.0',
+      appVersion: '20.0.0',
       exportedAtIso: new Date().toISOString(),
       preparedBy: appState.profile?.name || 'Chad D. Geist',
       incomingLeadName: String(incomingLeadName || 'Incoming Frontier Activities Lead').trim(),
@@ -9779,7 +9779,7 @@ export function exportWebTrailMapToGpx(trailMap = {}) {
   const trls = Array.isArray(trailMap.trails) ? trailMap.trails : [];
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
-    '<gpx version="1.1" creator="Frontier Activities Hub v19.4.0" xmlns="http://www.topografix.com/GPX/1/1">',
+    '<gpx version="1.1" creator="Frontier Activities Hub v20.0.0" xmlns="http://www.topografix.com/GPX/1/1">',
     `  <metadata><name>${escXml(trailMap.venueTitle || 'Frontier Camp Map')}</name></metadata>`,
     ...wpts.map((w) => `  <wpt lat="${Number(w.lat).toFixed(6)}" lon="${Number(w.lon).toFixed(6)}"><name>${escXml(w.name)}</name><type>${escXml(w.kind || 'YUKON_TOWN')}</type>${w.notes ? `<desc>${escXml(w.notes)}</desc>` : ''}</wpt>`),
     ...trls.map((t) => [
@@ -11419,3 +11419,616 @@ export function buildWebBilingualParentWelcomeGuidePrintHtml(appState = {}, acti
     </div>
   </body></html>`;
 }
+
+// ============================================================================
+// v20.0.0 — WAVE 10 ★ MAJOR FLAGSHIP UPGRADE II ★ DOMAIN ENGINES:
+//   1. Hawk Mountain Council Multi-District & Joint-Camporee Federation Hub
+//      (Frontier + Black Rock ext. 1217 + Field Dir ext. 1224 + CEO ext. 1225)
+//   2. Zero-PII Public Event Micro-Site Publisher (?portal=<EVENT_SLUG>)
+//   3. 1-Click "Roll Forward Full Year" Annual Program Blueprint Engine
+//      (2027 -> 2028+ matching Nth weekday + AAR-Fix -> Checklist promotion)
+//   4. Executive Year-in-Review Annual Report Publisher (HTML + Print PDF)
+//   5. SHA-256 Verified .fahcapsule Vault & 10-Point Rolling Restore Checkpoints
+//   6. Adaptive Dual-Pane "HQ War-Room" Command Desk State & Helpers
+// ============================================================================
+
+export const WEB_FAHCAPSULE_FORMAT_V20 = 'FAHCAPSULE_SHA256_V20';
+
+export const WEB_COUNCIL_FEDERATION_DISTRICTS = [
+  ['FRONTIER', '🧭 Frontier District (Chad Geist • DE Abby Wertman ext. 1233)'],
+  ['BLACK_ROCK', '🪨 Black Rock District (DE David McKeown ext. 1217)'],
+  ['COUNCIL_WIDE', '🦅 Hawk Mountain Council-Wide (Brennan ext. 1224 • Andrew Nam ext. 1225)'],
+];
+
+export function buildDefaultWebCouncilFederationHub() {
+  return {
+    jointEventTitle: '',
+    jointTargetDate: '',
+    jointVenue: 'Hawk Mountain Scout Reservation (HMSR)',
+    frontierExpectedYouth: 90,
+    blackRockExpectedYouth: 75,
+    councilAtLargeYouth: 15,
+    sharedBudgetUsd: 1800,
+    frontierCupPoints: 0,
+    blackRockCupPoints: 0,
+    subCampAssignments: [],
+    portalSlug: '',
+    portalPublished: false,
+    portalLinkedActivityId: '',
+    warRoomDualPaneEnabled: false,
+  };
+}
+
+export function computeWebFederationJointSplit(fedCfg = {}) {
+  const frontierY = Math.max(0, Math.round(Number(fedCfg.frontierExpectedYouth ?? 90) || 0));
+  const blackRockY = Math.max(0, Math.round(Number(fedCfg.blackRockExpectedYouth ?? 75) || 0));
+  const councilY = Math.max(0, Math.round(Number(fedCfg.councilAtLargeYouth ?? 15) || 0));
+  const totalYouth = Math.max(1, frontierY + blackRockY + councilY);
+  const sharedBudget = Math.max(0, Number(fedCfg.sharedBudgetUsd ?? 1800) || 0);
+
+  const frontierPct = Math.round((frontierY / totalYouth) * 1000) / 10;
+  const blackRockPct = Math.round((blackRockY / totalYouth) * 1000) / 10;
+  const councilPct = Math.max(0, Math.round((100 - frontierPct - blackRockPct) * 10) / 10);
+
+  const frontierShareUsd = Math.round(sharedBudget * (frontierY / totalYouth) * 100) / 100;
+  const blackRockShareUsd = Math.round(sharedBudget * (blackRockY / totalYouth) * 100) / 100;
+  const councilShareUsd = Math.max(0, Math.round((sharedBudget - frontierShareUsd - blackRockShareUsd) * 100) / 100);
+  const perYouthCostUsd = Math.round((sharedBudget / totalYouth) * 100) / 100;
+
+  const fPts = Math.max(0, Math.round(Number(fedCfg.frontierCupPoints ?? 0) || 0));
+  const brPts = Math.max(0, Math.round(Number(fedCfg.blackRockCupPoints ?? 0) || 0));
+  const cupLeaderBadge =
+    fPts === 0 && brPts === 0
+      ? 'Council Cup Tied (0–0)'
+      : fPts > brPts
+        ? `🏆 Frontier Leads (${fPts}–${brPts})`
+        : brPts > fPts
+          ? `🏆 Black Rock Leads (${brPts}–${fPts})`
+          : `🤝 Tied (${fPts}–${brPts})`;
+
+  return {
+    frontierYouth: frontierY,
+    blackRockYouth: blackRockY,
+    councilYouth: councilY,
+    totalYouth,
+    sharedBudgetUsd: sharedBudget,
+    perYouthCostUsd,
+    frontierPct,
+    blackRockPct,
+    councilPct,
+    frontierShareUsd,
+    blackRockShareUsd,
+    councilShareUsd,
+    frontierCupPoints: fPts,
+    blackRockCupPoints: brPts,
+    cupLeaderBadge,
+    subCampCount: Array.isArray(fedCfg.subCampAssignments) ? fedCfg.subCampAssignments.length : 0,
+  };
+}
+
+export function buildWebJointFederationPacketPrintHtml(appState = {}) {
+  const studio = appState.crestStudio || {};
+  const pal = resolveWebCrestPalette(studio.accentPalette);
+  const baseFontCss = resolveWebPrintBaseFontCss(appState, 12);
+  const fed = { ...buildDefaultWebCouncilFederationHub(), ...(appState.councilFederation || {}) };
+  const split = computeWebFederationJointSplit(fed);
+  const subCamps = Array.isArray(fed.subCampAssignments) ? fed.subCampAssignments : [];
+
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"/><title>Hawk Mountain Council Multi-District Federation Compact</title>
+  <style>
+    @page { size: letter portrait; margin: 0.4in; }
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: #fff; ${baseFontCss} }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+    th, td { border: 1px solid #cbd5e1; padding: 8px 10px; text-align: left; }
+    th { background: ${pal.primaryHex}; color: #fff; }
+    .box { border: 1.5px solid ${pal.accentHex}; border-radius: 10px; padding: 12px; margin-top: 12px; }
+  </style></head><body>
+    ${renderWebBrandedHeaderHtml(
+      studio,
+      'HAWK MOUNTAIN COUNCIL • MULTI-DISTRICT JOINT CAMPOREE & CHAMPIONSHIP COMPACT',
+      `${fed.jointEventTitle || 'Joint Council Camporee / Championship'} • ${fed.jointTargetDate || 'Date TBA'} @ ${fed.jointVenue || 'HMSR'}`,
+      'Frontier DE Abby Wertman (ext. 1233) • Black Rock DE David McKeown (ext. 1217) • Field Dir. Brennan Malenovitch (ext. 1224) • CEO Andrew Nam (ext. 1225)'
+    )}
+    <div class="box">
+      <strong>Proportional District Cost &amp; Turnout Allocation (${split.totalYouth} Expected Scouts • $${split.perYouthCostUsd.toFixed(2)}/Scout):</strong>
+      <table>
+        <thead><tr><th>District / Division</th><th>Expected Youth (Zero PII)</th><th>Turnout Share</th><th>Proportional Cost Split</th><th>Council Cup Points</th></tr></thead>
+        <tbody>
+          <tr><td><strong>🧭 Frontier District</strong> (Chad Geist / ext. 1233)</td><td>${split.frontierYouth}</td><td>${split.frontierPct}%</td><td>$${split.frontierShareUsd.toFixed(2)}</td><td>${split.frontierCupPoints} pts</td></tr>
+          <tr><td><strong>🪨 Black Rock District</strong> (David McKeown ext. 1217)</td><td>${split.blackRockYouth}</td><td>${split.blackRockPct}%</td><td>$${split.blackRockShareUsd.toFixed(2)}</td><td>${split.blackRockCupPoints} pts</td></tr>
+          <tr><td><strong>🦅 Council At-Large / Crews</strong> (ext. 1224 / 1225)</td><td>${split.councilYouth}</td><td>${split.councilPct}%</td><td>$${split.councilShareUsd.toFixed(2)}</td><td>—</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="box">
+      <strong>Sub-Camp, Range &amp; Station Ownership Matrix (${subCamps.length} Assigned):</strong>
+      ${subCamps.length
+        ? `<table><thead><tr><th>Sub-Camp / Station</th><th>Host District</th><th>Lead Chair / Staff</th></tr></thead><tbody>${subCamps.map((s) => `<tr><td>${escapeWave2Html(s.subCampName)}</td><td>${escapeWave2Html(s.hostDistrict)}</td><td>${escapeWave2Html(s.leadOwner || 'District Lead')}</td></tr>`).join('')}</tbody></table>`
+        : '<p>No sub-camp ownership rows added yet — assign Archery, First Aid, Yukon Towns, Check-In Gate, and Campfire across Frontier &amp; Black Rock.</p>'}
+    </div>
+  </body></html>`;
+}
+
+// =========================================================================
+// 2. ZERO-PII PUBLIC EVENT MICRO-SITE PUBLISHER (?portal=<EVENT_SLUG>)
+// =========================================================================
+
+export function sanitizeWebEventPortalSlug(raw = '') {
+  const cleaned = String(raw || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-]/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 40);
+  return cleaned || 'frontier-camporee';
+}
+
+export function computeWebPortalCountdownBadge(targetDateIso = '', todayIso = new Date().toISOString().slice(0, 10)) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(targetDateIso || '').trim())) {
+    return '📅 Date TBA';
+  }
+  const t0 = Date.parse(`${todayIso}T00:00:00Z`);
+  const t1 = Date.parse(`${targetDateIso.trim()}T00:00:00Z`);
+  if (!Number.isFinite(t0) || !Number.isFinite(t1)) return targetDateIso;
+  const diffDays = Math.round((t1 - t0) / 86400000);
+  if (diffDays === 0) return '🟢 EVENT DAY LIVE TODAY';
+  if (diffDays > 0) return `⏳ T-${diffDays} Day${diffDays === 1 ? '' : 's'} (${targetDateIso})`;
+  return `✅ Completed (${targetDateIso})`;
+}
+
+export function buildWebPublicEventPortalPayload(
+  appState = {},
+  activityId = '',
+  requestedSlug = '',
+  isPublished = true
+) {
+  const acts = Array.isArray(appState.activities) ? appState.activities : [];
+  const act =
+    acts.find((a) => a.id === activityId) ||
+    acts.find((a) => a.cycleYear === appState.selectedCycleYear) ||
+    acts[0] ||
+    null;
+  const slug = sanitizeWebEventPortalSlug(
+    requestedSlug || appState.councilFederation?.portalSlug || act?.title || 'frontier-event'
+  );
+  const venues = Array.isArray(appState.venueDirectory) ? appState.venueDirectory : [];
+  const matchedVenue = venues.find((v) => act?.venue && String(v.name || '').toLowerCase().includes(String(act.venue).toLowerCase().slice(0, 12)));
+  const holdEpoch = Number(appState.derbyAndCheckIn?.lastWeatherHoldEpochMs || 0);
+  const holdActive = holdEpoch > 0 && Date.now() - holdEpoch < 30 * 60 * 1000;
+  const hydEval = evaluateWebHeatIndexHydrationTier(
+    appState.hydrationBellConfig?.observedTempF ?? 72,
+    appState.hydrationBellConfig?.observedHumidityPct ?? 50
+  );
+
+  const packingRaw = String(act?.packingListNotes || '')
+    .split(/\r?\n|•|;/)
+    .map((s) => scrubWebZeroPiiText(s).trim())
+    .filter(Boolean);
+  const packingChecklist = packingRaw.length
+    ? packingRaw.slice(0, 10)
+    : [
+        'Refillable water bottle (5-gal potable hydration igloos at HQ)',
+        'Weather-appropriate layers, rain shell & closed-toe trail footwear',
+        'Personal first-aid kit, headlamp/flashlight & Scout Spirit',
+        'Unit Leaders hold Annual Health & Medical Records (Parts A & B) at check-in',
+      ];
+
+  const klRows = Array.isArray(appState.klondikeDerby?.patrolRuns) ? appState.klondikeDerby.patrolRuns : [];
+  const faRows = Array.isArray(appState.firstAidMeet?.patrolScores) ? appState.firstAidMeet.patrolScores : [];
+  const derbyCars = Array.isArray(appState.derbyAndCheckIn?.derbyCars) ? appState.derbyAndCheckIn.derbyCars : [];
+  const standingsTop5 = [];
+  if (derbyCars.length) {
+    derbyCars.slice(0, 5).forEach((c) => {
+      standingsTop5.push(`🏎️ Car #${c.carNumber} (${scrubWebZeroPiiText(c.unitLabel || 'Frontier Pack')})`);
+    });
+  } else if (klRows.length) {
+    klRows.slice(0, 5).forEach((r) => {
+      standingsTop5.push(`🛷 ${scrubWebZeroPiiText(r.unitLabel)} • ${scrubWebZeroPiiText(r.patrolName)}`);
+    });
+  } else if (faRows.length) {
+    faRows.slice(0, 5).forEach((r) => {
+      standingsTop5.push(`🩺 ${scrubWebZeroPiiText(r.unitLabel)} • ${scrubWebZeroPiiText(r.patrolName)} (${Number(r.totalPoints) || 0} pts)`);
+    });
+  }
+
+  const fed = appState.councilFederation || {};
+  const federationNote = fed.jointEventTitle
+    ? `Joint Council Federation Event: ${scrubWebZeroPiiText(fed.jointEventTitle)} (Frontier + Black Rock)`
+    : '';
+
+  return {
+    slug,
+    isPublished: Boolean(isPublished),
+    eventTitle: scrubWebZeroPiiText(act?.title || fed.jointEventTitle || 'Frontier District Scouting Event'),
+    districtBadge: 'Frontier District • Hawk Mountain Council (Zero Youth PII Portal)',
+    federationNote,
+    targetDate: act?.targetDate || fed.jointTargetDate || '',
+    venue: scrubWebZeroPiiText(act?.venue || fed.jointVenue || 'Hawk Mountain Scout Reservation (HMSR)'),
+    venueAddress: scrubWebZeroPiiText(matchedVenue?.address || '5027 Pottsville Pike, Reading, PA 19605 • (610) 926-3406'),
+    weatherSummary: holdActive
+      ? '⚡ 30-Minute GTSS Weather Hold Active — Report to Hard-Roof Shelter & Ch 1 HQ'
+      : `Heat Index ${hydEval.heatIndexF}°F (${hydEval.badge}) • Monitor FRS Ch 1 HQ`,
+    weatherHoldActive: holdActive,
+    parkingStatus: scrubWebZeroPiiText(appState.parkingTraffic?.status || 'MAIN_LOT_OPEN'),
+    packingChecklist,
+    runOfShow: (act?.runOfShow || []).slice(0, 16).map((b) => ({
+      timeLabel: scrubWebZeroPiiText(b.timeLabel || ''),
+      title: scrubWebZeroPiiText(b.title || ''),
+      done: Boolean(b.done),
+    })),
+    adaptiveZones: (appState.accessibilityAndCockpit?.adaptiveZones || []).slice(0, 8).map((z) => ({
+      zoneName: scrubWebZeroPiiText(z.zoneName || ''),
+      wheelchairAccessible: z.wheelchairAccessible !== false,
+      isSensoryQuietZone: Boolean(z.isSensoryQuietZone),
+    })),
+    standingsTop5,
+    eventBoardCode: appState.publicEventBoard?.isLive ? String(appState.publicEventBoard.boardCode || '') : '',
+    volunteerBoardCode: String(appState.volunteerShiftBoard?.boardCode || ''),
+  };
+}
+
+// =========================================================================
+// 3. 1-CLICK "ROLL FORWARD FULL YEAR" ANNUAL PROGRAM BLUEPRINT ENGINE
+// =========================================================================
+
+export function shiftIsoDateToMatchingNthWeekdayInYear(isoDate = '', targetYear = 2028) {
+  const m = String(isoDate || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return '';
+  const srcYear = Number(m[1]);
+  const monthIdx = Number(m[2]) - 1; // 0..11
+  const dayOfMonth = Number(m[3]);
+  const dstYear = Math.max(2025, Math.round(Number(targetYear) || srcYear + 1));
+
+  const srcUtc = new Date(Date.UTC(srcYear, monthIdx, dayOfMonth));
+  if (Number.isNaN(srcUtc.getTime()) || srcUtc.getUTCMonth() !== monthIdx) return '';
+
+  const weekday = srcUtc.getUTCDay(); // 0=Sun..6=Sat
+  const nthIndex = Math.floor((dayOfMonth - 1) / 7); // 0=1st, 1=2nd, 2=3rd, 3=4th, 4=5th
+
+  const firstOfTargetMonth = new Date(Date.UTC(dstYear, monthIdx, 1));
+  const firstWeekday = firstOfTargetMonth.getUTCDay();
+  const offset = (weekday - firstWeekday + 7) % 7;
+  let candidateDay = 1 + offset + nthIndex * 7;
+
+  const daysInTargetMonth = new Date(Date.UTC(dstYear, monthIdx + 1, 0)).getUTCDate();
+  if (candidateDay > daysInTargetMonth) {
+    candidateDay -= 7;
+  }
+  const mm = String(monthIdx + 1).padStart(2, '0');
+  const dd = String(candidateDay).padStart(2, '0');
+  return `${dstYear}-${mm}-${dd}`;
+}
+
+export function rollForwardWebFullYearProgram(
+  appState = {},
+  fromYear = Number(appState.selectedCycleYear) || 2027,
+  toYear = (Number(appState.selectedCycleYear) || 2027) + 1
+) {
+  const srcYr = Math.round(Number(fromYear) || 2027);
+  const dstYr = Math.max(srcYr + 1, Math.round(Number(toYear) || srcYr + 1));
+  const allActs = Array.isArray(appState.activities) ? appState.activities : [];
+  const srcActs = allActs.filter((a) => Number(a.cycleYear) === srcYr);
+  if (!srcActs.length) {
+    return {
+      createdCount: 0,
+      aarTasksFoldedCount: 0,
+      targetYear: dstYr,
+      nextActivities: allActs,
+      summary: `No ${srcYr} events exist yet to roll forward into ${dstYr}.`,
+    };
+  }
+
+  const existingIds = new Set(allActs.map((a) => a.id));
+  const existingTitlesInDst = new Set(
+    allActs
+      .filter((a) => Number(a.cycleYear) === dstYr)
+      .map((a) => String(a.title || '').trim().toLowerCase())
+  );
+
+  const rolled = [];
+  let aarTasksFoldedCount = 0;
+
+  srcActs.forEach((src) => {
+    const cleanTitle = String(src.title || 'District Activity')
+      .replace(new RegExp(`\\b${srcYr}\\b`, 'g'), String(dstYr))
+      .trim();
+    const detId = `roll-${dstYr}-${src.id}`;
+    if (existingIds.has(detId) || existingTitlesInDst.has(cleanTitle.toLowerCase())) {
+      return;
+    }
+
+    const baseTasks = (src.checklist || []).map((t, idx) => ({
+      id: `chk-${dstYr}-${idx}-${src.id}`,
+      title: t.title,
+      done: false,
+    }));
+
+    const aarFixLines = String(src.aarFix || '')
+      .split(/\r?\n|;|•/)
+      .map((s) => scrubWebZeroPiiText(s).trim())
+      .filter((s) => s.length >= 4)
+      .slice(0, 5);
+
+    const aarPromotedTasks = aarFixLines.map((line, idx) => {
+      aarTasksFoldedCount += 1;
+      return {
+        id: `chk-aar-${dstYr}-${idx}-${src.id}`,
+        title: `[From ${srcYr} AAR] ${line}`,
+        done: false,
+      };
+    });
+
+    const shiftedDate = shiftIsoDateToMatchingNthWeekdayInYear(src.targetDate || '', dstYr);
+
+    rolled.push({
+      ...src,
+      id: detId,
+      title: cleanTitle,
+      cycleYear: dstYr,
+      targetDate: shiftedDate,
+      councilSubmittedDate: '',
+      dateLockStatus: src.track === 'DAY_CAMP' ? 'DAY_CAMP_COUNCIL' : 'NEEDS_DATE',
+      promoStage: 'NOT_STARTED',
+      checkedInUnits: 0,
+      checkedInYouth: 0,
+      checkedInAdults: 0,
+      budgetIncome: 0,
+      budgetExpenses: 0,
+      budgetNotes: `Rolled forward from ${srcYr} blueprint ($0 actuals reset).`,
+      unitParticipation: {},
+      checklist: [...aarPromotedTasks, ...baseTasks],
+      runOfShow: (src.runOfShow || []).map((b, idx) => ({
+        ...b,
+        id: `ros-${dstYr}-${idx}-${src.id}`,
+        done: false,
+      })),
+      aarKeep: '',
+      aarFix: '',
+      aarNotes: '',
+      googleCalendarEventId: '',
+    });
+  });
+
+  return {
+    createdCount: rolled.length,
+    aarTasksFoldedCount,
+    targetYear: dstYr,
+    nextActivities: [...allActs, ...rolled],
+    summary: rolled.length
+      ? `Rolled forward ${rolled.length} event(s) from ${srcYr} → ${dstYr} on matching Nth weekdays, folding ${aarTasksFoldedCount} AAR fix(es) into pre-event checklists and resetting budgets to $0 ✓`
+      : `All ${srcYr} events were already rolled forward into ${dstYr}.`,
+  };
+}
+
+// =========================================================================
+// 4. EXECUTIVE YEAR-IN-REVIEW ANNUAL REPORT PUBLISHER (HTML + PRINT PDF)
+// =========================================================================
+
+export function computeWebExecutiveYearInReview(
+  appState = {},
+  cycleYear = Number(appState.selectedCycleYear) || 2027
+) {
+  const yr = Math.round(Number(cycleYear) || 2027);
+  const acts = (appState.activities || []).filter((a) => Number(a.cycleYear) === yr);
+  const lockedCount = acts.filter(
+    (a) => a.dateLockStatus === 'COUNCIL_LOCKED' || a.dateLockStatus === 'DAY_CAMP_COUNCIL'
+  ).length;
+  const totalYouth = acts.reduce((s, a) => s + (Number(a.checkedInYouth) || 0), 0);
+  const totalAdults = acts.reduce((s, a) => s + (Number(a.checkedInAdults) || 0), 0);
+
+  const reachedUnitIds = new Set();
+  acts.forEach((a) => {
+    Object.entries(a.unitParticipation || {}).forEach(([uid, st]) => {
+      if (st === 'REGISTERED' || st === 'CHECKED_IN') reachedUnitIds.add(uid);
+    });
+  });
+  const totalTrackedUnits = Array.isArray(appState.frontierUnits) ? appState.frontierUnits.length : 0;
+
+  const ledger = Array.isArray(appState.expenseLedger) ? appState.expenseLedger : [];
+  const actIds = new Set(acts.map((a) => a.id));
+  const grossIncome = acts.reduce((s, a) => {
+    const inc = Number(a.budgetIncome) || 0;
+    return s + (inc > 0 ? inc : (Number(a.checkedInYouth) || 0) * (Number(a.feePerYouth) || 0));
+  }, 0);
+  const totalExpenses = acts.reduce((s, a) => {
+    const itemSum = ledger
+      .filter((e) => e.activityId === a.id)
+      .reduce((acc, e) => acc + (Number(e.amount) || 0), 0);
+    return s + Math.max(Number(a.budgetExpenses) || 0, itemSum);
+  }, 0) + ledger.filter((e) => !e.activityId || !actIds.has(e.activityId)).reduce((acc, e) => acc + (Number(e.amount) || 0), 0);
+
+  const campershipOffsetUsd = (appState.fiscalForecastAndVault?.campershipWaivers || []).reduce(
+    (s, w) => s + Math.max(1, Number(w.youthSpotsCovered) || 1) * Math.max(0, Number(w.feeWaivedPerSpotUsd) || 0),
+    0
+  );
+  const netSurplus = Math.round((grossIncome + campershipOffsetUsd - totalExpenses) * 100) / 100;
+
+  const timeclockLogs = Array.isArray(appState.volunteerTimeclockLogs) ? appState.volunteerTimeclockLogs : [];
+  const clockHours = timeclockLogs.reduce((s, l) => s + (Number(l.hoursLogged) || 0), 0);
+  const consLogs = Array.isArray(appState.conservationLogs) ? appState.conservationLogs : [];
+  const serviceHours = consLogs.reduce((s, c) => s + (Number(c.volunteerHours) || 0), 0);
+  const trashLbs = consLogs.reduce((s, c) => s + (Number(c.trashLbsRemoved) || 0), 0);
+  const trailFeet = consLogs.reduce((s, c) => s + (Number(c.trailFeetCleared) || 0), 0);
+
+  return {
+    cycleYear: yr,
+    eventCount: acts.length,
+    lockedCount,
+    totalYouth,
+    totalAdults,
+    totalParticipants: totalYouth + totalAdults,
+    activeUnitsReached: reachedUnitIds.size,
+    totalTrackedUnits,
+    grossIncome: Math.round(grossIncome * 100) / 100,
+    totalExpenses: Math.round(totalExpenses * 100) / 100,
+    campershipOffsetUsd: Math.round(campershipOffsetUsd * 100) / 100,
+    netSurplus,
+    isZeroDeficit: netSurplus >= 0,
+    totalVolunteerHours: Math.round((clockHours + serviceHours) * 10) / 10,
+    trashLbsRemoved: Math.round(trashLbs * 10) / 10,
+    trailFeetCleared: Math.round(trailFeet),
+    events: acts,
+  };
+}
+
+export function buildWebExecutiveAnnualReportPrintHtml(
+  appState = {},
+  cycleYear = Number(appState.selectedCycleYear) || 2027
+) {
+  const studio = appState.crestStudio || {};
+  const pal = resolveWebCrestPalette(studio.accentPalette);
+  const baseFontCss = resolveWebPrintBaseFontCss(appState, 12);
+  const rep = computeWebExecutiveYearInReview(appState, cycleYear);
+
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"/><title>Frontier District ${rep.cycleYear} Executive Year-in-Review Annual Report</title>
+  <style>
+    @page { size: letter portrait; margin: 0.4in; }
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: #fff; ${baseFontCss} }
+    .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 12px 0; }
+    .kpi-card { border: 1.5px solid ${pal.accentHex}; border-radius: 10px; padding: 10px; text-align: center; }
+    .kpi-big { font-size: 20px; font-weight: 800; color: ${pal.primaryHex}; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+    th, td { border: 1px solid #cbd5e1; padding: 7px 9px; text-align: left; }
+    th { background: ${pal.primaryHex}; color: #fff; }
+  </style></head><body>
+    ${renderWebBrandedHeaderHtml(
+      studio,
+      `FRONTIER DISTRICT • ${rep.cycleYear} EXECUTIVE YEAR-IN-REVIEW ANNUAL REPORT`,
+      `Prepared by ${appState.profile?.name || 'Chad D. Geist'} (Activities Chair • BSA ID ${appState.profile?.bsaId || '14690091'})`,
+      'Submitted to Key 3 (Randy Harders • Abby Wertman ext. 1233 • Andrew Rimby • Mandy Hinkel) & CEO Andrew Nam (ext. 1225)'
+    )}
+    <div class="kpis">
+      <div class="kpi-card"><div class="kpi-big">${rep.eventCount} (${rep.lockedCount} Locked)</div><div>District Events &amp; 18m Locks</div></div>
+      <div class="kpi-card"><div class="kpi-big">${rep.totalYouth}Y / ${rep.totalAdults}A</div><div>Aggregate Turnout (Zero PII)</div></div>
+      <div class="kpi-card"><div class="kpi-big">${rep.activeUnitsReached}/${rep.totalTrackedUnits}</div><div>Packs &amp; Troops Reached</div></div>
+      <div class="kpi-card"><div class="kpi-big">${rep.netSurplus >= 0 ? '+' : '-'}$${Math.abs(rep.netSurplus).toFixed(2)}</div><div>${rep.isZeroDeficit ? 'Zero-Deficit Surplus ✓' : 'Net Variance'}</div></div>
+    </div>
+    <p><strong>Financial &amp; Service Stewardship:</strong> Gross Revenue $${rep.grossIncome.toFixed(2)} • Campership Offsets (ext. 1216) $${rep.campershipOffsetUsd.toFixed(2)} • Expenses $${rep.totalExpenses.toFixed(2)} • Volunteer &amp; Good-Turn Hours: ${rep.totalVolunteerHours} hrs • Trail Cleared: ${rep.trailFeetCleared} ft • Trash Removed: ${rep.trashLbsRemoved} lbs.</p>
+    <table>
+      <thead><tr><th>${rep.cycleYear} Activity</th><th>Track</th><th>Date &amp; Venue</th><th>Council Lock</th><th>Turnout (Y/A)</th></tr></thead>
+      <tbody>
+        ${rep.events.length
+          ? rep.events.map((e) => `<tr><td><strong>${escapeWave2Html(e.title)}</strong></td><td>${escapeWave2Html(e.track)}</td><td>${escapeWave2Html(e.targetDate || 'TBA')} • ${escapeWave2Html(e.venue || 'TBA')}</td><td>${escapeWave2Html(e.dateLockStatus)}</td><td>${Number(e.checkedInYouth) || 0}Y / ${Number(e.checkedInAdults) || 0}A</td></tr>`).join('')
+          : `<tr><td colspan="5">No ${rep.cycleYear} events logged yet.</td></tr>`}
+      </tbody>
+    </table>
+  </body></html>`;
+}
+
+// =========================================================================
+// 5. SHA-256 VERIFIED .FAHCAPSULE VAULT & 10-POINT ROLLING RESTORE CHECKPOINTS
+// =========================================================================
+
+export async function computeWebSha256Hex(rawText = '') {
+  const input = String(rawText ?? '');
+  if (globalThis.crypto?.subtle) {
+    const bytes = new TextEncoder().encode(input);
+    const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+    return Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+  const { createHash } = await import('node:crypto');
+  return createHash('sha256').update(input, 'utf8').digest('hex');
+}
+
+export function stripRollingCheckpointsFromState(appState = {}) {
+  const clone = JSON.parse(JSON.stringify(appState || {}));
+  delete clone.rollingCheckpoints;
+  return clone;
+}
+
+export async function createWebSha256FahCapsule(appState = {}, label = 'Manual SHA-256 Vault Export') {
+  const cleanWorkspace = stripRollingCheckpointsFromState(appState);
+  const payloadJson = JSON.stringify(cleanWorkspace);
+  const sha256Hex = await computeWebSha256Hex(payloadJson);
+  return JSON.stringify(
+    {
+      format: WEB_FAHCAPSULE_FORMAT_V20,
+      appVersion: '20.0.0',
+      exportedAtIso: new Date().toISOString(),
+      label: scrubWebZeroPiiText(label || 'Manual SHA-256 Vault Export').slice(0, 80),
+      activityCount: Array.isArray(cleanWorkspace.activities) ? cleanWorkspace.activities.length : 0,
+      sha256Hex,
+      payloadJson,
+    },
+    null,
+    2
+  );
+}
+
+export async function verifyAndUnpackWebSha256FahCapsule(rawText = '') {
+  let env;
+  try {
+    env = typeof rawText === 'string' ? JSON.parse(rawText.trim()) : rawText;
+  } catch {
+    return { ok: false, error: 'Invalid .fahcapsule JSON syntax.' };
+  }
+  if (!env || env.format !== WEB_FAHCAPSULE_FORMAT_V20 || typeof env.payloadJson !== 'string') {
+    return { ok: false, error: 'Unsupported .fahcapsule header format (expected FAHCAPSULE_SHA256_V20).' };
+  }
+  const actualHash = await computeWebSha256Hex(env.payloadJson);
+  const expectedHash = String(env.sha256Hex || '').trim().toLowerCase();
+  if (!expectedHash || actualHash !== expectedHash) {
+    return {
+      ok: false,
+      error: `SHA-256 integrity verification FAILED (expected ${expectedHash.slice(0, 12)}…, computed ${actualHash.slice(0, 12)}…). Restore aborted to protect workspace.`,
+    };
+  }
+  try {
+    const stateObj = JSON.parse(env.payloadJson);
+    return {
+      ok: true,
+      sha256Hex: actualHash,
+      label: env.label || 'Verified Capsule',
+      exportedAtIso: env.exportedAtIso || '',
+      workspace: stateObj,
+    };
+  } catch {
+    return { ok: false, error: 'Verified capsule payload could not be parsed as workspace JSON.' };
+  }
+}
+
+export async function recordWebRollingCheckpoint(
+  appState = {},
+  label = 'Rolling Checkpoint',
+  maxCheckpoints = 10
+) {
+  const existing = Array.isArray(appState.rollingCheckpoints) ? appState.rollingCheckpoints : [];
+  const cleanWorkspace = stripRollingCheckpointsFromState(appState);
+  const payloadJson = JSON.stringify(cleanWorkspace);
+  const sha256Hex = await computeWebSha256Hex(payloadJson);
+  const entry = {
+    id: `ckpt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    createdAtIso: new Date().toISOString(),
+    label: scrubWebZeroPiiText(label || 'Rolling Checkpoint').slice(0, 72),
+    activityCount: Array.isArray(cleanWorkspace.activities) ? cleanWorkspace.activities.length : 0,
+    unitCount: Array.isArray(cleanWorkspace.frontierUnits) ? cleanWorkspace.frontierUnits.length : 0,
+    sha256Hex,
+    payloadJson,
+  };
+  const limit = Math.max(1, Math.min(10, Number(maxCheckpoints) || 10));
+  return [entry, ...existing].slice(0, limit);
+}
+
+export async function restoreWebRollingCheckpoint(appState = {}, checkpointId = '') {
+  const list = Array.isArray(appState.rollingCheckpoints) ? appState.rollingCheckpoints : [];
+  const hit = list.find((c) => c.id === checkpointId);
+  if (!hit || typeof hit.payloadJson !== 'string') {
+    return { ok: false, error: 'Rolling checkpoint not found.' };
+  }
+  const actualHash = await computeWebSha256Hex(hit.payloadJson);
+  if (hit.sha256Hex && actualHash !== String(hit.sha256Hex).toLowerCase()) {
+    return { ok: false, error: 'Checkpoint SHA-256 hash mismatch — restore blocked for safety.' };
+  }
+  const restored = JSON.parse(hit.payloadJson);
+  restored.rollingCheckpoints = list;
+  return {
+    ok: true,
+    sha256Hex: actualHash,
+    checkpoint: hit,
+    restoredState: restored,
+  };
+}
+

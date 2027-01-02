@@ -51,6 +51,8 @@ const guestRoomParam = (urlParams.get('judgeRoom') || '').trim().toUpperCase();
 const hqRoomParam = (urlParams.get('hqRoom') || '').trim().toUpperCase();
 const hqRoleParam = (urlParams.get('hqRole') || 'GATE_CHECKIN').trim().toUpperCase();
 const derbyVoteParam = (urlParams.get('derbyVote') || '').trim().toUpperCase();
+const rawPortalParam = (urlParams.get('portal') || '').trim();
+const portalParam = rawPortalParam ? V700.sanitizeWebEventPortalSlug(rawPortalParam) : '';
 const rawStationParam = (urlParams.get('station') || 'Station 1').trim();
 let guestStationSelected = VALID_STATIONS.includes(rawStationParam) ? rawStationParam : 'Station 1';
 
@@ -575,6 +577,8 @@ function buildDefaultState() {
     crossCommitteeSynergy: V700.buildDefaultWebCrossCommitteeSynergy(),
     fiscalForecastAndVault: V700.buildDefaultWebFiscalForecastAndVault(),
     accessibilityAndCockpit: V700.buildDefaultWebAccessibilityAndCockpit(),
+    councilFederation: V700.buildDefaultWebCouncilFederationHub(),
+    rollingCheckpoints: [],
   };
 }
 
@@ -991,7 +995,7 @@ function showBanner(html, isIframeFallback = false) {
 }
 
 function syncChairLiveRoomSubscription() {
-  if (!db || !currentUser || guestRoomParam || eventBoardParam || volunteerBoardParam || coLeadBoardParam || derbyVoteParam) return;
+  if (!db || !currentUser || guestRoomParam || eventBoardParam || volunteerBoardParam || coLeadBoardParam || derbyVoteParam || portalParam) return;
   const code = String(appState.firstAidMeet?.liveRoom?.roomCode || '').trim().toUpperCase();
   if (/^[A-Z0-9]{8,16}$/.test(code)) {
     if (subscribedChairRoomCode !== code || !unsubChairRoom) {
@@ -1170,8 +1174,19 @@ async function initGuestJudgePortal(user) {
 }
 
 async function initFirebase() {
-  if (window.self !== window.top && !eventBoardParam && !volunteerBoardParam && !coLeadBoardParam && !derbyVoteParam) {
+  if (window.self !== window.top && !eventBoardParam && !volunteerBoardParam && !coLeadBoardParam && !derbyVoteParam && !portalParam) {
     showBanner('Previewing inside an embedded frame — open in a full tab to use Google Sign-In.', true);
+  }
+  if (portalParam) {
+    fetch(`/api/event-portal/${encodeURIComponent(portalParam)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((snap) => {
+        if (snap) {
+          window.__fahPublicPortalSnap = snap;
+          render();
+        }
+      })
+      .catch(() => {});
   }
   if (derbyVoteParam) {
     fetch(`/api/derby-ballot/${encodeURIComponent(derbyVoteParam)}`)
@@ -2683,7 +2698,99 @@ function renderSpectatorDerbyBallotPortal() {
   });
 }
 
+function renderPublicEventMicroSitePortal() {
+  document.getElementById('navDock').style.display = 'none';
+  const snap = window.__fahPublicPortalSnap || {
+    slug: portalParam,
+    isPublished: false,
+    eventTitle: 'Frontier District Event Micro-Site',
+    districtBadge: 'Frontier District • Hawk Mountain Council',
+  };
+  const countdown = V700.computeWebPortalCountdownBadge(snap.targetDate || '');
+  document.getElementById('heroEyebrow').textContent = snap.districtBadge || 'Frontier District • Hawk Mountain Council';
+  document.getElementById('heroTitle').textContent = snap.eventTitle || `Event Portal (${portalParam})`;
+  document.getElementById('heroSub').textContent = snap.isPublished
+    ? `${snap.venue || 'Frontier District'} • ${snap.venueAddress || 'Reading, PA'} • Strictly Zero Youth PII Public Portal`
+    : (snap.message || 'This public event micro-site is not yet published by Event HQ.');
+  document.getElementById('kpiStrip').innerHTML = `
+    <div class="kpi"><div class="kpi-label">Countdown</div><div class="kpi-val">${escapeHtml(countdown)}</div></div>
+    <div class="kpi"><div class="kpi-label">Portal Status</div><div class="kpi-val">${snap.isPublished ? '🟢 LIVE' : '🔒 OFFLINE'}</div></div>
+    <div class="kpi"><div class="kpi-label">Parking</div><div class="kpi-val">${escapeHtml(snap.parkingStatus || 'Main Lot')}</div></div>
+    <div class="kpi"><div class="kpi-label">Safety Net</div><div class="kpi-val">${snap.weatherHoldActive ? '⚡ 30m HOLD' : '🟢 Normal'}</div></div>
+  `;
+
+  const canvas = document.getElementById('mainCanvas');
+  if (!snap.isPublished) {
+    canvas.innerHTML = `
+      <div class="card" style="display:grid;gap:10px;">
+        <strong>🔒 Public Event Micro-Site Standby (<code>?portal=${escapeHtml(portalParam)}</code>)</strong>
+        <div class="muted">${escapeHtml(snap.message || 'Ask the Frontier District Activities Chair to click Publish Public Micro-Site in Event HQ.')}</div>
+      </div>
+    `;
+    return;
+  }
+
+  const baseOrigin = window.location.origin;
+  canvas.innerHTML = `
+    <div style="display:grid;gap:14px;">
+      ${snap.weatherHoldActive ? `
+        <div class="alert-banner" role="alert" style="border-color:#ef4444;background:rgba(127,29,29,0.45);">
+          <strong>${escapeHtml(snap.weatherSummary)}</strong>
+        </div>
+      ` : `
+        <div class="subtile row-between" style="flex-wrap:wrap;gap:8px;">
+          <span><strong>🌤️ Live Field &amp; Safety Advisory:</strong> ${escapeHtml(snap.weatherSummary || 'Normal operations')}</span>
+          ${snap.federationNote ? `<span class="pill good">${escapeHtml(snap.federationNote)}</span>` : ''}
+        </div>
+      `}
+
+      <div class="portal-micro-grid">
+        <div class="card" style="display:grid;gap:8px;align-content:start;">
+          <strong>⏱️ Event Run-of-Show Schedule</strong>
+          ${(snap.runOfShow || []).length
+            ? (snap.runOfShow || []).map((b) => `
+                <div class="row-between subtile" style="padding:8px 10px;">
+                  <span><strong>${escapeHtml(b.timeLabel)}</strong> — ${escapeHtml(b.title)}</span>
+                  <span class="pill ${b.done ? 'good' : ''}">${b.done ? 'Done ✓' : 'Scheduled'}</span>
+                </div>
+              `).join('')
+            : '<div class="muted">Schedule blocks will appear here once published by Event HQ.</div>'}
+        </div>
+
+        <div class="card" style="display:grid;gap:8px;align-content:start;">
+          <strong>🎒 Scout &amp; Family Packing Checklist</strong>
+          <ul style="margin:0;padding-left:18px;display:grid;gap:6px;">
+            ${(snap.packingChecklist || []).map((item) => `<li>${escapeHtml(item)}</li>`).join('')}
+          </ul>
+          ${(snap.adaptiveZones || []).length ? `
+            <div class="subtile" style="margin-top:6px;">
+              <strong>♿ Adaptive &amp; Sensory-Quiet Hospitality:</strong>
+              <div class="muted">${(snap.adaptiveZones || []).map((z) => `${escapeHtml(z.zoneName)}${z.isSensoryQuietZone ? ' (🤫 Sensory-Quiet)' : ' (♿ Accessible)'}`).join(' • ')}</div>
+            </div>
+          ` : ''}
+        </div>
+
+        <div class="card" style="display:grid;gap:8px;align-content:start;">
+          <strong>🏆 Live Unit &amp; Derby Standings (Zero Youth PII)</strong>
+          ${(snap.standingsTop5 || []).length
+            ? (snap.standingsTop5 || []).map((row) => `<div class="subtile" style="padding:8px 10px;"><strong>${escapeHtml(row)}</strong></div>`).join('')
+            : '<div class="muted">Standings update automatically as heats and patrol stations are scored.</div>'}
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">
+            ${snap.eventBoardCode ? `<a class="btn-link primary" href="${escapeHtml(`${baseOrigin}/?eventBoard=${encodeURIComponent(snap.eventBoardCode)}`)}" target="_blank" rel="noopener noreferrer">📻 Open Unit Leader Board</a>` : ''}
+            ${snap.volunteerBoardCode ? `<a class="btn-link emerald" href="${escapeHtml(`${baseOrigin}/?volunteerBoard=${encodeURIComponent(snap.volunteerBoardCode)}`)}" target="_blank" rel="noopener noreferrer">🙋 Claim Volunteer Shift</a>` : ''}
+            <button type="button" onclick="window.print()">🖨️ Print Guide</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 function render() {
+  if (portalParam) {
+    renderPublicEventMicroSitePortal();
+    return;
+  }
   if (derbyVoteParam) {
     renderSpectatorDerbyBallotPortal();
     return;
@@ -2707,6 +2814,7 @@ function render() {
 
   document.body.classList.toggle('gym-tv', gymTvActive);
   document.body.classList.toggle('large-print-wcag-aaa', Boolean(appState.accessibilityAndCockpit?.largePrintPdfEnabled));
+  document.body.classList.toggle('hq-war-room-mode', Boolean(appState.councilFederation?.warRoomDualPaneEnabled));
   const yr = appState.selectedCycleYear || 2027;
   const yrActs = (appState.activities || []).filter((a) => a.cycleYear === yr);
   const distActs = yrActs.filter((a) => a.track !== 'DAY_CAMP');
@@ -6956,6 +7064,279 @@ function render() {
     );
   };
 
+  // =========================================================================
+  // v20.0.0 — COUNCIL MULTI-DISTRICT FEDERATION HUB, PUBLIC EVENT MICRO-SITE
+  // (?portal=<SLUG>), FULL-YEAR ROLLOVER, EXECUTIVE ANNUAL REPORT, SHA-256
+  // .FAHCAPSULE VAULT, 10-PT ROLLING CHECKPOINTS & DUAL-PANE HQ WAR-ROOM
+  // =========================================================================
+
+  const renderCouncilFederationAndMicroSiteDrawerHtml = (drawerId, orgActs = yrActs) => {
+    const fed = { ...V700.buildDefaultWebCouncilFederationHub(), ...(appState.councilFederation || {}) };
+    const split = V700.computeWebFederationJointSplit(fed);
+    const subCamps = Array.isArray(fed.subCampAssignments) ? fed.subCampAssignments : [];
+    const baseOrigin = window.location.origin;
+    const activeSlug = V700.sanitizeWebEventPortalSlug(
+      fed.portalSlug || orgActs[0]?.title || fed.jointEventTitle || 'frontier-camporee'
+    );
+    const portalUrl = `${baseOrigin}/?portal=${encodeURIComponent(activeSlug)}`;
+    const gmailFedUrl = V700.buildGmailComposeUrl({
+      to: '',
+      subject: `[Hawk Mountain Council Joint Federation] ${fed.jointEventTitle || 'Joint Camporee & Championship'} (${fed.jointTargetDate || yr})`,
+      body: [
+        `Hawk Mountain Council Joint Camporee / Championship Coordination:`,
+        `• Frontier Chair: Chad D. Geist (DE Abby Rose Wertman ext. 1233)`,
+        `• Black Rock DE: David McKeown (ext. 1217)`,
+        `• Field Director / Outreach: Brennan Malenovitch (ext. 1224) • CEO / Outdoor Program: Andrew Nam (ext. 1225)`,
+        `• Turnout & Cost Split (${split.totalYouth} Est. Youth @ $${split.perYouthCostUsd.toFixed(2)}/Scout):`,
+        `  - Frontier District: ${split.frontierYouth}Y (${split.frontierPct}%) → $${split.frontierShareUsd.toFixed(2)}`,
+        `  - Black Rock District: ${split.blackRockYouth}Y (${split.blackRockPct}%) → $${split.blackRockShareUsd.toFixed(2)}`,
+        `  - Council At-Large: ${split.councilYouth}Y (${split.councilPct}%) → $${split.councilShareUsd.toFixed(2)}`,
+        `• Public Event Micro-Site (Zero Youth PII): ${portalUrl}`,
+      ].join('\n'),
+    });
+
+    const body = `
+      <div class="grid-2">
+        <div class="subtile" style="display:grid;gap:8px;align-content:start;">
+          <div class="row-between" style="flex-wrap:wrap;gap:6px;">
+            <strong>🦅 Hawk Mountain Council Multi-District Federation (Frontier + Black Rock ext. 1217)</strong>
+            <span class="pill good">${escapeHtml(split.cupLeaderBadge)}</span>
+          </div>
+          <div class="muted">Coordinate joint camporees &amp; Council championships with Black Rock DE <strong>David McKeown (ext. 1217)</strong>, Field Director <strong>Brennan Malenovitch (ext. 1224)</strong>, Frontier DE <strong>Abby Wertman (ext. 1233)</strong> &amp; CEO <strong>Andrew Nam (ext. 1225)</strong>.</div>
+          <div style="display:grid;grid-template-columns:1.2fr 0.8fr;gap:6px;">
+            <input value="${escapeHtml(fed.jointEventTitle || '')}" placeholder="Joint Event (e.g. HMC Joint Klondike / Camporall)" data-v2000-fed-title="${escapeHtml(drawerId)}" />
+            <input type="date" value="${escapeHtml(fed.jointTargetDate || '')}" data-v2000-fed-date="${escapeHtml(drawerId)}" />
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;">
+            <label class="muted">Frontier Y<input type="number" min="0" value="${split.frontierYouth}" data-v2000-fed-fy="${escapeHtml(drawerId)}" /></label>
+            <label class="muted">Black Rock Y<input type="number" min="0" value="${split.blackRockYouth}" data-v2000-fed-bry="${escapeHtml(drawerId)}" /></label>
+            <label class="muted">Council Y<input type="number" min="0" value="${split.councilYouth}" data-v2000-fed-cy="${escapeHtml(drawerId)}" /></label>
+            <label class="muted">Shared $<input type="number" min="0" step="10" value="${split.sharedBudgetUsd}" data-v2000-fed-budget="${escapeHtml(drawerId)}" /></label>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:6px;align-items:end;">
+            <label class="muted">Frontier Cup Pts<input type="number" min="0" value="${split.frontierCupPoints}" data-v2000-fed-fpts="${escapeHtml(drawerId)}" /></label>
+            <label class="muted">Black Rock Cup Pts<input type="number" min="0" value="${split.blackRockCupPoints}" data-v2000-fed-brpts="${escapeHtml(drawerId)}" /></label>
+            <button type="button" class="primary" data-v2000-fed-save="${escapeHtml(drawerId)}">Save Split ✓</button>
+          </div>
+          <div class="muted" style="font-size:12px;">
+            <strong>Proportional Cost Split ($${split.perYouthCostUsd.toFixed(2)}/Scout):</strong>
+            Frontier <strong>$${split.frontierShareUsd.toFixed(2)}</strong> (${split.frontierPct}%) •
+            Black Rock <strong>$${split.blackRockShareUsd.toFixed(2)}</strong> (${split.blackRockPct}%) •
+            Council <strong>$${split.councilShareUsd.toFixed(2)}</strong> (${split.councilPct}%)
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 0.9fr 0.9fr auto;gap:6px;">
+            <input placeholder="Sub-Camp / Station (e.g. Archery)" data-v2000-sc-name="${escapeHtml(drawerId)}" />
+            <select data-v2000-sc-dist="${escapeHtml(drawerId)}">
+              <option value="Frontier District">🧭 Frontier District</option>
+              <option value="Black Rock District">🪨 Black Rock District</option>
+              <option value="Council Outdoor Staff">🦅 Council Staff (1225)</option>
+            </select>
+            <input placeholder="Lead Name" data-v2000-sc-lead="${escapeHtml(drawerId)}" />
+            <button type="button" data-v2000-sc-add="${escapeHtml(drawerId)}">+ Assign</button>
+          </div>
+          ${subCamps.map((sc) => `
+            <div class="row-between" style="font-size:12.5px;">
+              <span><strong>${escapeHtml(sc.subCampName)}</strong> → ${escapeHtml(sc.hostDistrict)} (${escapeHtml(sc.leadOwner || 'Lead')})</span>
+              <button type="button" data-v2000-sc-del="${escapeHtml(sc.id)}" data-v2000-drawer="${escapeHtml(drawerId)}">✕</button>
+            </div>
+          `).join('')}
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" data-v2000-print-fed="${escapeHtml(drawerId)}">🖨️ Print Joint Federation Compact PDF</button>
+            <a class="btn-link" href="${escapeHtml(gmailFedUrl)}" target="_blank" rel="noopener noreferrer">✉️ Email David (1217) &amp; Brennan (1224)</a>
+          </div>
+        </div>
+
+        <div class="subtile" style="display:grid;gap:8px;align-content:start;">
+          <div class="row-between" style="flex-wrap:wrap;gap:6px;">
+            <strong>🌐 Zero-PII Public Event Micro-Site Publisher (<code>?portal=${escapeHtml(activeSlug)}</code>)</strong>
+            <span class="pill ${fed.portalPublished ? 'good' : ''}">${fed.portalPublished ? '🟢 LIVE PORTAL' : 'Draft'}</span>
+          </div>
+          <div class="muted">Publishes a read-only public event micro-site behind one QR / URL (<code>Countdown</code>, <code>Venue &amp; Parking</code>, <code>Packing Checklist</code>, <code>Live Weather / Hold Banner</code>, <code>Run-of-Show</code>, <code>Adaptive Zones</code>, <code>Top-5 Standings</code> &amp; <code>Volunteer Shift Link</code>) with <strong>strictly Zero Youth PII</strong>.</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+            <label class="muted">Source Activity
+              <select data-v2000-portal-act="${escapeHtml(drawerId)}">
+                ${(appState.activities || []).length
+                  ? (appState.activities || []).map((a) => `<option value="${escapeHtml(a.id)}" ${a.id === fed.portalLinkedActivityId ? 'selected' : ''}>${escapeHtml(a.title)} (${a.cycleYear})</option>`).join('')
+                  : '<option value="">Joint Federation Event</option>'}
+              </select>
+            </label>
+            <label class="muted">Event URL Slug
+              <input value="${escapeHtml(activeSlug)}" placeholder="e.g. frontier-spring-camporee" data-v2000-portal-slug="${escapeHtml(drawerId)}" />
+            </label>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="primary" data-v2000-portal-pub="${escapeHtml(drawerId)}">🚀 Publish / Refresh Public Micro-Site</button>
+            ${fed.portalPublished ? `<button type="button" data-v2000-portal-unpub="${escapeHtml(drawerId)}">🔒 Unpublish</button>` : ''}
+            <button type="button" data-copy-judge="${escapeHtml(portalUrl)}">📋 Copy Micro-Site Link</button>
+            <a class="btn-link emerald" href="${escapeHtml(portalUrl)}" target="_blank" rel="noopener noreferrer">↗ Preview Portal</a>
+          </div>
+          <div class="subtile" style="font-size:12px;">
+            <strong>Shareable QR / Public Link:</strong> <code>${escapeHtml(portalUrl)}</code>
+          </div>
+        </div>
+      </div>
+    `;
+
+    return drawerHtml(
+      drawerId,
+      '🦅 Multi-District Council Federation Hub (ext. 1217 / 1224 / 1225) &amp; 🌐 Public Event Micro-Site Publisher',
+      `<span class="pill ${fed.portalPublished ? 'good' : ''}">${fed.portalPublished ? `LIVE • ?portal=${escapeHtml(activeSlug)}` : `${split.totalYouth} Joint Scouts`}</span>`,
+      body
+    );
+  };
+
+  const renderAnnualRolloverExecutiveReportAndCapsuleVaultDrawerHtml = (drawerId) => {
+    const curYr = Number(appState.selectedCycleYear) || 2027;
+    const nextYr = curYr + 1;
+    const execRep = V700.computeWebExecutiveYearInReview(appState, curYr);
+    const ckpts = Array.isArray(appState.rollingCheckpoints) ? appState.rollingCheckpoints : [];
+
+    const body = `
+      <div class="grid-2">
+        <div class="subtile" style="display:grid;gap:10px;align-content:start;">
+          <div>
+            <strong>⏩ 1-Click &ldquo;Roll Forward Full Year&rdquo; Program Blueprint (${curYr} &rarr; ${nextYr})</strong>
+            <div class="muted">Shifts your ${curYr} calendar to matching ${nextYr} Nth weekdays (e.g. 2nd Saturday / 3rd Saturday), promotes every <strong>AAR &ldquo;Fix Next Year&rdquo;</strong> note into a concrete ${nextYr} pre-event checklist task, preserves Run-of-Show &amp; fee models, and resets actual budgets/turnout to <strong>$0</strong>.</div>
+          </div>
+          <div style="display:grid;grid-template-columns:0.6fr 0.6fr auto;gap:8px;align-items:end;">
+            <label class="muted">Source Year<input type="number" min="2025" max="2040" value="${curYr}" data-v2000-roll-from="${escapeHtml(drawerId)}" /></label>
+            <label class="muted">Target Year<input type="number" min="2026" max="2041" value="${nextYr}" data-v2000-roll-to="${escapeHtml(drawerId)}" /></label>
+            <button type="button" class="primary" data-v2000-roll-exec="${escapeHtml(drawerId)}">⏩ Roll Forward Year</button>
+          </div>
+
+          <hr style="border:none;border-top:1px solid var(--border);width:100%;margin:2px 0;" />
+
+          <div>
+            <div class="row-between" style="flex-wrap:wrap;gap:6px;">
+              <strong>🏛️ Executive Year-in-Review Annual Report (${curYr})</strong>
+              <span class="pill ${execRep.isZeroDeficit ? 'good' : 'warn'}">${execRep.netSurplus >= 0 ? '+' : '-'}$${Math.abs(execRep.netSurplus).toFixed(2)} Stewardship</span>
+            </div>
+            <div class="muted">Boardroom annual report for Frontier Key 3 &amp; CEO <strong>Andrew Nam (ext. 1225)</strong>: <strong>${execRep.eventCount}</strong> event(s) (${execRep.lockedCount} Council-locked), <strong>${execRep.totalYouth}Y / ${execRep.totalAdults}A</strong> turnout across <strong>${execRep.activeUnitsReached}/${execRep.totalTrackedUnits}</strong> units, and <strong>${execRep.totalVolunteerHours} hrs</strong> volunteer &amp; Good-Turn service.</div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="emerald" data-v2000-print-exec-report="${escapeHtml(drawerId)}">🖨️ Open / Print Executive Annual Report PDF</button>
+          </div>
+        </div>
+
+        <div class="subtile" style="display:grid;gap:10px;align-content:start;">
+          <div class="row-between" style="flex-wrap:wrap;gap:6px;">
+            <strong>🔐 SHA-256 Verified <code>.fahcapsule</code> Vault &amp; 10-Point Rolling Checkpoints</strong>
+            <span class="pill good">${ckpts.length}/10 Checkpoints</span>
+          </div>
+          <div class="muted">Cryptographic SHA-256 integrity-sealed <code>.fahcapsule</code> archive + automatic 10-point rolling restore ring buffer (blocks corrupted or tampered files before overwriting your workspace).</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="primary" data-v2000-export-capsule="${escapeHtml(drawerId)}">🔐 Download SHA-256 .fahcapsule</button>
+            <button type="button" class="emerald" data-v2000-create-ckpt="${escapeHtml(drawerId)}">📌 Save Rolling Checkpoint Now</button>
+          </div>
+          <label class="muted">♻️ Verify SHA-256 &amp; Restore from <code>.fahcapsule</code> File:
+            <input type="file" accept=".fahcapsule,.json,application/json" data-v2000-import-capsule="${escapeHtml(drawerId)}" />
+          </label>
+          ${ckpts.length ? `
+            <div style="display:grid;gap:6px;max-height:190px;overflow-y:auto;">
+              ${ckpts.map((c, idx) => `
+                <div class="row-between" style="padding:6px 8px;border-radius:8px;background:rgba(255,255,255,0.03);font-size:12px;">
+                  <div>
+                    <strong>#${idx + 1} ${escapeHtml(c.label || 'Checkpoint')}</strong>
+                    <div class="muted" style="font-size:11px;">${escapeHtml(String(c.createdAtIso || '').slice(0, 16).replace('T', ' '))} • ${c.activityCount || 0} ev • SHA-256 <code>${escapeHtml(String(c.sha256Hex || '').slice(0, 10))}…</code></div>
+                  </div>
+                  <button type="button" data-v2000-restore-ckpt="${escapeHtml(c.id)}" data-v2000-drawer="${escapeHtml(drawerId)}">Restore</button>
+                </div>
+              `).join('')}
+            </div>
+          ` : '<div class="muted" style="font-size:12px;">No rolling checkpoints saved yet — click <strong>Save Rolling Checkpoint Now</strong> or run a Full-Year Rollover (auto-checkpoints first!).</div>'}
+        </div>
+      </div>
+    `;
+
+    return drawerHtml(
+      drawerId,
+      `⏩ 1-Click Full-Year Rollover (${curYr} → ${nextYr}), 🏛️ Executive Annual Report &amp; 🔐 SHA-256 .fahcapsule Vault`,
+      `<span class="pill good">${ckpts.length}/10 Checkpoints • SHA-256</span>`,
+      body
+    );
+  };
+
+  const renderWarRoomWorkspaceWrapHtml = (innerWorkspaceHtml, orgKey = activeTab) => {
+    const warOn = Boolean(appState.councilFederation?.warRoomDualPaneEnabled);
+    if (!warOn) return innerWorkspaceHtml;
+
+    const activeDispatches = (appState.tacticalDispatches || []).filter((d) => !d.resolved);
+    const holdBanner = formatActiveWeatherHoldBanner(appState.derbyAndCheckIn?.lastWeatherHoldEpochMs);
+    const rollCalls = Array.isArray(appState.shelterRollCalls) ? appState.shelterRollCalls : [];
+    const accounted = rollCalls.filter((r) => r.accountedFor).length;
+    const hydEval = V700.evaluateWebHeatIndexHydrationTier(
+      appState.hydrationBellConfig?.observedTempF ?? 72,
+      appState.hydrationBellConfig?.observedHumidityPct ?? 50
+    );
+    const rotPeriod = appState.rotationConfig?.activePeriodNumber || 1;
+    const ckptCount = Array.isArray(appState.rollingCheckpoints) ? appState.rollingCheckpoints.length : 0;
+
+    return `
+      <div class="war-room-split">
+        <aside class="war-room-rail no-print" aria-label="HQ War-Room Tactical Command Desk">
+          <div class="row-between">
+            <div>
+              <div class="eyebrow">Foldable / Tablet / Chromebook</div>
+              <strong>🖥️ HQ War-Room Command Desk</strong>
+            </div>
+            <button type="button" data-v2000-toggle-warroom="1">Exit Split ✕</button>
+          </div>
+
+          <div class="subtile" style="display:grid;gap:6px;">
+            <div class="row-between">
+              <strong>⚡ Weather &amp; Shelter Roll-Call</strong>
+              <span class="pill ${holdBanner ? 'urgent' : 'good'}">${holdBanner ? '30m HOLD' : `${hydEval.heatIndexF}°F HI`}</span>
+            </div>
+            <div class="muted" style="font-size:12px;">${holdBanner ? escapeHtml(holdBanner) : escapeHtml(hydEval.badge)} • Period #${rotPeriod} • Shelter: <strong>${accounted}/${rollCalls.length}</strong> units accounted</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="${holdBanner ? '' : 'primary'}" data-v2000-war-hold="${holdBanner ? 'CLEAR' : 'START'}">${holdBanner ? '✓ Clear Hold' : '⚡ 30m Weather Hold'}</button>
+              <button type="button" data-v2000-war-ckpt="1">📌 Checkpoint (${ckptCount}/10)</button>
+            </div>
+          </div>
+
+          <div class="subtile" style="display:grid;gap:6px;">
+            <div class="row-between">
+              <strong>📻 Radio Net (Ch 1 HQ • Ch 3 Med)</strong>
+              <span class="pill ${activeDispatches.length ? 'warn' : 'good'}">${activeDispatches.length} Active</span>
+            </div>
+            <div style="display:grid;grid-template-columns:0.85fr 1fr auto;gap:6px;">
+              <select id="warRoomDispKind">
+                <option value="HQ_OPS">📻 Ch 1 HQ</option>
+                <option value="MEDICAL_FIRST_AID">🚑 Ch 3 Med</option>
+                <option value="SUPPLY_RUNNER">📦 Supply</option>
+                <option value="SAFETY_HOLD">⚡ Safety</option>
+              </select>
+              <input id="warRoomDispZone" placeholder="Zone / Note..." />
+              <button type="button" class="primary" id="warRoomPostDispBtn">Log</button>
+            </div>
+            ${activeDispatches.length
+              ? activeDispatches.slice(0, 5).map((d) => `
+                  <div class="row-between" style="font-size:12px;padding:5px 7px;border-radius:8px;background:rgba(255,255,255,0.04);">
+                    <span><strong>${escapeHtml(d.kind)}</strong> @ ${escapeHtml(d.zoneLabel)} (${escapeHtml(d.timestampLabel || '')})</span>
+                    <button type="button" data-resolve-disp="${escapeHtml(d.id)}">✓</button>
+                  </div>
+                `).join('')
+              : '<div class="muted" style="font-size:12px;">Radio net clear — all stations nominal.</div>'}
+          </div>
+
+          ${rollCalls.length ? `
+            <div class="subtile" style="display:grid;gap:5px;max-height:200px;overflow-y:auto;">
+              <strong>🏠 Shelter Unit Accountability (${accounted}/${rollCalls.length})</strong>
+              ${rollCalls.slice(0, 14).map((rc) => `
+                <div class="row-between" style="font-size:12px;">
+                  <span>${escapeHtml(rc.unitLabel)} (${escapeHtml(rc.shelterZone || 'Shelter')})</span>
+                  <button type="button" class="pill ${rc.accountedFor ? 'good' : 'urgent'}" data-v2000-war-rc="${escapeHtml(rc.id)}">${rc.accountedFor ? 'Safe ✓' : 'Missing'}</button>
+                </div>
+              `).join('')}
+            </div>
+          ` : ''}
+        </aside>
+
+        <div>${innerWorkspaceHtml}</div>
+      </div>
+    `;
+  };
+
 
   // =========================================================================
   // 1. CUB SCOUTS (PACKS) WORKSPACE
@@ -7032,6 +7413,7 @@ function render() {
     if (activeStage === 'PLAN') {
       cubStageHtml = `
         ${drawerHtml('cub-plan-events', `📅 ${yr} Cub Events, Budget Simulator &amp; Frontier Packs Roster`, `<span class="pill good">${cubActs.length} Events • ${packsOnly.length} Packs</span>`, cubPlanEventsBody)}
+        ${renderCouncilFederationAndMicroSiteDrawerHtml('cub-fed-portal', cubActs)}
         ${renderHybridAiCoPilotDrawerHtml('cub-ai-copilot', cubActs)}
         ${renderLeaderGuideDrawerHtml('CUB_SCOUTS', 'cub-v13-guide', cubActs)}
         ${renderMidwayMatrixDrawerHtml('cub-midway', 'CUB_SCOUTS')}
@@ -7072,14 +7454,14 @@ function render() {
       `;
     }
 
-    canvas.innerHTML = `
+    canvas.innerHTML = renderWarRoomWorkspaceWrapHtml(`
       <div class="org-workspace">
         ${renderLiveCommandPillBannerHtml()}
         ${renderActiveShelterBannerHtml('CUB_SCOUTS', cubActs)}
         ${renderLifecycleStageBarHtml()}
         ${cubStageHtml}
       </div>
-    `;
+    `, 'CUB_SCOUTS');
   }
 
   // =========================================================================
@@ -7200,6 +7582,7 @@ function render() {
     if (activeStage === 'PLAN') {
       bsaStageHtml = `
         ${drawerHtml('bsa-plan-events', `📅 ${yr} Troop Events, Budget Simulator &amp; Troops Roster`, `<span class="pill good">${bsaActs.length} Events • ${troopsOnly.length} Troops</span>`, bsaPlanEventsBody)}
+        ${renderCouncilFederationAndMicroSiteDrawerHtml('bsa-fed-portal', bsaActs)}
         ${renderHybridAiCoPilotDrawerHtml('bsa-ai-copilot', bsaActs)}
         ${renderCrossCommitteeSynergyDrawerHtml('bsa-cross-synergy')}
         ${renderLeaderGuideDrawerHtml('SCOUTS_BSA', 'bsa-v13-guide', bsaActs)}
@@ -7243,14 +7626,14 @@ function render() {
       `;
     }
 
-    canvas.innerHTML = `
+    canvas.innerHTML = renderWarRoomWorkspaceWrapHtml(`
       <div class="org-workspace">
         ${renderLiveCommandPillBannerHtml()}
         ${renderActiveShelterBannerHtml('SCOUTS_BSA', bsaActs)}
         ${renderLifecycleStageBarHtml()}
         ${bsaStageHtml}
       </div>
-    `;
+    `, 'SCOUTS_BSA');
   }
 
   // =========================================================================
@@ -7336,6 +7719,7 @@ function render() {
     if (activeStage === 'PLAN') {
       campStageHtml = `
         ${drawerHtml('camp-plan-events', `📅 ${yr} Day Camp Schedule &amp; Supplemental Station Staffing`, `<span class="pill good">${filledRoles}/${neededRoles} Filled</span>`, campPlanBody)}
+        ${renderCouncilFederationAndMicroSiteDrawerHtml('camp-fed-portal', dayCampActs)}
         ${renderFiveDayCampPlanAndCrierDrawerHtml('camp-5day-plan')}
         ${renderFiveDaySupplyRationingDrawerHtml('camp-rations')}
         ${renderLeaderGuideDrawerHtml('DAY_CAMP', 'camp-v13-guide', dayCampActs)}
@@ -7372,14 +7756,14 @@ function render() {
       `;
     }
 
-    canvas.innerHTML = `
+    canvas.innerHTML = renderWarRoomWorkspaceWrapHtml(`
       <div class="org-workspace">
         ${renderLiveCommandPillBannerHtml()}
         ${renderActiveShelterBannerHtml('DAY_CAMP', dayCampActs)}
         ${renderLifecycleStageBarHtml()}
         ${campStageHtml}
       </div>
-    `;
+    `, 'DAY_CAMP');
   }
 
   // =========================================================================
@@ -7853,7 +8237,9 @@ function render() {
     let stageHtml = '';
     if (curStage === 'PLAN') {
       stageHtml = `
-        <div class="org-section-label">1. Plan &amp; Schedule — Cross-Committee Synergy, Hybrid AI Chair Co-Pilot, Smart OCR Importer, Quick-Command Bar &amp; Roundtable</div>
+        <div class="org-section-label">1. Plan &amp; Schedule — Council Federation &amp; Micro-Site, Full-Year Rollover &amp; SHA-256 Vault, Cross-Committee Synergy &amp; AI Co-Pilot</div>
+        ${renderCouncilFederationAndMicroSiteDrawerHtml('dist-fed-portal', yrActs)}
+        ${renderAnnualRolloverExecutiveReportAndCapsuleVaultDrawerHtml('dist-rollover-vault')}
         ${renderCrossCommitteeSynergyDrawerHtml('dist-cross-synergy')}
         ${renderHybridAiCoPilotDrawerHtml('dist-ai-copilot', yrActs)}
         ${renderSmartDocOcrTableDrawerHtml('dist-smart-ocr', yrActs)}
@@ -7901,7 +8287,8 @@ function render() {
       `;
     } else {
       stageHtml = `
-        <div class="org-section-label">4. Closeout &amp; Restock — Hall-of-Honor &amp; Dinner Poster, Chair Handover Capsule, Conservation Good-Turn, Leave-No-Trace &amp; Loans</div>
+        <div class="org-section-label">4. Closeout &amp; Restock — Executive Annual Report, Full-Year Rollover &amp; SHA-256 Vault, Hall-of-Honor, Handover &amp; Loans</div>
+        ${renderAnnualRolloverExecutiveReportAndCapsuleVaultDrawerHtml('dist-closeout-vault')}
         ${renderHallOfHonorAndDinnerDrawerHtml('dist-hall-honor')}
         ${renderHandoverCapsuleDrawerHtml('dist-handover')}
         ${renderConservationImpactDrawerHtml('dist-conservation')}
@@ -7916,14 +8303,14 @@ function render() {
       `;
     }
 
-    canvas.innerHTML = `
+    canvas.innerHTML = renderWarRoomWorkspaceWrapHtml(`
       <div class="org-workspace">
         ${renderLiveCommandPillBannerHtml()}
         ${renderActiveShelterBannerHtml('FRONTIER_DISTRICT', yrActs)}
         ${renderLifecycleStageBarHtml()}
         ${stageHtml}
       </div>
-    `;
+    `, 'FRONTIER_DISTRICT');
   }
 
   // =========================================================================
@@ -8471,8 +8858,10 @@ function render() {
     let stageHtml = '';
     if (curStage === 'PLAN') {
       stageHtml = `
-        <div class="org-section-label">1. Plan &amp; Schedule — Beaver Service Center Staff, Multi-Year Inflation &amp; 3-Tier Pricing, Smart OCR, Cross-District Templates, 18m Date Locks &amp; COI</div>
+        <div class="org-section-label">1. Plan &amp; Schedule — Beaver Service Center Staff, Multi-District Federation &amp; Public Micro-Site, Full-Year Rollover, Inflation &amp; 18m Date Locks</div>
         ${drawerHtml('hmc-plan-staff', '🦅 Beaver Family Service Center Staff Directory • (610) 926-3406', `<span class="pill good">${beaverCouncilContacts.length} Staff</span>`, beaverStaffBody)}
+        ${renderCouncilFederationAndMicroSiteDrawerHtml('hmc-fed-portal', yrActs)}
+        ${renderAnnualRolloverExecutiveReportAndCapsuleVaultDrawerHtml('hmc-rollover-vault')}
         ${renderFiscalForecasterAndBeaverVaultDrawerHtml('hmc-fiscal-forecaster', yrActs)}
         ${renderSmartDocOcrTableDrawerHtml('hmc-smart-ocr', yrActs)}
         ${renderCrossDistrictTemplateDrawerHtml('hmc-cross-tpl', yrActs)}
@@ -8500,7 +8889,8 @@ function render() {
       `;
     } else {
       stageHtml = `
-        <div class="org-section-label">4. Closeout &amp; Restock — Indexed Council Fiscal Audit Bundle, Campership Waivers &amp; PA Tax Guard, Fiscal Rollup, Smart Invoice OCR &amp; Binder</div>
+        <div class="org-section-label">4. Closeout &amp; Restock — Executive Annual Report &amp; SHA-256 Vault, Indexed Council Fiscal Audit Bundle, Fiscal Rollup &amp; Binder</div>
+        ${renderAnnualRolloverExecutiveReportAndCapsuleVaultDrawerHtml('hmc-closeout-vault')}
         ${renderFiscalForecasterAndBeaverVaultDrawerHtml('hmc-fiscal-audit-vault', yrActs)}
         ${renderAnnualFiscalRollupDrawerHtml('hmc-fiscal-rollup')}
         ${renderSmartDocOcrTableDrawerHtml('hmc-smart-ocr-closeout', yrActs)}
@@ -8515,13 +8905,13 @@ function render() {
       `;
     }
 
-    canvas.innerHTML = `
+    canvas.innerHTML = renderWarRoomWorkspaceWrapHtml(`
       <div class="org-workspace">
         ${renderLiveCommandPillBannerHtml()}
         ${renderLifecycleStageBarHtml()}
         ${stageHtml}
       </div>
-    `;
+    `, 'HAWK_MOUNTAIN_COUNCIL');
 
     const setSheetsBackupNotice = (htmlOrText, isHtml = false) => {
       const el = document.getElementById('sheetsBackupNotice');
@@ -8622,7 +9012,7 @@ function render() {
     const dlFahBtn = document.getElementById('downloadFahBackupBtn');
     if (dlFahBtn) {
       dlFahBtn.onclick = () => {
-        const json = V700.encodeWebFahBackupBundle(appState, '19.4.0');
+        const json = V700.encodeWebFahBackupBundle(appState, '20.0.0');
         const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
@@ -8645,7 +9035,7 @@ function render() {
           onConfirm: async () => {
             setSheetsBackupNotice('Uploading .fahbackup snapshot to Google Drive...');
             try {
-              const bundle = V700.encodeWebFahBackupBundle(appState, '19.4.0');
+              const bundle = V700.encodeWebFahBackupBundle(appState, '20.0.0');
               const uploaded = await V700.uploadFahBackupToGoogleDrive(mapsServerConfig?.googleClientId || '', fileName, bundle);
               setSheetsBackupNotice(
                 uploaded?.webViewLink
@@ -14736,6 +15126,316 @@ function render() {
       });
     };
   });
+
+  // =========================================================================
+  // v20.0.0 — FEDERATION HUB, PUBLIC EVENT MICRO-SITE, FULL-YEAR ROLLOVER,
+  // EXECUTIVE ANNUAL REPORT, SHA-256 CAPSULE VAULT & DUAL-PANE WAR-ROOM
+  // =========================================================================
+
+  document.querySelectorAll('[data-v2000-fed-save]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.getAttribute('data-v2000-fed-save') || 'hmc-fed-portal';
+      const jointEventTitle = (document.querySelector(`[data-v2000-fed-title="${dId}"]`)?.value || '').trim();
+      const jointTargetDate = (document.querySelector(`[data-v2000-fed-date="${dId}"]`)?.value || '').trim();
+      const frontierExpectedYouth = Math.max(0, Math.round(Number(document.querySelector(`[data-v2000-fed-fy="${dId}"]`)?.value) || 0));
+      const blackRockExpectedYouth = Math.max(0, Math.round(Number(document.querySelector(`[data-v2000-fed-bry="${dId}"]`)?.value) || 0));
+      const councilAtLargeYouth = Math.max(0, Math.round(Number(document.querySelector(`[data-v2000-fed-cy="${dId}"]`)?.value) || 0));
+      const sharedBudgetUsd = Math.max(0, Number(document.querySelector(`[data-v2000-fed-budget="${dId}"]`)?.value) || 0);
+      const frontierCupPoints = Math.max(0, Math.round(Number(document.querySelector(`[data-v2000-fed-fpts="${dId}"]`)?.value) || 0));
+      const blackRockCupPoints = Math.max(0, Math.round(Number(document.querySelector(`[data-v2000-fed-brpts="${dId}"]`)?.value) || 0));
+      keepOnlyDrawerOpen(dId);
+      ensureSignedInAndSave((st) => {
+        const cur = { ...V700.buildDefaultWebCouncilFederationHub(), ...(st.councilFederation || {}) };
+        st.councilFederation = {
+          ...cur,
+          jointEventTitle,
+          jointTargetDate,
+          frontierExpectedYouth,
+          blackRockExpectedYouth,
+          councilAtLargeYouth,
+          sharedBudgetUsd,
+          frontierCupPoints,
+          blackRockCupPoints,
+        };
+      });
+      showBanner('Saved Multi-District Federation turnout, proportional cost split & Council Cup points ✓');
+    };
+  });
+
+  document.querySelectorAll('[data-v2000-sc-add]').forEach((btn) => {
+    btn.onclick = () => {
+      const dId = btn.getAttribute('data-v2000-sc-add') || 'hmc-fed-portal';
+      const subCampName = (document.querySelector(`[data-v2000-sc-name="${dId}"]`)?.value || '').trim();
+      const hostDistrict = document.querySelector(`[data-v2000-sc-dist="${dId}"]`)?.value || 'Frontier District';
+      const leadOwner = (document.querySelector(`[data-v2000-sc-lead="${dId}"]`)?.value || '').trim();
+      if (!subCampName) {
+        showBanner('Enter a sub-camp, range, or station name first.', true);
+        return;
+      }
+      keepOnlyDrawerOpen(dId);
+      ensureSignedInAndSave((st) => {
+        const cur = { ...V700.buildDefaultWebCouncilFederationHub(), ...(st.councilFederation || {}) };
+        st.councilFederation = {
+          ...cur,
+          subCampAssignments: [
+            { id: `sc-${Date.now()}`, subCampName, hostDistrict, leadOwner },
+            ...(cur.subCampAssignments || []),
+          ],
+        };
+      });
+      showBanner(`Assigned "${subCampName}" to ${hostDistrict} ✓`);
+    };
+  });
+
+  document.querySelectorAll('[data-v2000-sc-del]').forEach((btn) => {
+    btn.onclick = () => {
+      const id = btn.getAttribute('data-v2000-sc-del') || '';
+      keepOnlyDrawerOpen(btn.getAttribute('data-v2000-drawer') || 'hmc-fed-portal');
+      ensureSignedInAndSave((st) => {
+        const cur = { ...V700.buildDefaultWebCouncilFederationHub(), ...(st.councilFederation || {}) };
+        st.councilFederation = {
+          ...cur,
+          subCampAssignments: (cur.subCampAssignments || []).filter((s) => s.id !== id),
+        };
+      });
+    };
+  });
+
+  document.querySelectorAll('[data-v2000-print-fed]').forEach((btn) => {
+    btn.onclick = () => {
+      openPrintWindow(
+        V700.buildWebJointFederationPacketPrintHtml(appState),
+        'Allow popups to print the Hawk Mountain Council Multi-District Federation Compact PDF.'
+      );
+    };
+  });
+
+  document.querySelectorAll('[data-v2000-portal-pub]').forEach((btn) => {
+    btn.onclick = async () => {
+      const dId = btn.getAttribute('data-v2000-portal-pub') || 'hmc-fed-portal';
+      const actId = document.querySelector(`[data-v2000-portal-act="${dId}"]`)?.value || '';
+      const rawSlug = document.querySelector(`[data-v2000-portal-slug="${dId}"]`)?.value || '';
+      const payload = V700.buildWebPublicEventPortalPayload(appState, actId, rawSlug, true);
+      try {
+        const res = await fetch(`/api/event-portal/${encodeURIComponent(payload.slug)}/publish`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        keepOnlyDrawerOpen(dId);
+        ensureSignedInAndSave((st) => {
+          const cur = { ...V700.buildDefaultWebCouncilFederationHub(), ...(st.councilFederation || {}) };
+          st.councilFederation = {
+            ...cur,
+            portalSlug: payload.slug,
+            portalLinkedActivityId: actId,
+            portalPublished: true,
+          };
+        });
+        showBanner(`🌐 Published Zero-PII Public Event Micro-Site: ?portal=${payload.slug} ✓`);
+      } catch (err) {
+        showBanner(`Micro-site publish notice: ${err?.message || err}`, true);
+      }
+    };
+  });
+
+  document.querySelectorAll('[data-v2000-portal-unpub]').forEach((btn) => {
+    btn.onclick = async () => {
+      const dId = btn.getAttribute('data-v2000-portal-unpub') || 'hmc-fed-portal';
+      const slug = V700.sanitizeWebEventPortalSlug(appState.councilFederation?.portalSlug || 'frontier-camporee');
+      try {
+        await fetch(`/api/event-portal/${encodeURIComponent(slug)}/publish`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ slug, isPublished: false }),
+        });
+      } catch (_) {}
+      keepOnlyDrawerOpen(dId);
+      ensureSignedInAndSave((st) => {
+        const cur = { ...V700.buildDefaultWebCouncilFederationHub(), ...(st.councilFederation || {}) };
+        st.councilFederation = { ...cur, portalPublished: false };
+      });
+      showBanner(`Unpublished public micro-site ?portal=${slug}`);
+    };
+  });
+
+  document.querySelectorAll('[data-v2000-roll-exec]').forEach((btn) => {
+    btn.onclick = async () => {
+      const dId = btn.getAttribute('data-v2000-roll-exec') || 'hmc-rollover-vault';
+      const fromYr = Number(document.querySelector(`[data-v2000-roll-from="${dId}"]`)?.value) || (appState.selectedCycleYear || 2027);
+      const toYr = Number(document.querySelector(`[data-v2000-roll-to="${dId}"]`)?.value) || (fromYr + 1);
+      const preCheckpoints = await V700.recordWebRollingCheckpoint(appState, `Pre-Rollover (${fromYr} → ${toYr})`);
+      const outcome = V700.rollForwardWebFullYearProgram(appState, fromYr, toYr);
+      keepOnlyDrawerOpen(dId);
+      ensureSignedInAndSave((st) => {
+        st.rollingCheckpoints = preCheckpoints;
+        st.activities = outcome.nextActivities;
+        if (outcome.createdCount > 0) {
+          st.selectedCycleYear = outcome.targetYear;
+        }
+      });
+      showBanner(outcome.summary, outcome.createdCount === 0);
+    };
+  });
+
+  document.querySelectorAll('[data-v2000-print-exec-report]').forEach((btn) => {
+    btn.onclick = () => {
+      openPrintWindow(
+        V700.buildWebExecutiveAnnualReportPrintHtml(appState, appState.selectedCycleYear || 2027),
+        'Allow popups to open and print the Executive Year-in-Review Annual Report PDF.'
+      );
+    };
+  });
+
+  document.querySelectorAll('[data-v2000-export-capsule]').forEach((btn) => {
+    btn.onclick = async () => {
+      const capsuleJson = await V700.createWebSha256FahCapsule(
+        appState,
+        `Frontier Workspace Capsule (${appState.selectedCycleYear || 2027})`
+      );
+      const blob = new Blob([capsuleJson], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `frontier-activities-${new Date().toISOString().slice(0, 10)}.fahcapsule`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showBanner('🔐 Downloaded SHA-256 integrity-verified .fahcapsule archive ✓');
+    };
+  });
+
+  document.querySelectorAll('[data-v2000-create-ckpt]').forEach((btn) => {
+    btn.onclick = async () => {
+      const dId = btn.getAttribute('data-v2000-create-ckpt') || 'hmc-rollover-vault';
+      const nextList = await V700.recordWebRollingCheckpoint(
+        appState,
+        `Manual Checkpoint (${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})`
+      );
+      keepOnlyDrawerOpen(dId);
+      ensureSignedInAndSave((st) => {
+        st.rollingCheckpoints = nextList;
+      });
+      showBanner(`📌 Saved SHA-256 rolling checkpoint (${nextList.length}/10) ✓`);
+    };
+  });
+
+  document.querySelectorAll('[data-v2000-import-capsule]').forEach((inp) => {
+    inp.onchange = async () => {
+      const file = inp.files?.[0];
+      if (!file) return;
+      const dId = inp.getAttribute('data-v2000-import-capsule') || 'hmc-rollover-vault';
+      try {
+        const raw = await file.text();
+        const verified = await V700.verifyAndUnpackWebSha256FahCapsule(raw);
+        if (!verified.ok) {
+          showBanner(verified.error || 'SHA-256 capsule verification failed.', true);
+          inp.value = '';
+          return;
+        }
+        const safetyCkpts = await V700.recordWebRollingCheckpoint(appState, 'Auto Safety Before Capsule Restore');
+        keepOnlyDrawerOpen(dId);
+        ensureSignedInAndSave((st) => {
+          Object.assign(st, verified.workspace, { rollingCheckpoints: safetyCkpts });
+        });
+        showBanner(`🔐 Verified SHA-256 (${verified.sha256Hex.slice(0, 10)}…) & restored workspace ✓`);
+      } catch (err) {
+        showBanner(`Capsule import error: ${err?.message || err}`, true);
+      } finally {
+        inp.value = '';
+      }
+    };
+  });
+
+  document.querySelectorAll('[data-v2000-restore-ckpt]').forEach((btn) => {
+    btn.onclick = async () => {
+      const ckptId = btn.getAttribute('data-v2000-restore-ckpt') || '';
+      const dId = btn.getAttribute('data-v2000-drawer') || 'hmc-rollover-vault';
+      const res = await V700.restoreWebRollingCheckpoint(appState, ckptId);
+      if (!res.ok) {
+        showBanner(res.error || 'Unable to restore checkpoint.', true);
+        return;
+      }
+      keepOnlyDrawerOpen(dId);
+      ensureSignedInAndSave((st) => {
+        Object.assign(st, res.restoredState);
+      });
+      showBanner(`♻️ Restored verified checkpoint "${res.checkpoint.label}" ✓`);
+    };
+  });
+
+  // Dual-Pane HQ War-Room Rail Controls
+  document.querySelectorAll('[data-v2000-toggle-warroom]').forEach((btn) => {
+    btn.onclick = () => {
+      let nextOn = false;
+      ensureSignedInAndSave((st) => {
+        const cur = { ...V700.buildDefaultWebCouncilFederationHub(), ...(st.councilFederation || {}) };
+        nextOn = !cur.warRoomDualPaneEnabled;
+        st.councilFederation = { ...cur, warRoomDualPaneEnabled: nextOn };
+      });
+      showBanner(nextOn ? '🖥️ Dual-Pane HQ War-Room Layout Active ✓' : 'Exited Dual-Pane HQ War-Room Layout.');
+    };
+  });
+
+  document.querySelectorAll('[data-v2000-war-hold]').forEach((btn) => {
+    btn.onclick = () => {
+      const mode = btn.getAttribute('data-v2000-war-hold') || 'START';
+      ensureSignedInAndSave((st) => {
+        st.derbyAndCheckIn = {
+          ...(st.derbyAndCheckIn || {}),
+          lastWeatherHoldEpochMs: mode === 'CLEAR' ? 0 : Date.now(),
+        };
+      });
+      showBanner(mode === 'CLEAR' ? 'Cleared 30-Minute Weather Hold ✓' : '⚡ 30-Minute GTSS Weather Hold Triggered ✓');
+    };
+  });
+
+  document.querySelectorAll('[data-v2000-war-ckpt]').forEach((btn) => {
+    btn.onclick = async () => {
+      const nextList = await V700.recordWebRollingCheckpoint(appState, 'War-Room Quick Checkpoint');
+      ensureSignedInAndSave((st) => {
+        st.rollingCheckpoints = nextList;
+      });
+      showBanner(`📌 War-Room SHA-256 checkpoint saved (${nextList.length}/10) ✓`);
+    };
+  });
+
+  const warPostDispBtn = document.getElementById('warRoomPostDispBtn');
+  if (warPostDispBtn) {
+    warPostDispBtn.onclick = () => {
+      const kind = document.getElementById('warRoomDispKind')?.value || 'HQ_OPS';
+      const zoneLabel = (document.getElementById('warRoomDispZone')?.value || '').trim();
+      if (!zoneLabel) {
+        showBanner('Enter a station or zone for radio dispatch.', true);
+        return;
+      }
+      ensureSignedInAndSave((st) => {
+        st.tacticalDispatches = [
+          {
+            id: `disp-${Date.now()}`,
+            kind,
+            zoneLabel,
+            timestampLabel: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            epochMs: Date.now(),
+            resolved: false,
+          },
+          ...(st.tacticalDispatches || []),
+        ];
+      });
+      showBanner(`📻 Logged ${kind} dispatch @ ${zoneLabel} ✓`);
+    };
+  }
+
+  document.querySelectorAll('[data-v2000-war-rc]').forEach((btn) => {
+    btn.onclick = () => {
+      const rcId = btn.getAttribute('data-v2000-war-rc') || '';
+      ensureSignedInAndSave((st) => {
+        st.shelterRollCalls = (st.shelterRollCalls || []).map((r) =>
+          r.id === rcId ? { ...r, accountedFor: !r.accountedFor } : r
+        );
+      });
+    };
+  });
 }
 
 let expressQrMediaStream = null;
@@ -15718,6 +16418,19 @@ if (largePrintTopBtn) {
       st.accessibilityAndCockpit = { ...cur, largePrintPdfEnabled: nextOn };
     });
     showBanner(nextOn ? '🔎 14pt WCAG AAA Large-Print Outdoor Mode Enabled ✓' : 'Standard print sizing restored.');
+  };
+}
+const warRoomTopBtn = document.getElementById('warRoomTopBtn');
+if (warRoomTopBtn) {
+  warRoomTopBtn.onclick = () => {
+    document.getElementById('quickToolsPopover')?.hidePopover?.();
+    let nextOn = false;
+    ensureSignedInAndSave((st) => {
+      const cur = { ...V700.buildDefaultWebCouncilFederationHub(), ...(st.councilFederation || {}) };
+      nextOn = !cur.warRoomDualPaneEnabled;
+      st.councilFederation = { ...cur, warRoomDualPaneEnabled: nextOn };
+    });
+    showBanner(nextOn ? '🖥️ Dual-Pane HQ War-Room Layout Enabled (Radio + Shelter + Live Ops) ✓' : 'Single-pane workspace restored.');
   };
 }
 

@@ -269,6 +269,11 @@ fun OrganizationSectionsHost(
             )
         }
 
+        V2000AdaptiveHqWarRoomContainer(
+            state = state,
+            onUpdateState = onUpdateState,
+            onShowToast = onShowToast,
+        ) {
         when (activeOrg) {
             // =========================================================================
             // 1. CUB SCOUTS (FRONTIER PACKS)
@@ -403,6 +408,20 @@ fun OrganizationSectionsHost(
                             onToggle = ::toggleCard,
                         ) {
                             V1300WebelosCrossoverBridgeCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
+                            cardId = "cub-federation-portal",
+                            title = "🌐 Zero-PII Pack Family Micro-Site & Council Championship Split",
+                            subtitle = "Publish ?portal= QR (countdown, parking, packing, Top-5 Derby standings) & Black Rock (1217) split",
+                            badge = if (state.councilFederation.portalPublished) "🌐 LIVE" else "Micro-Site",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V2000CouncilFederationAndMicroSiteCard(
                                 state = state,
                                 onUpdateState = onUpdateState,
                                 onShowToast = onShowToast,
@@ -972,6 +991,20 @@ fun OrganizationSectionsHost(
                             onToggle = ::toggleCard,
                         ) {
                             V1300WebelosCrossoverBridgeCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
+                            cardId = "bsa-federation-portal",
+                            title = "🏛️ Joint-Camporee Federation Split & Zero-PII Patrol Micro-Site",
+                            subtitle = "Frontier + Black Rock (1217) Yukon/sub-camp matrix, Council Cup & ?portal= QR micro-site",
+                            badge = if (state.councilFederation.portalPublished) "🌐 LIVE" else "Federation",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V2000CouncilFederationAndMicroSiteCard(
                                 state = state,
                                 onUpdateState = onUpdateState,
                                 onShowToast = onShowToast,
@@ -1548,6 +1581,20 @@ fun OrganizationSectionsHost(
                             onToggle = ::toggleCard,
                         ) {
                             V1830FiveDaySupplyRationingCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
+                            cardId = "camp-federation-portal",
+                            title = "🌐 Zero-PII Day Camp Family Micro-Site & Multi-District Split",
+                            subtitle = "Publish ?portal= QR (packing list, parking, adaptive zones, weather hold) & Black Rock (1217) camp split",
+                            badge = if (state.councilFederation.portalPublished) "🌐 LIVE" else "Micro-Site",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V2000CouncilFederationAndMicroSiteCard(
                                 state = state,
                                 onUpdateState = onUpdateState,
                                 onShowToast = onShowToast,
@@ -2140,6 +2187,34 @@ fun OrganizationSectionsHost(
                                 onShowToast = onShowToast,
                             )
                         }
+                        LifecycleAccordionCard(
+                            cardId = "dist-council-federation-portal",
+                            title = "🏛️ Joint-Camporee Federation Split & Zero-PII Event Micro-Site",
+                            subtitle = "Frontier + Black Rock (1217) cost-split, Council Cup scoreboard & scannable ?portal= QR micro-site",
+                            badge = if (state.councilFederation.portalPublished) "🌐 LIVE" else "Federation",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V2000CouncilFederationAndMicroSiteCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
+                            cardId = "dist-plan-rollover-report",
+                            title = "⏩ 1-Click Full-Year Program Rollover & Year-in-Review PDF",
+                            subtitle = "Roll ${state.selectedCycleYear} → ${state.selectedCycleYear + 1} on matching Nth weekdays + Key-3 annual report & SHA-256 vault",
+                            badge = "${state.selectedCycleYear} → ${state.selectedCycleYear + 1}",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V2000RolloverExecutiveReportAndCapsuleVaultCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
                     }
 
                     EventLifecycleStage.SAFETY -> {
@@ -2616,6 +2691,20 @@ fun OrganizationSectionsHost(
                                 )
                             }
                         }
+                        LifecycleAccordionCard(
+                            cardId = "dist-rollover-capsule-vault",
+                            title = "⏩ Full-Year Rollover, Key-3 Year-in-Review PDF & SHA-256 Vault",
+                            subtitle = "Shift ${state.selectedCycleYear} → ${state.selectedCycleYear + 1} Nth weekdays, fold AAR fixes, print annual report & verify .fahcapsule",
+                            badge = "${state.rollingCheckpoints.size}/10 Checkpoints",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V2000RolloverExecutiveReportAndCapsuleVaultCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
                     }
                 }
             }
@@ -2698,6 +2787,34 @@ fun OrganizationSectionsHost(
                                     organizationScope = "COUNCIL_HORIZON",
                                 )
                             }
+                        }
+                        LifecycleAccordionCard(
+                            cardId = "hmc-council-federation-portal",
+                            title = "🏛️ Multi-District Federation Split & Zero-PII Public Event Micro-Site",
+                            subtitle = "Frontier + Black Rock (ext. 1217) + Brennan (1224) + Andrew Nam (1225) cost split, Council Cup & ?portal= QR",
+                            badge = if (state.councilFederation.portalPublished) "🌐 LIVE" else "Federation",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V2000CouncilFederationAndMicroSiteCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
+                            cardId = "hmc-plan-rollover-report",
+                            title = "⏩ 1-Click Full-Year Rollover & Executive Year-in-Review PDF",
+                            subtitle = "Roll ${state.selectedCycleYear} → ${state.selectedCycleYear + 1} on matching Nth weekdays + boardroom annual report & SHA-256 vault",
+                            badge = "${state.selectedCycleYear} → ${state.selectedCycleYear + 1}",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V2000RolloverExecutiveReportAndCapsuleVaultCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
                         }
                         LifecycleAccordionCard(
                             cardId = "hmc-fiscal-forecaster",
@@ -3045,6 +3162,20 @@ fun OrganizationSectionsHost(
                             )
                         }
                         LifecycleAccordionCard(
+                            cardId = "hmc-rollover-capsule-vault",
+                            title = "⏩ Full-Year Rollover, Year-in-Review PDF & SHA-256 .fahcapsule Vault",
+                            subtitle = "1-click Nth-weekday next-year blueprint rollover, CEO Andrew Nam (1225) annual PDF & 10-pt SHA-256 restore ring",
+                            badge = "${state.rollingCheckpoints.size}/10 Checkpoints",
+                            openCardId = openCardKey,
+                            onToggle = ::toggleCard,
+                        ) {
+                            V2000RolloverExecutiveReportAndCapsuleVaultCard(
+                                state = state,
+                                onUpdateState = onUpdateState,
+                                onShowToast = onShowToast,
+                            )
+                        }
+                        LifecycleAccordionCard(
                             cardId = "hmc-binder",
                             title = "📚 5-Section Master Council & Nominating Binder",
                             subtitle = "Publish full-year Council Activities & Nominating Report to Google Docs / PDF",
@@ -3062,6 +3193,7 @@ fun OrganizationSectionsHost(
                     }
                 }
             }
+        }
         }
     }
 }

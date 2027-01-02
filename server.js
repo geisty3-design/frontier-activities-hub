@@ -148,14 +148,123 @@ function serializeDerbyBallotRoom(rm) {
   };
 }
 
+const PUBLIC_EVENT_PORTALS = new Map();
+const MAX_PUBLIC_PORTALS = 32;
+const PORTAL_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+function sanitizePortalSlug(raw = '') {
+  return String(raw || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-]/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 40);
+}
+
+function prunePublicPortals() {
+  const now = Date.now();
+  for (const [k, p] of PUBLIC_EVENT_PORTALS.entries()) {
+    if (now - p.updatedAtMs > PORTAL_TTL_MS) PUBLIC_EVENT_PORTALS.delete(k);
+  }
+  while (PUBLIC_EVENT_PORTALS.size > MAX_PUBLIC_PORTALS) {
+    const oldest = PUBLIC_EVENT_PORTALS.keys().next().value;
+    if (!oldest) break;
+    PUBLIC_EVENT_PORTALS.delete(oldest);
+  }
+}
+
 const server = http.createServer((req, res) => {
   const reqUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
   let pathname = decodeURIComponent(reqUrl.pathname);
 
   if (pathname === '/api/health') {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-    res.end(JSON.stringify({ status: 'ok', app: 'Frontier Activities Hub', version: '19.4.0' }));
+    res.end(JSON.stringify({ status: 'ok', app: 'Frontier Activities Hub', version: '20.0.0' }));
     return;
+  }
+
+  // v20.0.0 Zero-PII Public Event Micro-Site Publisher (?portal=<EVENT_SLUG>)
+  const portalMatch = pathname.match(/^\/api\/event-portal\/([A-Za-z0-9-]{3,40})(?:\/(publish))?$/);
+  if (portalMatch) {
+    const slug = sanitizePortalSlug(portalMatch[1]);
+    const action = portalMatch[2] || 'get';
+    prunePublicPortals();
+
+    if (action === 'get' && req.method === 'GET') {
+      const portal = PUBLIC_EVENT_PORTALS.get(slug);
+      if (!portal || !portal.isPublished) {
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({
+          slug,
+          isPublished: false,
+          eventTitle: 'Frontier District Scouting Event Portal',
+          districtBadge: 'Frontier District • Hawk Mountain Council',
+          message: 'This public event micro-site is not currently published or has been closed by Event HQ.',
+        }));
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify(portal));
+      return;
+    }
+
+    if (action === 'publish' && req.method === 'POST') {
+      let bodyRaw = '';
+      req.on('data', (chunk) => {
+        bodyRaw += chunk;
+        if (bodyRaw.length > 32768) req.destroy();
+      });
+      req.on('end', () => {
+        try {
+          const p = JSON.parse(bodyRaw || '{}');
+          const cleanPortal = {
+            slug,
+            isPublished: p.isPublished !== false,
+            eventTitle: scrubServerZeroPii(p.eventTitle || 'Frontier District Scouting Event').slice(0, 110),
+            districtBadge: scrubServerZeroPii(p.districtBadge || 'Frontier District • Hawk Mountain Council').slice(0, 90),
+            federationNote: scrubServerZeroPii(p.federationNote || '').slice(0, 160),
+            targetDate: String(p.targetDate || '').replace(/[^0-9A-Za-z,\s/-]/g, '').slice(0, 32),
+            venue: scrubServerZeroPii(p.venue || 'Hawk Mountain Scout Reservation').slice(0, 110),
+            venueAddress: scrubServerZeroPii(p.venueAddress || '').slice(0, 140),
+            weatherSummary: scrubServerZeroPii(p.weatherSummary || 'Field Weather Normal • Monitor Ch 1 HQ').slice(0, 140),
+            weatherHoldActive: Boolean(p.weatherHoldActive),
+            parkingStatus: scrubServerZeroPii(p.parkingStatus || 'Main Lot Open').slice(0, 60),
+            packingChecklist: Array.isArray(p.packingChecklist)
+              ? p.packingChecklist.slice(0, 14).map((x) => scrubServerZeroPii(x).slice(0, 120)).filter(Boolean)
+              : [],
+            runOfShow: Array.isArray(p.runOfShow)
+              ? p.runOfShow.slice(0, 20).map((b) => ({
+                  timeLabel: scrubServerZeroPii(b?.timeLabel || '').slice(0, 28),
+                  title: scrubServerZeroPii(b?.title || '').slice(0, 90),
+                  done: Boolean(b?.done),
+                })).filter((b) => b.title)
+              : [],
+            adaptiveZones: Array.isArray(p.adaptiveZones)
+              ? p.adaptiveZones.slice(0, 10).map((z) => ({
+                  zoneName: scrubServerZeroPii(z?.zoneName || '').slice(0, 60),
+                  wheelchairAccessible: z?.wheelchairAccessible !== false,
+                  isSensoryQuietZone: Boolean(z?.isSensoryQuietZone),
+                })).filter((z) => z.zoneName)
+              : [],
+            standingsTop5: Array.isArray(p.standingsTop5)
+              ? p.standingsTop5.slice(0, 6).map((s) => scrubServerZeroPii(s).slice(0, 110)).filter(Boolean)
+              : [],
+            eventBoardCode: String(p.eventBoardCode || '').replace(/[^A-Za-z0-9-]/g, '').slice(0, 20),
+            volunteerBoardCode: String(p.volunteerBoardCode || '').replace(/[^A-Za-z0-9-]/g, '').slice(0, 20),
+            updatedAtIso: new Date().toISOString(),
+            updatedAtMs: Date.now(),
+          };
+          PUBLIC_EVENT_PORTALS.set(slug, cleanPortal);
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ ok: true, portal: cleanPortal }));
+        } catch {
+          res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ error: 'Invalid public event portal JSON payload' }));
+        }
+      });
+      return;
+    }
   }
 
   // v19.4.0 Zero-PII Spectator QR "People's Choice" Craftsmanship Ballot (Car # Only, 1-Vote-Per-Device)

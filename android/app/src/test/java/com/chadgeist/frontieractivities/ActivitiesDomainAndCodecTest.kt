@@ -2925,7 +2925,208 @@ class ActivitiesDomainAndCodecTest {
         assertEquals(1, merged.fiscalForecastAndVault.campershipWaivers.size)
         assertEquals(1, merged.accessibilityAndCockpit.adaptiveZones.size)
     }
+
+    @Test
+    fun v2000Wave10MajorFlagshipFederationPortalRolloverCapsuleAndWatchAutonomousWorkCleanly() {
+        val seed = ActivitiesSeedAndCodec.createCleanBaselineState()
+        val today = LocalDate.of(2027, 2, 1)
+
+        // 1. Multi-District Federation Cost Split & Council Cup Scoreboard
+        val fedCfg = com.chadgeist.frontieractivities.util.CouncilFederationHubConfig(
+            jointEventTitle = "2027 Hawk Mountain Council Joint Fall Camporee",
+            jointTargetDate = "2027-10-16",
+            jointVenue = "Hawk Mountain Scout Reservation (HMSR)",
+            frontierExpectedYouth = 100,
+            blackRockExpectedYouth = 80,
+            councilAtLargeYouth = 20,
+            sharedBudgetUsd = 2000.0,
+            frontierCupPoints = 30,
+            blackRockCupPoints = 20,
+            subCampAssignments = listOf(
+                com.chadgeist.frontieractivities.util.FederationSubCampAssignment(
+                    id = "sc-1",
+                    subCampName = "North Ridge Sub-Camp",
+                    hostDistrict = "Frontier District",
+                    leadOwner = "Chad D. Geist",
+                ),
+                com.chadgeist.frontieractivities.util.FederationSubCampAssignment(
+                    id = "sc-2",
+                    subCampName = "Rifle & Archery Valley",
+                    hostDistrict = "Black Rock District",
+                    leadOwner = "David McKeown (ext. 1217)",
+                ),
+            ),
+            portalSlug = "hmc-joint-camporee",
+            portalPublished = true,
+            warRoomDualPaneEnabled = true,
+            watchWeekendAutonomousLocked = false,
+        )
+        val split = com.chadgeist.frontieractivities.util.V2000CommandSuite.computeFederationJointSplit(fedCfg)
+        assertEquals(200, split.totalYouth)
+        assertEquals(10.0, split.perYouthCostUsd, 0.01)
+        assertEquals(1000.0, split.frontierShareUsd, 0.01)
+        assertEquals(800.0, split.blackRockShareUsd, 0.01)
+        assertEquals(200.0, split.councilShareUsd, 0.01)
+        assertTrue(split.cupLeaderBadge.contains("Frontier Leads"))
+
+        // 2. Zero-PII Public Event Micro-Site Payload Scrubbing
+        val derby2027 = DistrictActivity(
+            id = "act-derby-2027",
+            title = "2027 Frontier District Pinewood Derby",
+            track = ActivityTrack.CUB_SCOUTS,
+            categoryKey = "PINEWOOD_DERBY",
+            cycleYear = 2027,
+            seasonLabel = "Winter",
+            targetDate = "2027-02-13", // 2nd Saturday of Feb 2027
+            venue = "Schuylkill Valley Middle School Gym",
+            dateLockStatus = DateLockStatus.COUNCIL_LOCKED,
+            feePerYouth = 12.0,
+            checkedInUnits = 8,
+            checkedInYouth = 75,
+            checkedInAdults = 24,
+            budgetIncome = 960.0,
+            budgetExpenses = 710.0,
+            unitParticipation = mapOf("u-pack-101" to UnitParticipationStage.CHECKED_IN),
+            packingListNotes = "Official 5.00 oz Pinewood car\nContact chad@example.com or 610-555-0199",
+            aarFix = "Order extra graphite towel station; Open pit scale 30m earlier",
+            runOfShow = listOf(
+                RunOfShowBlock("ros-1", "8:30 AM", "5.00 oz Scale Inspection", "Pit Lead", done = true),
+            ),
+        )
+        var working = seed.copy(
+            selectedCycleYear = 2027,
+            frontierUnits = listOf(DistrictUnitEntry("u-pack-101", "Pack 101", "PACK")),
+            activities = listOf(derby2027),
+            councilFederation = fedCfg.copy(portalLinkedActivityId = derby2027.id),
+            volunteerTimeclock = listOf(
+                com.chadgeist.frontieractivities.util.VolunteerTimeclockSession(
+                    id = "vt-1",
+                    memberId = "m-1",
+                    memberName = "Chad D. Geist",
+                    roleTitle = "Derby Chair",
+                    clockInEpochMs = 1_770_000_000_000L,
+                    clockOutEpochMs = 1_770_028_800_000L,
+                    creditedHours = 8,
+                ),
+            ),
+            conservationLogs = listOf(
+                com.chadgeist.frontieractivities.util.ConservationServiceEntry(
+                    id = "cs-1",
+                    unitLabel = "Troop 415",
+                    projectTitle = "HMSR Trail Clearing",
+                    volunteerHours = 24,
+                    trashLbsRemoved = 42.5,
+                    trailFeetCleared = 600,
+                ),
+            ),
+        )
+        val portalPayload = com.chadgeist.frontieractivities.util.V2000CommandSuite
+            .buildPublicEventPortalPayloadJson(working, derby2027.id, "Frontier Derby 2027!", true)
+        assertEquals("frontier-derby-2027", portalPayload.getString("slug"))
+        assertFalse(portalPayload.toString().contains("chad@example.com"))
+        assertFalse(portalPayload.toString().contains("610-555-0199"))
+
+        // 3. Executive Year-in-Review Boardroom Report Math
+        val execRep = com.chadgeist.frontieractivities.util.V2000CommandSuite.computeExecutiveYearInReview(working, 2027)
+        assertEquals(1, execRep.eventCount)
+        assertEquals(1, execRep.lockedCount)
+        assertEquals(75, execRep.totalYouth)
+        assertEquals(24, execRep.totalAdults)
+        assertEquals(1, execRep.activeUnitsReached)
+        assertEquals(250.0, execRep.netSurplus, 0.01)
+        assertTrue(execRep.isZeroDeficit)
+        assertEquals(32, execRep.totalVolunteerHours)
+        assertEquals(600, execRep.trailFeetCleared)
+
+        // 4. 1-Click "Roll Forward Full Year" (2027 -> 2028 Matching Nth Weekday + AAR Fix Promotion)
+        // 2027-02-13 is the 2nd Saturday of Feb 2027 -> 2nd Saturday of Feb 2028 is 2028-02-12!
+        assertEquals(
+            "2028-02-12",
+            com.chadgeist.frontieractivities.util.V2000CommandSuite
+                .shiftIsoDateToMatchingNthWeekdayInYear("2027-02-13", 2028),
+        )
+        val rollOut = com.chadgeist.frontieractivities.util.V2000CommandSuite
+            .rollForwardFullYearProgram(working, fromYear = 2027, toYear = 2028)
+        assertEquals(1, rollOut.createdCount)
+        assertEquals(2, rollOut.aarTasksFoldedCount)
+        working = rollOut.updatedState
+        assertEquals(2028, working.selectedCycleYear)
+        val rolled2028 = working.activities.first { it.cycleYear == 2028 }
+        assertEquals("2028 Frontier District Pinewood Derby", rolled2028.title)
+        assertEquals("2028-02-12", rolled2028.targetDate)
+        assertEquals(0, rolled2028.checkedInYouth)
+        assertEquals(0.0, rolled2028.budgetIncome, 0.001)
+        assertTrue(rolled2028.checklist.any { it.title.contains("[From 2027 AAR] Order extra graphite towel station") })
+        assertEquals(1, working.rollingCheckpoints.size) // Auto pre-rollover checkpoint recorded!
+
+        // 5. SHA-256 Verified .fahcapsule Export, Tamper Rejection & 10-Point Rolling Checkpoints
+        val capsuleJson = com.chadgeist.frontieractivities.util.V2000CommandSuite
+            .createSha256FahCapsule(working, "Wave 10 Flagship Vault")
+        val verifiedOk = com.chadgeist.frontieractivities.util.V2000CommandSuite
+            .verifyAndUnpackSha256FahCapsule(capsuleJson)
+        assertTrue(verifiedOk.ok)
+        assertEquals(2, verifiedOk.restoredState!!.activities.size)
+
+        val tamperedJson = capsuleJson.replace("Pinewood Derby", "Tampered Derby")
+        val verifiedBad = com.chadgeist.frontieractivities.util.V2000CommandSuite
+            .verifyAndUnpackSha256FahCapsule(tamperedJson)
+        assertFalse(verifiedBad.ok)
+        assertTrue(verifiedBad.errorMessage.contains("SHA-256"))
+
+        // Verify 10-checkpoint ring buffer cap & checkpoint restore
+        var ringState = working
+        repeat(12) { idx ->
+            ringState = ringState.copy(
+                rollingCheckpoints = com.chadgeist.frontieractivities.util.V2000CommandSuite
+                    .recordRollingCheckpoint(ringState, "Checkpoint #$idx"),
+            )
+        }
+        assertEquals(10, ringState.rollingCheckpoints.size)
+        val newestCkptId = ringState.rollingCheckpoints.first().id
+        val ckptRestore = com.chadgeist.frontieractivities.util.V2000CommandSuite
+            .restoreRollingCheckpoint(ringState, newestCkptId)
+        assertTrue(ckptRestore.ok)
+
+        // 6. Pixel Watch 4 v20Autonomous Snapshot + Wrist Autonomous Lock & Checkpoint Commands
+        val lockOut = com.chadgeist.frontieractivities.wearsync.PhoneWearSyncManager.applyWatchCommandToState(
+            ringState,
+            """{"action":"TOGGLE_WATCH_WEEKEND_AUTONOMOUS","locked":true}""",
+        )
+        assertTrue(lockOut.stateChanged)
+        assertTrue(lockOut.updatedState.councilFederation.watchWeekendAutonomousLocked)
+
+        val wristCkptOut = com.chadgeist.frontieractivities.wearsync.PhoneWearSyncManager.applyWatchCommandToState(
+            lockOut.updatedState,
+            """{"action":"SAVE_WRIST_CHECKPOINT","label":"HMSR Ridge Wrist Save"}""",
+        )
+        assertTrue(wristCkptOut.stateChanged)
+        assertEquals("HMSR Ridge Wrist Save", wristCkptOut.updatedState.rollingCheckpoints.first().label)
+
+        val watchJson = com.chadgeist.frontieractivities.wearsync.PhoneWearSyncManager
+            .buildWatchSnapshotJson(wristCkptOut.updatedState, today)
+        val watchV20 = org.json.JSONObject(watchJson).getJSONObject("v20Autonomous")
+        assertTrue(watchV20.getBoolean("autonomousLocked"))
+        assertTrue(watchV20.getBoolean("warRoomEnabled"))
+        assertEquals("hmc-joint-camporee", watchV20.getString("portalSlug"))
+        assertEquals(10, watchV20.getInt("checkpointCount"))
+
+        // 7. Full JSON Codec & CloudSync Merge Round-Trip
+        val encoded = ActivitiesSeedAndCodec.encodeToJson(wristCkptOut.updatedState)
+        val decoded = ActivitiesSeedAndCodec.decodeFromJson(encoded)
+        assertEquals("2027 Hawk Mountain Council Joint Fall Camporee", decoded.councilFederation.jointEventTitle)
+        assertEquals(2, decoded.councilFederation.subCampAssignments.size)
+        assertTrue(decoded.councilFederation.watchWeekendAutonomousLocked)
+        assertEquals(10, decoded.rollingCheckpoints.size)
+
+        val cloudMerged = com.chadgeist.frontieractivities.network.CloudSyncManager.mergeWorkspaces(
+            seed,
+            decoded.copy(updatedAtEpochMs = seed.updatedAtEpochMs + 5000L),
+        )
+        assertEquals(2, cloudMerged.councilFederation.subCampAssignments.size)
+        assertEquals(10, cloudMerged.rollingCheckpoints.size)
+    }
 }
+
 
 
 

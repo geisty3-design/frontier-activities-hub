@@ -543,6 +543,26 @@ object PhoneWearSyncManager {
             put("largePrint14pt", state.accessibilityAndCockpit.largePrintPdfEnabled)
         })
 
+        // Wave 10 (v20.0.0): Full-Weekend Autonomous Event-Director Cache, Council Federation & SHA-256 Checkpoints
+        val fedSplit = com.chadgeist.frontieractivities.util.V2000CommandSuite
+            .computeFederationJointSplit(state.councilFederation)
+        val firstEap = state.eapCards.firstOrNull()
+        val eapSummary = if (firstEap != null) {
+            "Shelter: ${firstEap.severeWeatherShelterZone.take(28)} • Ch 3 Med"
+        } else {
+            "Shelter: Main Dining Hall / Gym • Ch 3 Med"
+        }
+        root.put("v20Autonomous", JSONObject().apply {
+            put("autonomousLocked", state.councilFederation.watchWeekendAutonomousLocked)
+            put("warRoomEnabled", state.councilFederation.warRoomDualPaneEnabled)
+            put("federationSummary", fedSplit.cupLeaderBadge)
+            put("portalSlug", if (state.councilFederation.portalPublished) state.councilFederation.portalSlug else "")
+            put("eapSummary", eapSummary)
+            put("cachedRosBlockCount", yearActs.sumOf { it.runOfShow.size })
+            put("cachedUnitCount", gateUnits.size)
+            put("checkpointCount", state.rollingCheckpoints.size)
+        })
+
         return root.toString()
     }
 
@@ -563,6 +583,43 @@ object PhoneWearSyncManager {
                 stateChanged = false,
                 summaryLabel = "Synced with Pixel Watch 4",
             )
+
+            "TOGGLE_WATCH_WEEKEND_AUTONOMOUS" -> {
+                val targetLock = if (obj.has("locked")) {
+                    obj.optBoolean("locked", !state.councilFederation.watchWeekendAutonomousLocked)
+                } else {
+                    !state.councilFederation.watchWeekendAutonomousLocked
+                }
+                val nextFed = state.councilFederation.copy(watchWeekendAutonomousLocked = targetLock)
+                val nextCheckpoints = if (targetLock) {
+                    com.chadgeist.frontieractivities.util.V2000CommandSuite.recordRollingCheckpoint(
+                        state = state.copy(councilFederation = nextFed),
+                        label = "Watch 4 Weekend Autonomous Lock",
+                    )
+                } else state.rollingCheckpoints
+                val updated = state.copy(
+                    councilFederation = nextFed,
+                    rollingCheckpoints = nextCheckpoints,
+                )
+                WatchCommandOutcome(
+                    updatedState = updated,
+                    stateChanged = true,
+                    summaryLabel = if (targetLock) "Locked Watch 4 Full-Weekend Autonomous Cache ✓"
+                    else "Unlocked Watch 4 Weekend Cache",
+                )
+            }
+
+            "SAVE_WRIST_CHECKPOINT" -> {
+                val label = obj.optString("label", "Pixel Watch 4 Field Checkpoint").trim()
+                    .ifBlank { "Pixel Watch 4 Field Checkpoint" }
+                val nextRing = com.chadgeist.frontieractivities.util.V2000CommandSuite
+                    .recordRollingCheckpoint(state, label)
+                WatchCommandOutcome(
+                    updatedState = state.copy(rollingCheckpoints = nextRing),
+                    stateChanged = true,
+                    summaryLabel = "Saved SHA-256 Checkpoint from Watch 4 (${nextRing.size}/10) ✓",
+                )
+            }
 
             "TRIGGER_WEATHER_HOLD" -> {
                 val focused = state.activities.firstOrNull { it.cycleYear == state.selectedCycleYear }
